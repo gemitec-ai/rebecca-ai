@@ -1913,11 +1913,14 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
         expect(schemaDescs.replyDescription).toContain(LOUNGE_LANGUAGE_LABELS[lang]);
         expect(schemaDescs.thoughtDescription).not.toMatch(/honne|tatemae/i);
         expect(schemaDescs.replyDescription).not.toMatch(/honne|tatemae/i);
+        expect(LOUNGE_LANGUAGE_DIRECTIVES[lang]).not.toMatch(
+          /rebecca|レベッカ|playfully affectionate|ai or technical metaphors|reboot|never formal "sie"/i,
+        );
       }
       expect(LOUNGE_LANGUAGE_DIRECTIVES['zh-HK']).toContain('Hong Kong Cantonese');
       expect(LOUNGE_LANGUAGE_DIRECTIVES['zh-HK']).toContain('書面語');
       expect(LOUNGE_LANGUAGE_DIRECTIVES.th).toContain('NEVER output ANY Japanese characters');
-      expect(LOUNGE_LANGUAGE_DIRECTIVES.vi).toContain('NEVER assume the user is male or female');
+      expect(LOUNGE_LANGUAGE_DIRECTIVES.vi).toContain("NEVER assume the user's gender");
       expect(buildLoungeSynthesisReminder('zh-HK')).toContain('Hong Kong Cantonese');
       expect(buildLoungeSynthesisReminder('th')).toContain('Thai script only');
       expect(buildLoungeSynthesisReminder('vi')).toContain('gender neutral');
