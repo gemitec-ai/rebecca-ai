@@ -28,7 +28,7 @@ export function buildDeterministicTestEmbedding(text: string): number[] {
     vector[i] = val;
     normSq += val * val;
   }
-  const norm = Math.sqrt(normSq) || 1;
+  const norm = normSq > 0 ? Math.sqrt(normSq) : 1;
   return vector.map((v) => Number((v / norm).toFixed(6)));
 }
 

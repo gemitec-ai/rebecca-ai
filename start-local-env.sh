@@ -183,7 +183,7 @@ echo -e "\033[0;90m-> Dashboard Frontend launching (HTTP port 4200, logs in .log
 
 # 9. Start Private Lounge Backend (BFF Server)
 echo -e "\033[0;33m[8/9] Starting Private Lounge Backend (BFF Server)...\033[0m"
-USE_FIREBASE_EMULATOR="true" PORT="8083" LOUNGE_PUBLIC_ORIGIN="http://localhost:4300" CORS_ALLOWED_ORIGINS="http://localhost:4300,http://127.0.0.1:4300" \
+PORT="8083" LOUNGE_PUBLIC_ORIGIN="http://localhost:4300" CORS_ALLOWED_ORIGINS="http://localhost:4300,http://127.0.0.1:4300" \
   npm run dev --workspace=lounge-backend > .logs/lounge-backend.log 2>&1 &
 echo -e "\033[0;90m-> Private Lounge BFF launched (HTTP port 8083, logs in .logs/lounge-backend.log)...\033[0m"
 

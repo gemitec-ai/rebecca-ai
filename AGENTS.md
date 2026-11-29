@@ -34,7 +34,7 @@ Run all verification commands from the repository root before opening or updatin
 | Unit Tests | `npm run test:unit` | All Jest unit/integration suites pass with coverage enabled |
 | Coverage Gate | `npm run test:coverage-summary` | **>= 80.0% C0/C1** (Statements, Branches, Functions, Lines) per gated workspace |
 | Functions Lock | `npm run sync:functions-lock` | Required whenever root/functions dependencies or versions change |
-| E2E Suite | `npm run test:e2e` | Required when Dashboard UI, BFF routes, Auth, or DB schemas change |
+| E2E Suite | `npm run test:e2e` | Required when Dashboard/Lounge UI, BFF routes, Auth, or DB schemas change (runs `dashboard-e2e` then `lounge-e2e`) |
 
 - **Repository Scripts & Operational Safety**:
   - Always prefer maintained npm/workspace scripts (`./start-local-env.ps1`, `./start-local-env.sh`, `scripts/*`, and `apps/*/scripts/*`) over ad-hoc one-liner commands; consult scoped `AGENTS.md` files and `.agents/skills/local-dev-and-verification/SKILL.md` for the full script catalog and required flags.
@@ -74,6 +74,8 @@ Run all verification commands from the repository root before opening or updatin
    - Preserve ecosystem base casing: **`camelCase`** for Node/TypeScript backends (`apps/*-backend`, `apps/functions`, `packages/*`) and **`kebab-case`** for Angular SPAs (`apps/dashboard-frontend`, `apps/lounge-frontend`).
    - **Multi-definition utility/module collections (Plural Dot-Suffix)**: Always use `*.types.ts`, `*.utils.ts`, `*.helpers.ts`, `*.errors.ts`, and `*.constants.ts` (never use singular `.type.ts`, `.util.ts`, `.helper.ts`, `.error.ts`, `.constant.ts`, or `.model.ts`).
    - **Architectural role modules (Singular Dot-Suffix)**: Always use `*.port.ts`, `*.adapter.ts`, `*.validator.ts`, `*.store.ts`, `*.service.ts`, `*.controller.ts`, `*.repository.ts`, `*.usecase.ts`, and `*.router.ts`—alongside Angular standard `*.component.ts`, `*.guard.ts`, `*.interceptor.ts`, and `*.pipe.ts` (never pluralize role suffixes such as `.adapters.ts` or `.ports.ts`).
+   - **Domain-logic role modules (Singular Dot-Suffix)**: `*.domain.ts` (domain entities/policies), `*.engine.ts` (pure computation engines), and `*.composer.ts` (prompt/payload composers) are permitted for cohesive single-role modules under a feature `domain/` or `src/domain/` directory (e.g., `loungeUser.domain.ts`, `loungeQuota.engine.ts`, `loungePrompt.composer.ts`).
+   - **Accepted Legacy Exception**: `apps/dashboard-frontend` keeps its established `src/app/core/ports/*.repository.ts` (abstract ports) paired with `src/app/infrastructure/http/http-*.repository.ts` (HTTP adapters). New Angular ports in other workspaces **MUST** use `*.port.ts` / `*.adapter.ts`.
    - **Paired Unit/Integration Tests**: Append `.test.ts` (Backend/Packages) or `.spec.ts` (Angular Frontend) directly to the target source filename so tests stay 1:1 with their subject (e.g., `stripe-redirect-url.validator.ts` -> `stripe-redirect-url.validator.spec.ts`).
 
 ## 4. Testing Strategy & Behavioral Verification (Google SWE Standards)
@@ -89,7 +91,7 @@ Run all verification commands from the repository root before opening or updatin
   - If a `private` branch/helper cannot be reached via public inputs, **delete it as dead code**. If an internal algorithm warrants dedicated combinatorial tests, extract it into a standalone cohesive module with a public contract.
   - Prefer **state/outcome verification** and lightweight **Fakes/Stubs** at external I/O boundaries over brittle mock call-order choreography (`toHaveBeenCalledTimes` on internal collaborators).
 - **Testing Trophy & Playwright UI Verification**:
-  - Cover combinatoric logic, edge cases, Signals, and Hexagonal port interactions in fast **Jest unit/component suites**; lock down full-stack **Critical User Journeys (CUJs)**—rendering, interactive controls, drawers/modals, route transitions, and emulator persistence—in **Playwright E2E** (`apps/dashboard-e2e`).
+  - Cover combinatoric logic, edge cases, Signals, and Hexagonal port interactions in fast **Jest unit/component suites**; lock down full-stack **Critical User Journeys (CUJs)**—rendering, interactive controls, drawers/modals, route transitions, and emulator persistence—in **Playwright E2E** (`apps/dashboard-e2e`, `apps/lounge-e2e`).
   - Use Playwright **web-first auto-retrying assertions** (`await expect(locator).toBeVisible()`, `toHaveURL`, `toHaveClass`, `toBeDisabled`) and user-centric locators (`getByRole`, `getByLabel`, `getByText`). **Never** use `page.waitForTimeout()` or assert mid-frame CSS animation timing; verify deterministic UI end-states and accessibility attributes instead.
 
 ## 5. Code Documentation & Language Policy (Google TypeScript Style)
@@ -148,6 +150,8 @@ Every change affecting external or cross-module contracts **MUST** update its au
   - `apps/lounge-backend/AGENTS.md` — Isolated Private Lounge BFF invariants and OpenAPI contract parity.
   - `apps/lounge-frontend/AGENTS.md` — Private Lounge Signals, scroll-gated consent, and drawer accessibility rules.
   - `apps/dashboard-e2e/AGENTS.md` — Playwright CUJ scope, web-first assertions, and deterministic transition testing.
+  - `apps/lounge-e2e/AGENTS.md` — Private Lounge Playwright CUJs against local emulators.
+  - `apps/portal-web/AGENTS.md` — Public portal (static Vite site) workspace invariants.
   - `apps/functions/AGENTS.md` — Cloud Functions Gen 2 triggers and isolated lockfile synchronization.
   - `packages/AGENTS.md` — Shared workspace library boundaries, schema converters, and security rules.
 - **On-Demand Procedural Skills (`.agents/skills/`)**:

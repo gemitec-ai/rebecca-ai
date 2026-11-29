@@ -176,7 +176,7 @@ Write-Host "-> Dashboard Frontend launching (HTTP port 4200)..." -ForegroundColo
 
 # 9. Start Private Lounge Backend (BFF Server)
 Write-Host "[8/9] Starting Private Lounge Backend (BFF Server)..." -ForegroundColor Yellow
-$LoungeBffCommand = "`$env:FIRESTORE_EMULATOR_HOST='127.0.0.1:8080'; `$env:FIREBASE_AUTH_EMULATOR_HOST='127.0.0.1:9099'; `$env:USE_FIREBASE_EMULATOR='true'; `$env:GCP_PROJECT_ID='rebecca-ai-gal-local'; `$env:PORT='8083'; `$env:LOUNGE_PUBLIC_ORIGIN='http://localhost:4300'; `$env:CORS_ALLOWED_ORIGINS='http://localhost:4300,http://127.0.0.1:4300'; npm run dev --workspace=lounge-backend"
+$LoungeBffCommand = "`$env:FIRESTORE_EMULATOR_HOST='127.0.0.1:8080'; `$env:FIREBASE_AUTH_EMULATOR_HOST='127.0.0.1:9099'; `$env:USE_FIREBASE_EMULATOR`$env:GCP_PROJECT_ID='rebecca-ai-gal-local'; `$env:PORT='8083'; `$env:LOUNGE_PUBLIC_ORIGIN='http://localhost:4300'; `$env:CORS_ALLOWED_ORIGINS='http://localhost:4300,http://127.0.0.1:4300'; npm run dev --workspace=lounge-backend"
 Start-Process powershell -ArgumentList "-NoExit", "-Command", $LoungeBffCommand -WorkingDirectory $PWD
 Write-Host "-> Private Lounge BFF launched (HTTP port 8083)..." -ForegroundColor Gray
 

@@ -12,10 +12,8 @@ import {
   LOUNGE_LANGUAGE_OPTIONS,
   buildLoungeTimezoneOptions,
 } from './core/i18n';
-import {
-  LOUNGE_GALLERY_PAGE_SIZE,
-  LoungeFacadeService,
-} from './core/services/lounge-facade.service';
+import { LoungeFacadeService } from './core/services/lounge-facade.service';
+import { LOUNGE_GALLERY_PAGE_SIZE } from './core/stores/lounge-gallery.store';
 import { EntranceViewComponent } from './features/auth/entrance-view/entrance-view.component';
 import { ReconsentModalComponent } from './features/auth/reconsent-modal/reconsent-modal.component';
 import { BillingHubComponent } from './features/billing/billing-hub/billing-hub.component';

@@ -1,9 +1,6 @@
 import { LOUNGE_SUPPORTED_LANGUAGES, type LoungeLanguage } from '@rebecca/types';
 import { LoungeValidationError } from './errors';
 
-/** All languages supported across the Private Lounge UI and AI prompt injection (re-exported SSOT). */
-export const SUPPORTED_LOUNGE_LANGUAGES: readonly LoungeLanguage[] = LOUNGE_SUPPORTED_LANGUAGES;
-
 /** Human-readable language directive labels shared across Lounge prompt synthesis and locale rules. */
 export const LOUNGE_LANGUAGE_LABELS: Readonly<Record<LoungeLanguage, string>> = {
   ja: 'Japanese (日本語)',
@@ -23,7 +20,7 @@ const ISO_DATE_TIME_PATTERN =
 export function isSupportedLoungeLanguage(value: unknown): value is LoungeLanguage {
   return (
     typeof value === 'string' &&
-    SUPPORTED_LOUNGE_LANGUAGES.some((allowed) => allowed === value)
+    LOUNGE_SUPPORTED_LANGUAGES.some((allowed) => allowed === value)
   );
 }
 

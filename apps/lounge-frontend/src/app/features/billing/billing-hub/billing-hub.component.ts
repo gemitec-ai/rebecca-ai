@@ -6,10 +6,8 @@ import type {
   LoungeOrderStatus,
   LoungeProductId,
 } from '@rebecca/types';
-import {
-  LoungeFacadeService,
-  type LoungeBillingTab,
-} from '../../../core/services/lounge-facade.service';
+import { LoungeFacadeService } from '../../../core/services/lounge-facade.service';
+import type { LoungeBillingTab } from '../../../core/stores/lounge-billing.store';
 import { PreCheckoutModalComponent } from '../pre-checkout-modal/pre-checkout-modal.component';
 
 const BILLING_TABS: readonly LoungeBillingTab[] = ['PLANS', 'SUBSCRIPTION', 'HISTORY'];

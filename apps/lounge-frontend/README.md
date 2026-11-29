@@ -18,3 +18,7 @@ Angular 22 Zoneless single-page application for **Rebecca Private Lounge** (`POR
   - Automatic return synchronization on `?checkout=` and `?portal_return=1` query params.
 - **2-Step Account Withdrawal**:
   Requires explicit confirmation and surfaces `502 STRIPE_CANCELLATION_FAILED` errors cleanly if remote Stripe subscription termination fails before local erasure.
+
+## Deployment Status (Skeleton Stage)
+
+No Firebase Hosting site or production deploy pipeline exists yet for this SPA (`firebase.json` covers only the portal and dashboard sites). Local development (`npm run dev` on port `4300` with `proxy.conf.js`), unit tests, and `apps/lounge-e2e` are the supported workflows; the API base URL is fixed in `src/environments/environment*.ts`.

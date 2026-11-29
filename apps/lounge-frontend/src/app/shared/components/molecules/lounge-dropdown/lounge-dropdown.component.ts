@@ -9,7 +9,7 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import type { LoungeSelectOption } from '../../../../core/services/lounge-translations';
+import type { LoungeSelectOption } from '../../../../core/i18n';
 
 /**
  * Custom accessible glassmorphic dropdown selector conforming to `docs/ui-design-guide.md`

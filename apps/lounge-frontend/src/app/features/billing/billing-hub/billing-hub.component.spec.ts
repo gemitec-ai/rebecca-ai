@@ -45,10 +45,8 @@ import { LoungeBillingPort } from '../../../core/ports/lounge-billing.port';
 import { LoungeConfigPort } from '../../../core/ports/lounge-config.port';
 import { LoungeGalleryPort } from '../../../core/ports/lounge-gallery.port';
 import { LoungeSessionPort } from '../../../core/ports/lounge-session.port';
-import {
-  LoungeFacadeService,
-  MAX_LOUNGE_COMPOSER_LENGTH,
-} from '../../../core/services/lounge-facade.service';
+import { LoungeFacadeService } from '../../../core/services/lounge-facade.service';
+import { MAX_LOUNGE_COMPOSER_LENGTH } from '../../../core/stores/lounge-chat.store';
 import { BillingHubComponent } from './billing-hub.component';
 
 class InMemoryBillingAppFake

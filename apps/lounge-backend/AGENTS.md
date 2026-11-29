@@ -22,6 +22,10 @@ Scoped architectural and contract rules for the **Rebecca Private Lounge** Backe
   - Every collection endpoint (`GET /session/messages`, `GET /gallery`) must enforce the shared pagination contract (`LoungePaginationQueryDto`: `page >= 1`, `limit` clamped `[1, 100]`, optional single-string `cursor`) and return the unified `LoungePaginatedResponseDto<T>` envelope (`{ data, meta: { totalItems, totalPages, currentPage, limit, nextCursor, hasMore } }`).
 - **Zero Auth Bypass in Production**:
   - `NO_AUTH` must remain inert whenever `NODE_ENV === 'production'`. Emit 4xx/auth denials at `WARN` severity (`@rebecca/logger`); reserve `ERROR` severity exclusively for unhandled exceptions or infrastructure failures.
+- **Geo Header Trust Boundary (Deployment Prerequisite)**:
+  - The trusted Geo-IP header (`LOUNGE_TRUSTED_GEO_HEADER`, default `x-client-country`; also `cf-ipcountry`, `x-appengine-country`) is client-spoofable unless the edge overwrites it. Production **MUST** deploy Cloud Run behind a Google Cloud Load Balancer with ingress restricted to internal/LB traffic (no direct public `run.app` access), and the LB **MUST** overwrite (never forward) this header with the resolved client region. Without this, Phase 1 EEA/UK/CH blocking can be bypassed.
+- **Deployment Status (Skeleton Stage)**:
+  - No Firebase Hosting site, Cloud Run service definition, or Cloud Build deploy pipeline exists yet for Lounge (`firebase.json` covers only `rebecca-portal` and `rebecca-dashboard`). Only local emulator/E2E/CI verification is supported; production wiring must be added in a dedicated change.
 
 ## 2. OpenAPI Contract Synchronization
 

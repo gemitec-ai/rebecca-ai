@@ -6,7 +6,7 @@ import { LoungeConfigPort } from '../../../core/ports/lounge-config.port';
 import { LoungeGalleryPort } from '../../../core/ports/lounge-gallery.port';
 import { LoungeSessionPort } from '../../../core/ports/lounge-session.port';
 import { LoungeFacadeService } from '../../../core/services/lounge-facade.service';
-import { LOUNGE_LANGUAGE_OPTIONS } from '../../../core/services/lounge-translations';
+import { LOUNGE_LANGUAGE_OPTIONS } from '../../../core/i18n';
 import { ReconsentModalComponent } from './reconsent-modal.component';
 
 describe('ReconsentModalComponent (native <dialog> gate)', () => {

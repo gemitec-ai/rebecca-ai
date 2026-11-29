@@ -16,35 +16,17 @@ import { LoungeSessionPort } from '../ports/lounge-session.port';
 import { LoungeAccountOptionsStore } from '../stores/lounge-account-options.store';
 import { LoungeAuthStore, type LoungeAuthMode } from '../stores/lounge-auth.store';
 import {
-  LOUNGE_BILLING_ORDERS_PAGE_SIZE,
   LoungeBillingStore,
   type LoungeBillingTab,
   type PreCheckoutConsentSubmission,
 } from '../stores/lounge-billing.store';
-import {
-  LOUNGE_CHAT_PAGE_SIZE,
-  MAX_LOUNGE_COMPOSER_LENGTH,
-  LoungeChatStore,
-} from '../stores/lounge-chat.store';
+import { LOUNGE_CHAT_PAGE_SIZE, LoungeChatStore } from '../stores/lounge-chat.store';
 import { LOUNGE_GALLERY_PAGE_SIZE, LoungeGalleryStore } from '../stores/lounge-gallery.store';
-import { LoungeShellStore, type LoungeActiveView } from '../stores/lounge-shell.store';
-
-export {
-  LOUNGE_BILLING_ORDERS_PAGE_SIZE,
-  LOUNGE_CHAT_PAGE_SIZE,
-  LOUNGE_GALLERY_PAGE_SIZE,
-  MAX_LOUNGE_COMPOSER_LENGTH,
-};
-export type {
-  LoungeActiveView,
-  LoungeAuthMode,
-  LoungeBillingTab,
-  PreCheckoutConsentSubmission,
-};
+import { LoungeShellStore } from '../stores/lounge-shell.store';
 
 /**
- * Thin unified facade delegating UI presentation needs to dedicated domain stores under `core/stores/`
- * while preserving backward-compatible signal and method contracts across Private Lounge components.
+ * Thin unified facade delegating UI presentation needs to dedicated domain stores under `core/stores/`.
+ * Constants and store-owned types are imported directly from their store modules, not via this facade.
  */
 @Injectable({ providedIn: 'root' })
 export class LoungeFacadeService {

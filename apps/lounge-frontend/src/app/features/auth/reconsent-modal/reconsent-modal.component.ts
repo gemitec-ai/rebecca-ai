@@ -9,7 +9,7 @@ import {
   output,
   viewChild,
 } from '@angular/core';
-import type { LoungeSelectOption } from '../../../core/services/lounge-translations';
+import type { LoungeSelectOption } from '../../../core/i18n';
 import { LoungeFacadeService } from '../../../core/services/lounge-facade.service';
 import { LoungeDropdownComponent } from '../../../shared/components/molecules/lounge-dropdown/lounge-dropdown.component';
 

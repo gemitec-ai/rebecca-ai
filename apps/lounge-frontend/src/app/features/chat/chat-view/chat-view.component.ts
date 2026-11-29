@@ -11,11 +11,11 @@ import {
   viewChild,
 } from '@angular/core';
 import type { LoungeEmotionState } from '@rebecca/types';
+import { LoungeFacadeService } from '../../../core/services/lounge-facade.service';
 import {
   LOUNGE_CHAT_PAGE_SIZE,
   MAX_LOUNGE_COMPOSER_LENGTH,
-  LoungeFacadeService,
-} from '../../../core/services/lounge-facade.service';
+} from '../../../core/stores/lounge-chat.store';
 
 /** Image preview selection payload emitted when a user taps an inline illustration. */
 export interface LoungeImagePreviewEvent {

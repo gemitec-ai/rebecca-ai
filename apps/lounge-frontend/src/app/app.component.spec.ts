@@ -28,7 +28,7 @@ import {
   detectInitialLoungeLanguage,
   detectInitialLoungeTimezone,
   LOUNGE_TRANSLATIONS,
-} from './core/services/lounge-translations';
+} from './core/i18n';
 import { LoungeAccountPort } from './core/ports/lounge-account.port';
 import { LoungeAuthPort } from './core/ports/lounge-auth.port';
 import { LoungeConfigPort } from './core/ports/lounge-config.port';

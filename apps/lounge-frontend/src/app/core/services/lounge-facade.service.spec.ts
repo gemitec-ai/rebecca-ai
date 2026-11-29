@@ -29,7 +29,7 @@ import {
   LOUNGE_TRANSLATIONS,
   buildLoungeTimezoneOptions,
   formatLoungeCopy,
-} from './lounge-translations';
+} from '../i18n';
 
 describe('LoungeFacadeService', () => {
   let configMock: { getRuntimeConfig: jest.Mock<Promise<LoungeRuntimeConfigDto>, []> };
