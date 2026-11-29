@@ -32,6 +32,12 @@ import {
   type UserCoreProfile,
 } from '@rebecca/types';
 import { loungeLogger, toSingleLineLog } from '../../../utils/logger';
+import { LOUNGE_LANGUAGE_LABELS } from '../../../utils/locale';
+import {
+  buildLoungeReplySchemaDescriptions,
+  buildLoungeSynthesisReminder,
+  hasPredominantJapaneseLeak,
+} from '../domain/loungeLanguagePolicy.constants';
 import { composeLoungeDialoguePrompt } from '../domain/loungePrompt.composer';
 import type {
   ILoungeChatPipelinePort,
@@ -61,11 +67,6 @@ const JSON_SCHEMA_TO_GEMINI_TYPE: Readonly<Record<JsonSchemaPrimitiveType, Type>
   array: Type.ARRAY,
   object: Type.OBJECT,
 };
-
-const LOUNGE_REPLY_SCHEMA_DEF = createStructuredPersonaSchema({
-  thoughtDescription: 'Short internal monologue (Honne) before responding (under 150 chars).',
-  replyDescription: 'Conversational reply (Tatemae) in the requested language and tone.',
-});
 
 function toGeminiSchemaField(field: StructuredPersonaSchemaField): Schema {
   const properties: Record<string, Schema> = {};
@@ -97,8 +98,6 @@ function toGeminiObjectSchema(schemaDef: StructuredPersonaObjectSchema): Schema 
     required: [...schemaDef.required],
   };
 }
-
-const LOUNGE_REPLY_SCHEMA: Schema = toGeminiObjectSchema(LOUNGE_REPLY_SCHEMA_DEF);
 
 const EMOTION_CLASSIFICATION_SCHEMA: Schema = {
   type: Type.OBJECT,
@@ -559,9 +558,13 @@ export class GeminiLoungeAiAdapter
       }),
     );
 
-    const synthesisInstruction = `${systemInstruction}\n\nSynthesize your final response strictly as JSON containing internal "thought" (Honne) and spoken "reply" (Tatemae).`;
+    const synthesisInstruction = `${systemInstruction}\n\n${buildLoungeSynthesisReminder(input.responseLanguage)}`;
+    const replySchema = toGeminiObjectSchema(
+      createStructuredPersonaSchema(buildLoungeReplySchemaDescriptions(input.responseLanguage)),
+    );
+    let finalStepContext: ToolDialogueStepContext | null = null;
 
-    const result = await runToolDialogueLoop({
+    let result = await runToolDialogueLoop({
       initialTurns,
       userInput: input.userPrompt,
       toolRegistry: input.allowWebSearch ? toolRegistry : new PersonaToolRegistry(),
@@ -569,6 +572,9 @@ export class GeminiLoungeAiAdapter
       client: {
         generateStep: async (ctx) => {
           const genAiTools = toGeminiTools(ctx.declarations);
+          if (genAiTools.length === 0) {
+            finalStepContext = ctx;
+          }
           const stepConfig =
             genAiTools.length > 0
               ? {
@@ -582,7 +588,7 @@ export class GeminiLoungeAiAdapter
                   systemInstruction: synthesisInstruction,
                   maxOutputTokens: this.options.maxOutputTokens,
                   responseMimeType: 'application/json',
-                  responseSchema: LOUNGE_REPLY_SCHEMA,
+                  responseSchema: replySchema,
                   safetySettings: [],
                   thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
                 };
@@ -608,6 +614,40 @@ export class GeminiLoungeAiAdapter
         return parsed;
       },
     });
+
+    if (hasPredominantJapaneseLeak(result.replyText, input.responseLanguage)) {
+      loungeLogger.warn(
+        'Detected unexpected Japanese language leak in non-ja Lounge reply; retrying synthesis once',
+        { responseLanguage: input.responseLanguage },
+      );
+      const correctionPrompt = `${synthesisInstruction}\n\nCORRECTION: Your previous draft leaked Japanese text. Rewrite BOTH "thought" (in English) and "reply" EXCLUSIVELY in ${LOUNGE_LANGUAGE_LABELS[input.responseLanguage]} (${input.responseLanguage}) with ZERO Japanese characters.`;
+      const retryContext: ToolDialogueStepContext = finalStepContext ?? {
+        initialTurns,
+        userInput: input.userPrompt,
+        rounds: [],
+        declarations: [],
+      };
+      const retryResponse = await this.ai.models.generateContent({
+        model: this.options.chatModel,
+        contents: toGeminiContents(retryContext),
+        config: {
+          systemInstruction: correctionPrompt,
+          maxOutputTokens: this.options.maxOutputTokens,
+          responseMimeType: 'application/json',
+          responseSchema: replySchema,
+          safetySettings: [],
+          thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+        },
+      });
+      const retryUsage = extractTokenUsage(retryResponse?.usageMetadata);
+      promptTokens += retryUsage.promptTokens;
+      candidatesTokens += retryUsage.candidatesTokens;
+      totalTokens += retryUsage.totalTokens;
+      const reparsed = retryResponse?.text ? parseStructuredReplyPayload(retryResponse.text) : undefined;
+      if (reparsed && !hasPredominantJapaneseLeak(reparsed.replyText, input.responseLanguage)) {
+        result = reparsed;
+      }
+    }
 
     const tokenUsage: LoungeTokenUsage = {
       promptTokens,

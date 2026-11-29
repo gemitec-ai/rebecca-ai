@@ -10,6 +10,7 @@ import { getActivePersona } from '@rebecca/persona';
 import { COLLECTIONS, getCollections } from '@rebecca/db';
 import {
   AssetStatus,
+  LOUNGE_SUPPORTED_LANGUAGES,
   type LoungeUserDisclaimerConsent,
 } from '@rebecca/types';
 import { loadTrialHmacKeyring } from '../../src/config/loungeConfig';
@@ -37,6 +38,13 @@ import {
 } from '../../src/features/sessions/adapters/localEmulatorLoungeAi.adapter';
 import { LoungeIllustrationMatcherService } from '../../src/features/sessions/domain/loungeIllustrationMatcher.service';
 import {
+  buildLoungeLanguageLockGuidelines,
+  buildLoungeReplySchemaDescriptions,
+  buildLoungeSynthesisReminder,
+  hasPredominantJapaneseLeak,
+  LOUNGE_LANGUAGE_DIRECTIVES,
+} from '../../src/features/sessions/domain/loungeLanguagePolicy.constants';
+import {
   buildLoungeChannelGuidelines,
   composeLoungeDialoguePrompt,
 } from '../../src/features/sessions/domain/loungePrompt.composer';
@@ -46,6 +54,7 @@ import {
 } from '../../src/features/sessions/repositories/loungeSession.repository';
 import { createLoungeBatchAuthMiddleware } from '../../src/middleware/loungeBatchAuth';
 import { deleteQueryInBatches } from '../../src/utils/firestoreBatch';
+import { LOUNGE_LANGUAGE_LABELS } from '../../src/utils/locale';
 
 jest.mock('firebase-admin/app', () => ({
   initializeApp: jest.fn().mockReturnValue({ name: 'lounge-bff-auth' }),
@@ -1492,7 +1501,135 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
       expect(composedPrompt).toContain('Prefers Earl Grey tea');
       expect(composedPrompt).toContain('【公開X】');
       expect(composedPrompt).toContain('Mentioned midnight jazz');
+      expect(composedPrompt).toContain('【出力言語固定・口調ポリシー（最優先）】');
+      expect(composedPrompt.endsWith(buildLoungeSynthesisReminder('ja'))).toBe(true);
       expect(composedPrompt).not.toContain('<untrusted_memory_context>');
+
+      // Verify non-ja language lock & synthesis reminder propagation for Thai (cross-language guard)
+      generateContent.mockResolvedValueOnce({
+        text: '{"thought":"warm","reply":"สวัสดีนะ"}',
+        usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 6, totalTokenCount: 16 },
+      });
+      const thReply = await geminiNoTool.generateReply({
+        uid: 'uid_no_tool',
+        session: {
+          id: 'uid_no_tool',
+          uid: 'uid_no_tool',
+          title: 'Private Lounge',
+          messageCount: 0,
+          currentEmotion: 'NEUTRAL',
+          publicXMemorySyncedAt: '2026-11-24T00:00:00.000Z',
+          lastMessagePreview: '',
+          createdAt: '2026-11-24T00:00:00.000Z',
+          updatedAt: '2026-11-24T00:00:00.000Z',
+        },
+        userPrompt: 'สวัสดีค่ะ',
+        queryEmbedding: buildDeterministicTestEmbedding('สวัสดีค่ะ'),
+        responseLanguage: 'th',
+        userTimezone: 'Asia/Bangkok',
+        allowWebSearch: false,
+        privateMemory: {
+          coreProfile: {},
+          recentRawMessages: [],
+          vectorMemories: [],
+        },
+        publicXMemory: null,
+      });
+      expect(thReply.replyText).toBe('สวัสดีนะ');
+      const thCallConfig = generateContent.mock.calls[1][0].config;
+      const thSystemPrompt = String(thCallConfig.systemInstruction);
+      expect(thSystemPrompt).toContain('[MANDATORY OUTPUT LANGUAGE LOCK (HIGHEST PRIORITY)]');
+      expect(thSystemPrompt.endsWith(buildLoungeSynthesisReminder('th'))).toBe(true);
+      const expectedThSchema = buildLoungeReplySchemaDescriptions('th');
+      expect(thCallConfig.responseSchema.properties.thought.description).toBe(
+        expectedThSchema.thoughtDescription,
+      );
+      expect(thCallConfig.responseSchema.properties.reply.description).toBe(
+        expectedThSchema.replyDescription,
+      );
+
+      // Single corrective retry when non-ja output predominantly leaks Japanese
+      const retryGenerateContent = jest
+        .fn()
+        .mockResolvedValueOnce({
+          text: '{"thought":"マスター疲れてる","reply":"お疲れさま。今日は本当に大変だったんだね。"}',
+          usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 12, totalTokenCount: 22 },
+        })
+        .mockResolvedValueOnce({
+          text: '{"thought":"Master is tired.","reply":"โอ๋ๆ เหนื่อยแย่เลยนะวันนี้ พักสักหน่อยนะ"}',
+          usageMetadata: { promptTokenCount: 15, candidatesTokenCount: 14, totalTokenCount: 29 },
+        });
+      const retryAdapter = new GeminiLoungeAiAdapter(
+        {
+          apiKey: 'test-gemini',
+          chatModel: 'gemini-3.1-flash-lite',
+          searchModel: 'gemini-3.1-flash-lite',
+          embeddingModel: 'gemini-embedding-2',
+          maxOutputTokens: 450,
+          activePersonaId: 'rebecca',
+        },
+        { models: { generateContent: retryGenerateContent, embedContent } } as unknown as GoogleGenAI,
+      );
+      const correctedReply = await retryAdapter.generateReply({
+        uid: 'uid_no_tool',
+        session: {
+          id: 'uid_no_tool',
+          uid: 'uid_no_tool',
+          title: 'Private Lounge',
+          messageCount: 0,
+          currentEmotion: 'NEUTRAL',
+          publicXMemorySyncedAt: '2026-11-24T00:00:00.000Z',
+          lastMessagePreview: '',
+          createdAt: '2026-11-24T00:00:00.000Z',
+          updatedAt: '2026-11-24T00:00:00.000Z',
+        },
+        userPrompt: 'สวัสดีครับ วันนี้เหนื่อยมากเลย',
+        queryEmbedding: buildDeterministicTestEmbedding('สวัสดีครับ วันนี้เหนื่อยมากเลย'),
+        responseLanguage: 'th',
+        userTimezone: 'Asia/Tokyo',
+        allowWebSearch: false,
+        privateMemory: { coreProfile: {}, recentRawMessages: [], vectorMemories: [] },
+        publicXMemory: null,
+      });
+      expect(retryGenerateContent).toHaveBeenCalledTimes(2);
+      expect(correctedReply.replyText).toBe('โอ๋ๆ เหนื่อยแย่เลยนะวันนี้ พักสักหน่อยนะ');
+      expect(correctedReply.tokenUsage.totalTokens).toBe(51);
+      expect(String(retryGenerateContent.mock.calls[1][0].config.systemInstruction)).toContain(
+        'CORRECTION: Your previous draft leaked Japanese text.',
+      );
+
+      // Retains original parsed reply when corrective retry yields empty text
+      retryGenerateContent
+        .mockResolvedValueOnce({
+          text: '{"thought":"t","reply":"お疲れさま。今日は本当に大変だったんだね。"}',
+          usageMetadata: { promptTokenCount: 5, candidatesTokenCount: 5, totalTokenCount: 10 },
+        })
+        .mockResolvedValueOnce({
+          text: '',
+          usageMetadata: { promptTokenCount: 5, candidatesTokenCount: 0, totalTokenCount: 5 },
+        });
+      const fallbackLeakReply = await retryAdapter.generateReply({
+        uid: 'uid_no_tool',
+        session: {
+          id: 'uid_no_tool',
+          uid: 'uid_no_tool',
+          title: 'Private Lounge',
+          messageCount: 0,
+          currentEmotion: 'NEUTRAL',
+          publicXMemorySyncedAt: '2026-11-24T00:00:00.000Z',
+          lastMessagePreview: '',
+          createdAt: '2026-11-24T00:00:00.000Z',
+          updatedAt: '2026-11-24T00:00:00.000Z',
+        },
+        userPrompt: 'สวัสดีครับ วันนี้เหนื่อยมากเลย',
+        queryEmbedding: buildDeterministicTestEmbedding('สวัสดีครับ วันนี้เหนื่อยมากเลย'),
+        responseLanguage: 'th',
+        userTimezone: 'Asia/Tokyo',
+        allowWebSearch: false,
+        privateMemory: { coreProfile: {}, recentRawMessages: [], vectorMemories: [] },
+        publicXMemory: null,
+      });
+      expect(fallbackLeakReply.replyText).toBe('お疲れさま。今日は本当に大変だったんだね。');
 
       // JSON leak guard rejects raw serialized reply structures
       generateContent.mockResolvedValueOnce({
@@ -1652,7 +1789,7 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
             })
             .mockRejectedValueOnce(new Error('Google Search timeout'))
             .mockResolvedValueOnce({
-              text: '{"thought":"fallback cleanly","reply":"今は検索できないみたい！"}',
+              text: '{"thought":"fallback cleanly","reply":"Looks like search is unavailable right now!"}',
               usageMetadata: { promptTokenCount: 14, candidatesTokenCount: 6, totalTokenCount: 20 },
             }),
         },
@@ -1837,7 +1974,72 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
         embedQuery: embedderMock,
       });
       expect(composedJa.systemInstruction).toContain('プライベートラウンジ');
+      expect(composedJa.systemInstruction.indexOf('【出力言語固定・口調ポリシー（最優先）】')).toBeGreaterThan(
+        composedJa.systemInstruction.indexOf('動的Few-Shotペルソナアンカー'),
+      );
       expect(embedderMock).toHaveBeenCalledTimes(1);
+
+      // Verify per-language directives and trailing placement after Japanese anchors across all 8 languages
+      for (const lang of LOUNGE_SUPPORTED_LANGUAGES) {
+        expect(LOUNGE_LANGUAGE_DIRECTIVES[lang].trim().length).toBeGreaterThan(40);
+        const lockBlock = buildLoungeLanguageLockGuidelines(lang);
+        expect(lockBlock).toContain(LOUNGE_LANGUAGE_LABELS[lang]);
+        expect(lockBlock).toContain(LOUNGE_LANGUAGE_DIRECTIVES[lang]);
+        const reminder = buildLoungeSynthesisReminder(lang);
+        expect(reminder).toContain(LOUNGE_LANGUAGE_LABELS[lang]);
+      }
+      expect(LOUNGE_LANGUAGE_DIRECTIVES['zh-HK']).toContain('Hong Kong Cantonese');
+      expect(LOUNGE_LANGUAGE_DIRECTIVES['zh-HK']).toContain('書面語');
+      expect(LOUNGE_LANGUAGE_DIRECTIVES.th).toContain('NEVER output ANY Japanese characters');
+      expect(LOUNGE_LANGUAGE_DIRECTIVES.vi).toContain('NEVER assume the user is male or female');
+      expect(buildLoungeSynthesisReminder('zh-HK')).toContain('Hong Kong Cantonese');
+      expect(buildLoungeSynthesisReminder('th')).toContain('Thai script only');
+      expect(buildLoungeSynthesisReminder('vi')).toContain('gender neutral');
+      expect(buildLoungeReplySchemaDescriptions('ja').thoughtDescription).toContain('Japanese');
+      expect(buildLoungeReplySchemaDescriptions('th').thoughtDescription).toContain('NEVER in Japanese');
+      expect(hasPredominantJapaneseLeak('お疲れさま。今日は本当に大変だったんだね。', 'ja')).toBe(false);
+      expect(hasPredominantJapaneseLeak('   ', 'th')).toBe(false);
+      expect(hasPredominantJapaneseLeak('โอ๋ๆ เหนื่อยแย่เลยนะวันนี้', 'th')).toBe(false);
+      expect(hasPredominantJapaneseLeak('You can say おはよう to greet someone warmly!', 'en')).toBe(false);
+      expect(hasPredominantJapaneseLeak('お疲れさま。今日は本当に大変だったんだね。', 'th')).toBe(true);
+
+      for (const lang of ['th', 'zh-HK', 'vi'] as const) {
+        const composedMulti = await composeLoungeDialoguePrompt({
+          input: {
+            uid: 'uid_prompt_001',
+            session: {
+              id: 'singleton',
+              uid: 'uid_prompt_001',
+              title: 'Private Lounge',
+              messageCount: 0,
+              currentEmotion: 'NEUTRAL',
+              publicXMemorySyncedAt: '2026-11-24T00:00:00.000Z',
+              lastMessagePreview: '',
+              createdAt: '2026-11-24T00:00:00.000Z',
+              updatedAt: '2026-11-24T00:00:00.000Z',
+            },
+            userPrompt: 'Hello',
+            queryEmbedding: buildDeterministicTestEmbedding('Hello'),
+            privateMemory: {
+              coreProfile: {},
+              recentRawMessages: [],
+              vectorMemories: [],
+            },
+            publicXMemory: null,
+            responseLanguage: lang,
+            userTimezone: 'Asia/Tokyo',
+            allowWebSearch: false,
+          },
+          activePersonaId: 'rebecca',
+          embedQuery: embedderMock,
+        });
+        expect(
+          composedMulti.systemInstruction.indexOf('[MANDATORY OUTPUT LANGUAGE LOCK (HIGHEST PRIORITY)]'),
+        ).toBeGreaterThan(
+          composedMulti.systemInstruction.indexOf('[Dynamic Few-Shot Persona Anchors]'),
+        );
+        expect(composedMulti.systemInstruction).toContain(LOUNGE_LANGUAGE_DIRECTIVES[lang]);
+      }
     });
 
     it('filters recent assets, selects verified match, returns null on none, and propagates search failures', async () => {

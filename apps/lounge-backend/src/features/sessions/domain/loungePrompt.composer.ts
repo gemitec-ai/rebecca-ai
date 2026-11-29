@@ -13,6 +13,7 @@ import {
 } from '../../../utils/locale';
 import { DEFAULT_LOUNGE_TIMEZONE } from '../../billing/domain/loungeCatalog.constants';
 import type { LoungeChatPipelineInput } from '../ports/loungeAi.port';
+import { buildLoungeLanguageLockGuidelines } from './loungeLanguagePolicy.constants';
 
 /**
  * Composed Private Lounge prompt artifacts passed into the LLM tool-loop execution step.
@@ -230,6 +231,7 @@ export async function composeLoungeDialoguePrompt(params: {
       readOnlyMemoryOverlay: readOnlyOverlay,
     },
     additionalSections: recentPublicPostsSection ? [recentPublicPostsSection] : [],
+    platformGuidelines: buildLoungeLanguageLockGuidelines(input.responseLanguage),
   });
 
   const historyEntries: ConversationLogEntry[] = input.privateMemory.recentRawMessages
