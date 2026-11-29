@@ -70,8 +70,8 @@ const parseCopilotAction = (candidate: unknown): CopilotAction | null => {
  */
 export const COPILOT_FINAL_RESPONSE_SCHEMA = createStructuredPersonaSchema({
   thoughtDescription:
-    'Inner thoughts, true feelings, and emotional reflection based on the active persona (Honne, within 150 characters).',
-  replyDescription: 'Conversational reply embodying the active persona (Tatemae).',
+    'Inner Thought, true feelings, and emotional reflection based on the active persona (within 150 characters).',
+  replyDescription: 'Conversational Reply embodying the active persona.',
   additionalProperties: {
     suggestionChips: {
       type: 'array',

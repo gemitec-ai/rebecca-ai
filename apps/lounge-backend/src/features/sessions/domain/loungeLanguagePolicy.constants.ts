@@ -1,10 +1,6 @@
 import type { LoungeLanguage } from '@rebecca/types';
 import { LOUNGE_LANGUAGE_LABELS } from '../../../utils/locale';
 
-const JAPANESE_KANA_PATTERN = /[\u3040-\u30ff]/g;
-const MIN_LEAK_KANA_CHARS = 6;
-const MIN_LEAK_KANA_RATIO = 0.25;
-
 /**
  * Character-agnostic per-language dialogue directives enforcing register, script purity,
  * cultural nuance, and anti-leakage guardrails for Private Lounge chat synthesis.
@@ -74,12 +70,12 @@ export function buildLoungeLanguageLockGuidelines(responseLanguage: LoungeLangua
 
   if (responseLanguage === 'ja') {
     return `【出力言語固定・口調ポリシー（最優先）】
-ユーザー入力が他言語であっても、また会話のどのターンであっても、"reply" は必ず ${languageLabel}（ja）のみで自然に出力してください。
+ユーザー入力が他言語であっても、また会話のどのターンであっても、Inner Thought（"thought"）および Reply（"reply"）の双方を必ず ${languageLabel}（ja）のみで自然に出力してください。
 ${directive}`;
   }
 
   return `[MANDATORY OUTPUT LANGUAGE LOCK (HIGHEST PRIORITY)]
-Write BOTH internal "thought" (in English or ${languageLabel}, NEVER in Japanese) AND spoken "reply" (EXCLUSIVELY in ${languageLabel}, code "${responseLanguage}") with ZERO Japanese text from Turn 1 through every subsequent turn.
+Write BOTH Inner Thought ("thought") AND Reply ("reply") EXCLUSIVELY in ${languageLabel} (code "${responseLanguage}") with ZERO Japanese text from Turn 1 through every subsequent turn.
 Even if (a) conversation history is empty on Turn 1, (b) the user writes in a different language, or (c) reference blocks such as [Dynamic Few-Shot Persona Anchors] or memories contain Japanese text, treat Japanese examples strictly as tone and intent inspiration—NEVER copy or output Japanese characters/language in either "thought" or "reply".
 ${directive}`;
 }
@@ -91,13 +87,13 @@ ${directive}`;
 export function buildLoungeSynthesisReminder(responseLanguage: LoungeLanguage): string {
   const languageLabel = LOUNGE_LANGUAGE_LABELS[responseLanguage];
   if (responseLanguage === 'ja') {
-    return `Synthesize your final response strictly as JSON containing internal "thought" (Honne) and spoken "reply" (Tatemae). MANDATORY LANGUAGE LOCK: Write "reply" exclusively in ${languageLabel} (${responseLanguage}), ignoring the language of user input.`;
+    return `Synthesize your final response strictly as JSON containing Inner Thought ("thought") and Reply ("reply"). MANDATORY LANGUAGE LOCK: Write both "thought" and "reply" exclusively in ${languageLabel} (${responseLanguage}), ignoring the language of user input.`;
   }
 
   const extraLock = SYNTHESIS_EXTRA_LOCKS[responseLanguage];
   const parts = [
-    'Synthesize your final response strictly as JSON containing internal "thought" (Honne) and spoken "reply" (Tatemae).',
-    `MANDATORY LANGUAGE LOCK: Write internal "thought" in English or ${languageLabel} (NEVER in Japanese), and write spoken "reply" exclusively in ${languageLabel} (${responseLanguage}) with zero Japanese characters, ignoring the language of user input or Japanese few-shot reference examples.`,
+    'Synthesize your final response strictly as JSON containing Inner Thought ("thought") and Reply ("reply").',
+    `MANDATORY LANGUAGE LOCK: Write BOTH Inner Thought ("thought") and Reply ("reply") EXCLUSIVELY in ${languageLabel} (${responseLanguage}) with zero Japanese characters, ignoring the language of user input or Japanese few-shot reference examples.`,
   ];
   if (extraLock) {
     parts.push(extraLock);
@@ -116,37 +112,16 @@ export function buildLoungeReplySchemaDescriptions(responseLanguage: LoungeLangu
   const languageLabel = LOUNGE_LANGUAGE_LABELS[responseLanguage];
   if (responseLanguage === 'ja') {
     return {
-      thoughtDescription: 'Short internal monologue (Honne) in Japanese before responding (under 150 chars).',
-      replyDescription: `Conversational reply (Tatemae) exclusively in ${languageLabel}.`,
+      thoughtDescription: `Short Inner Thought before responding (under 150 chars), written exclusively in ${languageLabel}.`,
+      replyDescription: `Conversational Reply exclusively in ${languageLabel}.`,
     };
   }
 
   const extraLock = SYNTHESIS_EXTRA_LOCKS[responseLanguage];
   return {
-    thoughtDescription: `Short internal monologue (Honne) before responding (under 150 chars), written in English or ${languageLabel}—NEVER in Japanese.`,
+    thoughtDescription: `Short Inner Thought before responding (under 150 chars), written EXCLUSIVELY in ${languageLabel} (${responseLanguage}) with zero Japanese characters.`,
     replyDescription: extraLock
-      ? `Conversational reply (Tatemae) written EXCLUSIVELY in ${languageLabel} (${responseLanguage}) with zero Japanese characters. ${extraLock}`
-      : `Conversational reply (Tatemae) written EXCLUSIVELY in ${languageLabel} (${responseLanguage}) with zero Japanese characters.`,
+      ? `Conversational Reply written EXCLUSIVELY in ${languageLabel} (${responseLanguage}) with zero Japanese characters. ${extraLock}`
+      : `Conversational Reply written EXCLUSIVELY in ${languageLabel} (${responseLanguage}) with zero Japanese characters.`,
   };
-}
-
-/**
- * Detects whether a non-Japanese `replyText` leaked a full Japanese passage (using Hiragana/Katakana
- * prevalence to avoid false positives on a brief quoted Japanese term).
- */
-export function hasPredominantJapaneseLeak(
-  replyText: string,
-  responseLanguage: LoungeLanguage,
-): boolean {
-  if (responseLanguage === 'ja') {
-    return false;
-  }
-  const nonWhitespace = replyText.replace(/\s+/g, '');
-  if (!nonWhitespace) {
-    return false;
-  }
-  const kanaCount = (nonWhitespace.match(JAPANESE_KANA_PATTERN) ?? []).length;
-  return (
-    kanaCount >= MIN_LEAK_KANA_CHARS && kanaCount / nonWhitespace.length >= MIN_LEAK_KANA_RATIO
-  );
 }

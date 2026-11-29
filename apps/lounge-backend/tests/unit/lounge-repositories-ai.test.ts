@@ -41,7 +41,6 @@ import {
   buildLoungeLanguageLockGuidelines,
   buildLoungeReplySchemaDescriptions,
   buildLoungeSynthesisReminder,
-  hasPredominantJapaneseLeak,
   LOUNGE_LANGUAGE_DIRECTIVES,
 } from '../../src/features/sessions/domain/loungeLanguagePolicy.constants';
 import {
@@ -1547,89 +1546,7 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
       expect(thCallConfig.responseSchema.properties.reply.description).toBe(
         expectedThSchema.replyDescription,
       );
-
-      // Single corrective retry when non-ja output predominantly leaks Japanese
-      const retryGenerateContent = jest
-        .fn()
-        .mockResolvedValueOnce({
-          text: '{"thought":"マスター疲れてる","reply":"お疲れさま。今日は本当に大変だったんだね。"}',
-          usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 12, totalTokenCount: 22 },
-        })
-        .mockResolvedValueOnce({
-          text: '{"thought":"Master is tired.","reply":"โอ๋ๆ เหนื่อยแย่เลยนะวันนี้ พักสักหน่อยนะ"}',
-          usageMetadata: { promptTokenCount: 15, candidatesTokenCount: 14, totalTokenCount: 29 },
-        });
-      const retryAdapter = new GeminiLoungeAiAdapter(
-        {
-          apiKey: 'test-gemini',
-          chatModel: 'gemini-3.1-flash-lite',
-          searchModel: 'gemini-3.1-flash-lite',
-          embeddingModel: 'gemini-embedding-2',
-          maxOutputTokens: 450,
-          activePersonaId: 'rebecca',
-        },
-        { models: { generateContent: retryGenerateContent, embedContent } } as unknown as GoogleGenAI,
-      );
-      const correctedReply = await retryAdapter.generateReply({
-        uid: 'uid_no_tool',
-        session: {
-          id: 'uid_no_tool',
-          uid: 'uid_no_tool',
-          title: 'Private Lounge',
-          messageCount: 0,
-          currentEmotion: 'NEUTRAL',
-          publicXMemorySyncedAt: '2026-11-24T00:00:00.000Z',
-          lastMessagePreview: '',
-          createdAt: '2026-11-24T00:00:00.000Z',
-          updatedAt: '2026-11-24T00:00:00.000Z',
-        },
-        userPrompt: 'สวัสดีครับ วันนี้เหนื่อยมากเลย',
-        queryEmbedding: buildDeterministicTestEmbedding('สวัสดีครับ วันนี้เหนื่อยมากเลย'),
-        responseLanguage: 'th',
-        userTimezone: 'Asia/Tokyo',
-        allowWebSearch: false,
-        privateMemory: { coreProfile: {}, recentRawMessages: [], vectorMemories: [] },
-        publicXMemory: null,
-      });
-      expect(retryGenerateContent).toHaveBeenCalledTimes(2);
-      expect(correctedReply.replyText).toBe('โอ๋ๆ เหนื่อยแย่เลยนะวันนี้ พักสักหน่อยนะ');
-      expect(correctedReply.tokenUsage.totalTokens).toBe(51);
-      expect(String(retryGenerateContent.mock.calls[1][0].config.systemInstruction)).toContain(
-        'CORRECTION: Your previous draft leaked Japanese text.',
-      );
-
-      // Retains original parsed reply when corrective retry yields empty text
-      retryGenerateContent
-        .mockResolvedValueOnce({
-          text: '{"thought":"t","reply":"お疲れさま。今日は本当に大変だったんだね。"}',
-          usageMetadata: { promptTokenCount: 5, candidatesTokenCount: 5, totalTokenCount: 10 },
-        })
-        .mockResolvedValueOnce({
-          text: '',
-          usageMetadata: { promptTokenCount: 5, candidatesTokenCount: 0, totalTokenCount: 5 },
-        });
-      const fallbackLeakReply = await retryAdapter.generateReply({
-        uid: 'uid_no_tool',
-        session: {
-          id: 'uid_no_tool',
-          uid: 'uid_no_tool',
-          title: 'Private Lounge',
-          messageCount: 0,
-          currentEmotion: 'NEUTRAL',
-          publicXMemorySyncedAt: '2026-11-24T00:00:00.000Z',
-          lastMessagePreview: '',
-          createdAt: '2026-11-24T00:00:00.000Z',
-          updatedAt: '2026-11-24T00:00:00.000Z',
-        },
-        userPrompt: 'สวัสดีครับ วันนี้เหนื่อยมากเลย',
-        queryEmbedding: buildDeterministicTestEmbedding('สวัสดีครับ วันนี้เหนื่อยมากเลย'),
-        responseLanguage: 'th',
-        userTimezone: 'Asia/Tokyo',
-        allowWebSearch: false,
-        privateMemory: { coreProfile: {}, recentRawMessages: [], vectorMemories: [] },
-        publicXMemory: null,
-      });
-      expect(fallbackLeakReply.replyText).toBe('お疲れさま。今日は本当に大変だったんだね。');
+      expect(thSystemPrompt).not.toMatch(/honne|tatemae/i);
 
       // JSON leak guard rejects raw serialized reply structures
       generateContent.mockResolvedValueOnce({
@@ -1985,8 +1902,17 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
         const lockBlock = buildLoungeLanguageLockGuidelines(lang);
         expect(lockBlock).toContain(LOUNGE_LANGUAGE_LABELS[lang]);
         expect(lockBlock).toContain(LOUNGE_LANGUAGE_DIRECTIVES[lang]);
+        expect(lockBlock).not.toMatch(/honne|tatemae/i);
         const reminder = buildLoungeSynthesisReminder(lang);
         expect(reminder).toContain(LOUNGE_LANGUAGE_LABELS[lang]);
+        expect(reminder).toContain('Inner Thought');
+        expect(reminder).toContain('Reply');
+        expect(reminder).not.toMatch(/honne|tatemae/i);
+        const schemaDescs = buildLoungeReplySchemaDescriptions(lang);
+        expect(schemaDescs.thoughtDescription).toContain(LOUNGE_LANGUAGE_LABELS[lang]);
+        expect(schemaDescs.replyDescription).toContain(LOUNGE_LANGUAGE_LABELS[lang]);
+        expect(schemaDescs.thoughtDescription).not.toMatch(/honne|tatemae/i);
+        expect(schemaDescs.replyDescription).not.toMatch(/honne|tatemae/i);
       }
       expect(LOUNGE_LANGUAGE_DIRECTIVES['zh-HK']).toContain('Hong Kong Cantonese');
       expect(LOUNGE_LANGUAGE_DIRECTIVES['zh-HK']).toContain('書面語');
@@ -1995,13 +1921,9 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
       expect(buildLoungeSynthesisReminder('zh-HK')).toContain('Hong Kong Cantonese');
       expect(buildLoungeSynthesisReminder('th')).toContain('Thai script only');
       expect(buildLoungeSynthesisReminder('vi')).toContain('gender neutral');
-      expect(buildLoungeReplySchemaDescriptions('ja').thoughtDescription).toContain('Japanese');
-      expect(buildLoungeReplySchemaDescriptions('th').thoughtDescription).toContain('NEVER in Japanese');
-      expect(hasPredominantJapaneseLeak('お疲れさま。今日は本当に大変だったんだね。', 'ja')).toBe(false);
-      expect(hasPredominantJapaneseLeak('   ', 'th')).toBe(false);
-      expect(hasPredominantJapaneseLeak('โอ๋ๆ เหนื่อยแย่เลยนะวันนี้', 'th')).toBe(false);
-      expect(hasPredominantJapaneseLeak('You can say おはよう to greet someone warmly!', 'en')).toBe(false);
-      expect(hasPredominantJapaneseLeak('お疲れさま。今日は本当に大変だったんだね。', 'th')).toBe(true);
+      expect(buildLoungeReplySchemaDescriptions('th').thoughtDescription).toContain(
+        'zero Japanese characters',
+      );
 
       for (const lang of ['th', 'zh-HK', 'vi'] as const) {
         const composedMulti = await composeLoungeDialoguePrompt({

@@ -32,11 +32,9 @@ import {
   type UserCoreProfile,
 } from '@rebecca/types';
 import { loungeLogger, toSingleLineLog } from '../../../utils/logger';
-import { LOUNGE_LANGUAGE_LABELS } from '../../../utils/locale';
 import {
   buildLoungeReplySchemaDescriptions,
   buildLoungeSynthesisReminder,
-  hasPredominantJapaneseLeak,
 } from '../domain/loungeLanguagePolicy.constants';
 import { composeLoungeDialoguePrompt } from '../domain/loungePrompt.composer';
 import type {
@@ -562,9 +560,8 @@ export class GeminiLoungeAiAdapter
     const replySchema = toGeminiObjectSchema(
       createStructuredPersonaSchema(buildLoungeReplySchemaDescriptions(input.responseLanguage)),
     );
-    let finalStepContext: ToolDialogueStepContext | null = null;
 
-    let result = await runToolDialogueLoop({
+    const result = await runToolDialogueLoop({
       initialTurns,
       userInput: input.userPrompt,
       toolRegistry: input.allowWebSearch ? toolRegistry : new PersonaToolRegistry(),
@@ -572,9 +569,6 @@ export class GeminiLoungeAiAdapter
       client: {
         generateStep: async (ctx) => {
           const genAiTools = toGeminiTools(ctx.declarations);
-          if (genAiTools.length === 0) {
-            finalStepContext = ctx;
-          }
           const stepConfig =
             genAiTools.length > 0
               ? {
@@ -614,40 +608,6 @@ export class GeminiLoungeAiAdapter
         return parsed;
       },
     });
-
-    if (hasPredominantJapaneseLeak(result.replyText, input.responseLanguage)) {
-      loungeLogger.warn(
-        'Detected unexpected Japanese language leak in non-ja Lounge reply; retrying synthesis once',
-        { responseLanguage: input.responseLanguage },
-      );
-      const correctionPrompt = `${synthesisInstruction}\n\nCORRECTION: Your previous draft leaked Japanese text. Rewrite BOTH "thought" (in English) and "reply" EXCLUSIVELY in ${LOUNGE_LANGUAGE_LABELS[input.responseLanguage]} (${input.responseLanguage}) with ZERO Japanese characters.`;
-      const retryContext: ToolDialogueStepContext = finalStepContext ?? {
-        initialTurns,
-        userInput: input.userPrompt,
-        rounds: [],
-        declarations: [],
-      };
-      const retryResponse = await this.ai.models.generateContent({
-        model: this.options.chatModel,
-        contents: toGeminiContents(retryContext),
-        config: {
-          systemInstruction: correctionPrompt,
-          maxOutputTokens: this.options.maxOutputTokens,
-          responseMimeType: 'application/json',
-          responseSchema: replySchema,
-          safetySettings: [],
-          thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
-        },
-      });
-      const retryUsage = extractTokenUsage(retryResponse?.usageMetadata);
-      promptTokens += retryUsage.promptTokens;
-      candidatesTokens += retryUsage.candidatesTokens;
-      totalTokens += retryUsage.totalTokens;
-      const reparsed = retryResponse?.text ? parseStructuredReplyPayload(retryResponse.text) : undefined;
-      if (reparsed && !hasPredominantJapaneseLeak(reparsed.replyText, input.responseLanguage)) {
-        result = reparsed;
-      }
-    }
 
     const tokenUsage: LoungeTokenUsage = {
       promptTokens,

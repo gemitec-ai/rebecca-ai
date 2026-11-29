@@ -130,7 +130,7 @@ export const createCopilotDialogueClient = (options: {
   const { aiClient, model, timeoutMs, systemInstruction, responseSchema } = options;
 
   const synthesisConfig = {
-    systemInstruction: `${systemInstruction}\n\nSynthesize your final response with internal thought (Honne), spoken reply (Tatemae), and 1-3 relevant suggestionChips strictly matching the response JSON schema.`,
+    systemInstruction: `${systemInstruction}\n\nSynthesize your final response with Inner Thought ("thought"), Reply ("reply"), and 1-3 relevant suggestionChips strictly matching the response JSON schema.`,
     temperature: 0.7,
     responseMimeType: 'application/json',
     responseSchema,
