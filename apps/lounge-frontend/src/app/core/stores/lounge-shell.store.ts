@@ -1,4 +1,4 @@
-import { Injectable, computed, inject, signal } from '@angular/core';
+import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import type {
   LoungeBillingProductDto,
   LoungeLanguage,
@@ -11,14 +11,16 @@ import type {
 import { environment } from '../../../environments/environment';
 import { LoungeClientApiError } from '../errors/lounge-client.errors';
 import {
-  LOUNGE_TRANSLATIONS,
+  LOUNGE_FALLBACK_COPY,
   detectInitialLoungeLanguage,
   detectInitialLoungeTimezone,
   formatLoungeCopy,
+  loadLoungeDictionary,
   type LoungeLocaleCopy,
 } from '../i18n';
 import { LoungeConfigPort } from '../ports/lounge-config.port';
 import { LoungeAuthService } from '../services/lounge-auth.service';
+import { isLocalLoopbackWindowOrigin } from '../utils/trusted-origin.utils';
 
 /** Top-level UI views in the Private Lounge application. */
 export type LoungeActiveView = 'AUTH' | 'ONBOARDING' | 'CHAT' | 'GALLERY' | 'BILLING' | 'OPTIONS';
@@ -38,8 +40,12 @@ function cloneInitialPersonaBranding(): LoungePersonaBranding {
 export class LoungeShellStore {
   private readonly configPort = inject(LoungeConfigPort, { optional: true });
   private readonly authService = inject(LoungeAuthService);
+  private readonly loadedDictionaries = signal<Partial<Record<LoungeLanguage, LoungeLocaleCopy>>>({
+    en: LOUNGE_FALLBACK_COPY,
+  });
+  private readonly inFlightDictionaries = new Map<LoungeLanguage, Promise<LoungeLocaleCopy>>();
 
-  public readonly isProductionRuntime = signal<boolean>(environment.production);
+  public readonly isProductionRuntime = signal<boolean>(true);
   public readonly isBootstrapping = signal<boolean>(true);
   public readonly configLoadError = signal<string | null>(null);
   public readonly activeView = signal<LoungeActiveView>('AUTH');
@@ -62,10 +68,44 @@ export class LoungeShellStore {
     return this.lang() === 'ja' ? branding.displayName : branding.englishName;
   });
 
-  public readonly copy = computed<LoungeLocaleCopy>(() => LOUNGE_TRANSLATIONS[this.lang()]);
+  public readonly copy = computed<LoungeLocaleCopy>(
+    () => this.loadedDictionaries()[this.lang()] ?? LOUNGE_FALLBACK_COPY,
+  );
 
   constructor() {
     this.setDocumentLang(this.lang());
+    void this.ensureLanguageLoaded(this.lang());
+    effect(() => {
+      const activeLang = this.lang();
+      if (!this.loadedDictionaries()[activeLang]) {
+        void this.ensureLanguageLoaded(activeLang);
+      }
+    });
+  }
+
+  /** Lazily loads and caches a single locale dictionary chunk with in-flight request deduplication. */
+  public ensureLanguageLoaded(targetLang: LoungeLanguage): Promise<LoungeLocaleCopy> {
+    const cached = this.loadedDictionaries()[targetLang];
+    if (cached) {
+      return Promise.resolve(cached);
+    }
+    const existingFlight = this.inFlightDictionaries.get(targetLang);
+    if (existingFlight) {
+      return existingFlight;
+    }
+    const loadPromise = loadLoungeDictionary(targetLang)
+      .then((dict) => {
+        this.loadedDictionaries.update((prev) => ({
+          ...prev,
+          [targetLang]: dict,
+        }));
+        return dict;
+      })
+      .finally(() => {
+        this.inFlightDictionaries.delete(targetLang);
+      });
+    this.inFlightDictionaries.set(targetLang, loadPromise);
+    return loadPromise;
   }
 
   /** Fetches runtime configuration, configures Firebase Auth, and applies branding metadata. */
@@ -85,9 +125,8 @@ export class LoungeShellStore {
     if (config.contactEmail !== undefined) {
       this.contactEmail.set(config.contactEmail);
     }
-    if (typeof config.production === 'boolean') {
-      this.isProductionRuntime.set(config.production);
-    }
+    const isProdRuntime = config.production !== false || !isLocalLoopbackWindowOrigin();
+    this.isProductionRuntime.set(isProdRuntime);
     this.authService.configure(config);
   }
 
@@ -191,12 +230,18 @@ export class LoungeShellStore {
         return this.t('errorTrialAlreadyUsed');
       case 'SUBSCRIPTION_ALREADY_ACTIVE':
         return this.t('errorSubscriptionAlreadyActive');
+      case 'SUBSCRIPTION_ALREADY_CANCELING':
+        return this.t('errorSubscriptionAlreadyCanceling');
+      case 'SUBSCRIPTION_ALREADY_CANCELED':
+        return this.t('errorSubscriptionAlreadyCanceled');
       case 'EU_WITHDRAWAL_UNAVAILABLE':
         return this.t('errorEuWithdrawalUnavailable');
       case 'STRIPE_CANCELLATION_FAILED':
         return this.t('deleteModalStripeErrorBanner');
       case 'UNTRUSTED_REDIRECT_URL':
         return this.t('errorUntrustedRedirectUrl');
+      case 'ACCOUNT_NOT_FOUND':
+        return this.t('errorAccountNotFound');
       default:
         break;
     }

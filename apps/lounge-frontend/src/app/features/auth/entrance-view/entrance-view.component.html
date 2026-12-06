@@ -28,6 +28,10 @@
         <img
           [src]="facade.personaBranding().avatarPath"
           [alt]="facade.personaDisplayName()"
+          width="1195"
+          height="1600"
+          fetchpriority="high"
+          decoding="async"
           class="hero-cutout"
         />
         <div class="hero-nameplate">
@@ -39,7 +43,12 @@
 
     <!-- Right Stage: Auth Card OR Post-X-Link Locale/Timezone Onboarding Card -->
     @if (facade.activeView() === 'AUTH') {
-      <section class="auth-card" [attr.aria-label]="facade.t('authHeadingSrOnly')">
+      <section
+        class="auth-card"
+        [attr.aria-label]="facade.t('authHeadingSrOnly')"
+        (pointerdown)="facade.prefetchAuthSdk()"
+        (focusin)="facade.prefetchAuthSdk()"
+      >
         <header class="auth-card-header">
           <div
             class="auth-tabs"
@@ -128,10 +137,20 @@
                   <p>{{ facade.t('clause3Body') }}</p>
                 </div>
 
+                <div class="disclaimer-clause">
+                  <h2>{{ facade.t('clause4Title') }}</h2>
+                  <p>{{ facade.t('clause4Body') }}</p>
+                </div>
+
+                <div class="disclaimer-clause">
+                  <h2>{{ facade.t('clause5Title') }}</h2>
+                  <p>{{ facade.t('clause5Body') }}</p>
+                </div>
+
                 @if (!facade.phase2EeaEnabled()) {
                   <div class="disclaimer-clause">
-                    <h2>{{ facade.t('clause4Title') }}</h2>
-                    <p>{{ facade.t('clause4Body') }}</p>
+                    <h2>{{ facade.t('clause6Title') }}</h2>
+                    <p>{{ facade.t('clause6Body') }}</p>
                   </div>
                 }
               </div>
@@ -194,6 +213,23 @@
                 </div>
               }
             </div>
+
+            @if (facade.legalUrls(); as urls) {
+              <div class="auth-legal-links">
+                <span class="legal-links-heading">{{ facade.t('legalLinksHeading') }}</span>
+                <div class="legal-links-row">
+                  <a [href]="urls.tosUrl" target="_blank" rel="noopener noreferrer">
+                    {{ facade.t('legalTermsLink') }}
+                  </a>
+                  <a [href]="urls.privacyUrl" target="_blank" rel="noopener noreferrer">
+                    {{ facade.t('legalPrivacyLink') }}
+                  </a>
+                  <a [href]="urls.legalUrl" target="_blank" rel="noopener noreferrer">
+                    {{ facade.t('legalCommerceLink') }}
+                  </a>
+                </div>
+              </div>
+            }
 
             <button
               id="btn-x-signup"
@@ -271,11 +307,13 @@
         class="auth-card onboarding-card"
         [attr.aria-label]="facade.t('onboardingTitle')"
       >
-        <div class="onboarding-linked-pill">
-          <span class="material-icons onboarding-linked-icon" aria-hidden="true">check_circle</span>
-          <span>{{ facade.t('onboardingXLinkedBadge') }}</span>
-          @if (facade.accountSummary()?.user?.xHandle; as handle) {
-            <span class="onboarding-x-handle">{{ handle }}</span>
+        <div class="onboarding-linked-banner">
+          <div class="onboarding-linked-header">
+            <span class="material-icons onboarding-linked-icon" aria-hidden="true">check_circle</span>
+            <span class="onboarding-linked-status">{{ facade.t('onboardingXLinkedBadge') }}</span>
+          </div>
+          @if (facade.accountSummary()?.user?.displayName; as displayName) {
+            <div class="onboarding-display-name">{{ displayName }}</div>
           }
         </div>
 

@@ -17,7 +17,7 @@
   width: 100%;
   max-width: 1160px;
   display: grid;
-  grid-template-columns: minmax(0, 1.05fr) minmax(360px, 470px);
+  grid-template-columns: minmax(0, 1.05fr) minmax(360px, 500px);
   gap: 2.5rem;
   align-items: center;
 }
@@ -39,20 +39,27 @@
   color: var(--gemitec-purple-light);
   font-size: 0.75rem;
   font-weight: 700;
+  line-height: 1.15;
   letter-spacing: 0.08em;
 }
 
 .brand-crest-icon {
+  display: block;
   width: 18px;
   height: 18px;
+  flex-shrink: 0;
+  transform: translateY(-1.5px);
 }
 
 .hero-title {
   margin: 1rem 0 0.75rem;
-  font-size: clamp(1.85rem, 3.2vw, 2.75rem);
+  font-size: clamp(1.95rem, 1rem + 2.2vw, 2.75rem);
   font-weight: 800;
   line-height: 1.24;
   letter-spacing: -0.02em;
+  word-break: auto-phrase;
+  text-wrap: balance;
+  hanging-punctuation: allow-end;
 }
 
 .hero-title-lead {
@@ -73,6 +80,11 @@
   max-width: 500px;
   color: var(--text-secondary);
   font-size: 0.975rem;
+  line-height: 1.7;
+  white-space: pre-line;
+  overflow-wrap: break-word;
+  word-break: auto-phrase;
+  text-wrap: pretty;
 }
 
 .hero-character-stage {
@@ -222,6 +234,8 @@
   font-size: 0.875rem;
   font-weight: 600;
   color: var(--text-primary);
+  word-break: auto-phrase;
+  text-wrap: balance;
 }
 
 .disclaimer-heading-icon {
@@ -285,6 +299,7 @@
   font-size: 0.8125rem;
   font-weight: 700;
   color: var(--gemitec-purple-light);
+  word-break: auto-phrase;
 }
 
 .disclaimer-clause p {
@@ -292,6 +307,43 @@
   font-size: 0.8125rem;
   line-height: 1.55;
   color: var(--text-secondary);
+  word-break: auto-phrase;
+}
+
+.auth-legal-links {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: 0.7rem;
+  background: rgba(124, 58, 237, 0.08);
+  border: 1px solid var(--border-purple);
+}
+
+.legal-links-heading {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.legal-links-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.9rem;
+}
+
+.legal-links-row a {
+  font-size: 0.8rem;
+  color: var(--gemitec-purple-light);
+  text-decoration: underline;
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.legal-links-row a:focus-visible {
+  outline: 2px solid var(--accent-pink);
+  outline-offset: 2px;
 }
 
 .scroll-status-bar {
@@ -327,7 +379,11 @@
 
 .scroll-progress-pct {
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-weight: 600;
+  min-width: 4ch;
+  text-align: right;
+  white-space: nowrap;
   flex-shrink: 0;
 }
 
@@ -381,27 +437,40 @@
   gap: 1rem;
 }
 
-.onboarding-linked-pill {
+.onboarding-linked-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  width: 100%;
+  padding: 0.65rem 0.9rem;
+  border-radius: 0.85rem;
+  border: 1px solid rgba(16, 185, 129, 0.42);
+  background: rgba(16, 185, 129, 0.1);
+}
+
+.onboarding-linked-header {
   display: inline-flex;
   align-items: center;
-  gap: 0.45rem;
-  align-self: flex-start;
-  padding: 0.35rem 0.8rem;
-  border-radius: 999px;
-  border: 1px solid rgba(16, 185, 129, 0.42);
-  background: rgba(16, 185, 129, 0.12);
+  gap: 0.4rem;
   color: #6ee7b7;
-  font-size: 0.78rem;
+  font-size: 0.75rem;
   font-weight: 700;
+  white-space: nowrap;
 }
 
 .onboarding-linked-icon {
   font-size: 1rem;
+  flex-shrink: 0;
 }
 
-.onboarding-x-handle {
-  font-family: var(--font-mono);
-  color: #d1fae5;
+.onboarding-display-name {
+  color: #ecfdf5;
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  word-break: auto-phrase;
+  text-wrap: pretty;
 }
 
 .onboarding-heading-group {
@@ -470,13 +539,22 @@
 
 @media (max-width: 960px) {
   .auth-shell {
-    padding: 1rem 0.9rem 1.5rem;
+    padding: max(1.15rem, env(safe-area-inset-top, 0px)) max(0.9rem, env(safe-area-inset-right, 0px))
+      max(1.5rem, env(safe-area-inset-bottom, 0px)) max(0.9rem, env(safe-area-inset-left, 0px));
     align-items: flex-start;
   }
 
   .auth-layout {
     grid-template-columns: 1fr;
+    justify-items: center;
     gap: 1.15rem;
+  }
+
+  .hero-panel {
+    width: 100%;
+    max-width: 540px;
+    align-items: center;
+    text-align: center;
   }
 
   .hero-character-stage {
@@ -485,16 +563,22 @@
   }
 
   .hero-title {
-    margin-top: 0.75rem;
-    font-size: 1.42rem;
+    margin: 0.85rem 0 0.65rem;
+    font-size: clamp(1.5rem, 0.65rem + 3.8vw, 2.25rem);
+    line-height: 1.26;
   }
 
   .hero-body {
-    margin-bottom: 0.85rem;
-    font-size: 0.875rem;
+    max-width: 100%;
+    margin-bottom: 1rem;
+    font-size: clamp(0.75rem, 0.15rem + 2.8vw, 0.9375rem);
+    line-height: 1.68;
+    text-wrap: balance;
   }
 
   .auth-card {
+    width: 100%;
+    max-width: 540px;
     padding: 1rem;
   }
 

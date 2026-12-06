@@ -119,6 +119,7 @@ export class LoungeGalleryStore {
         (item) => (item.id === unlocked.id || item.assetId === unlocked.assetId) && item.unlocked,
       );
     let updatedInPlace = false;
+    let replacedLockedSlot = false;
     let insertedOnPage1 = false;
     this.galleryItems.update((items) => {
       const exists = items.some(
@@ -130,9 +131,20 @@ export class LoungeGalleryStore {
           item.id === unlocked.id || item.assetId === unlocked.assetId ? unlocked : item,
         );
       }
-      if (this.galleryCurrentPage() === 1 && this.galleryTotalItems() < LOUNGE_GALLERY_PAGE_SIZE) {
-        insertedOnPage1 = true;
-        return [unlocked, ...items];
+      if (this.galleryCurrentPage() === 1) {
+        const firstLockedIdx = items.findIndex((item) => !item.unlocked);
+        if (firstLockedIdx !== -1) {
+          replacedLockedSlot = true;
+          return [
+            ...items.slice(0, firstLockedIdx),
+            unlocked,
+            ...items.slice(firstLockedIdx + 1),
+          ];
+        }
+        if (this.galleryTotalItems() < LOUNGE_GALLERY_PAGE_SIZE) {
+          insertedOnPage1 = true;
+          return [...items, unlocked];
+        }
       }
       return items;
     });
@@ -141,7 +153,7 @@ export class LoungeGalleryStore {
       nextTotalItems += 1;
       this.galleryTotalItems.set(nextTotalItems);
       this.galleryTotalPages.set(Math.max(1, Math.ceil(nextTotalItems / LOUNGE_GALLERY_PAGE_SIZE)));
-    } else if (!updatedInPlace) {
+    } else if (replacedLockedSlot || !updatedInPlace) {
       this.galleryNeedsRefresh = true;
     }
 

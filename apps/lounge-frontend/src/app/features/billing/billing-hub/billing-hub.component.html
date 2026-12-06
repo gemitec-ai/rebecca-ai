@@ -19,31 +19,6 @@
     </button>
   </header>
 
-  @if (facade.billingBannerNotice(); as banner) {
-    <div
-      id="billing-status-banner"
-      class="billing-banner"
-      [class.banner-success]="banner.tone === 'success'"
-      [class.banner-warning]="banner.tone === 'warning'"
-      role="status"
-      aria-live="polite"
-    >
-      <span class="material-icons" aria-hidden="true">
-        {{ banner.tone === 'warning' ? 'warning_amber' : 'check_circle_outline' }}
-      </span>
-      <span class="billing-banner-text">{{ banner.text }}</span>
-      <button
-        id="btn-dismiss-billing-banner"
-        type="button"
-        class="banner-close-btn"
-        [attr.aria-label]="facade.t('dismissToastAria')"
-        (click)="facade.dismissBillingBanner()"
-      >
-        <span class="material-icons" aria-hidden="true">close</span>
-      </button>
-    </div>
-  }
-
   <div
     class="billing-tablist"
     role="tablist"
@@ -63,7 +38,8 @@
         (click)="selectTab(tab)"
         (keydown)="onTabKeydown($event, idx)"
       >
-        {{ tabLabel(tab) }}
+        <span class="material-icons billing-tab-icon" aria-hidden="true">{{ tabIcon(tab) }}</span>
+        <span class="billing-tab-label">{{ tabLabel(tab) }}</span>
       </button>
     }
   </div>
@@ -136,8 +112,19 @@
               [class.product-recommended]="
                 product.productId === 'STANDARD_MONTHLY' && product.available && product.eligible
               "
+              [class.product-canceling]="
+                product.productId === 'STANDARD_MONTHLY' &&
+                product.ineligibleReason === 'SUBSCRIPTION_ALREADY_ACTIVE' &&
+                isSubscriptionCanceling()
+              "
               [class.product-disabled]="
-                !facade.isLoadingBilling() && (!product.available || !product.eligible)
+                !facade.isLoadingBilling() &&
+                (!product.available || !product.eligible) &&
+                !(
+                  product.productId === 'STANDARD_MONTHLY' &&
+                  product.ineligibleReason === 'SUBSCRIPTION_ALREADY_ACTIVE' &&
+                  isSubscriptionCanceling()
+                )
               "
             >
               <div class="product-card-top">
@@ -147,10 +134,24 @@
                       {{ facade.t('billingPlanComingSoonBadge') }}
                     </span>
                   } @else if (product.productId === 'STANDARD_MONTHLY') {
-                    <span class="badge-pill purple">
+                    <span
+                      class="badge-pill"
+                      [class.warning]="
+                        product.ineligibleReason === 'SUBSCRIPTION_ALREADY_ACTIVE' &&
+                        isSubscriptionCanceling()
+                      "
+                      [class.purple]="
+                        !(
+                          product.ineligibleReason === 'SUBSCRIPTION_ALREADY_ACTIVE' &&
+                          isSubscriptionCanceling()
+                        )
+                      "
+                    >
                       {{
                         product.ineligibleReason === 'SUBSCRIPTION_ALREADY_ACTIVE'
-                          ? facade.t('billingPlanActiveBadge')
+                          ? isSubscriptionCanceling()
+                            ? facade.t('subStatusCancelingLabel')
+                            : facade.t('billingPlanActiveBadge')
                           : facade.t('billingPlanRecommendedBadge')
                       }}
                     </span>
@@ -169,9 +170,31 @@
                     <span class="badge-pill tax">{{ facade.t('taxInclusiveBadge') }}</span>
                   }
                 </div>
-                <h2 class="product-title">{{ getProductTitle(product.productId) }}</h2>
+                @if (splitProductTitleParts(product.productId); as titleParts) {
+                  <h2 class="product-title">
+                    {{ titleParts.main }}
+                    @if (titleParts.suffix) {
+                      <span class="nowrap-unit">{{ titleParts.suffix }}</span>
+                    }
+                  </h2>
+                }
                 <p class="product-price">{{ formatProductPrice(product) }}</p>
                 <p class="product-desc">{{ getProductDescription(product) }}</p>
+                @if (
+                  product.productId === 'STANDARD_MONTHLY' &&
+                  product.ineligibleReason === 'SUBSCRIPTION_ALREADY_ACTIVE' &&
+                  isSubscriptionCanceling()
+                ) {
+                  <p id="product-card-canceling-note" class="product-canceling-note" role="status">
+                    <span class="material-icons" aria-hidden="true">schedule</span>
+                    <span class="product-canceling-note-text">
+                      {{ facade.t('subCancelingPeriodEndLabel') }}:
+                      <strong class="nowrap-datetime">
+                        {{ formatDateTime(facade.accountSummary()?.subscription?.currentPeriodEnd) }}
+                      </strong>
+                    </span>
+                  </p>
+                }
               </div>
 
               <div class="product-card-actions">
@@ -181,23 +204,30 @@
                   class="product-cta-btn"
                   [class.btn-loading]="facade.isLoadingBilling()"
                   [class.btn-disabled]="
-                    !facade.isLoadingBilling() && (!product.available || !product.eligible)
+                    !facade.isLoadingBilling() &&
+                    (!product.available || (!product.eligible && !isCancelingStandardProduct(product)))
                   "
                   [disabled]="
-                    !product.available ||
-                    !product.eligible ||
-                    isAccountSuspended() ||
-                    facade.isLoadingBilling()
+                    isCancelingStandardProduct(product)
+                      ? !canResumeSubscription() || facade.isLoadingBilling()
+                      : !product.available ||
+                        !product.eligible ||
+                        isAccountSuspended() ||
+                        facade.isLoadingBilling()
                   "
                   [attr.aria-disabled]="
-                    !product.available ||
-                    !product.eligible ||
-                    isAccountSuspended() ||
-                    facade.isLoadingBilling()
+                    (
+                      isCancelingStandardProduct(product)
+                        ? !canResumeSubscription() || facade.isLoadingBilling()
+                        : !product.available ||
+                          !product.eligible ||
+                          isAccountSuspended() ||
+                          facade.isLoadingBilling()
+                    )
                       ? 'true'
                       : null
                   "
-                  (click)="facade.openPreCheckoutModal(product)"
+                  (click)="onProductActionClick(product)"
                 >
                   @if (facade.isLoadingBilling()) {
                     <span class="btn-spinner" aria-hidden="true"></span>
@@ -205,6 +235,9 @@
                   } @else if (isComingSoon(product)) {
                     <span class="material-icons btn-lock-icon" aria-hidden="true">lock</span>
                     <span>{{ facade.t('billingComingSoonBtn') }}</span>
+                  } @else if (isCancelingStandardProduct(product)) {
+                    <span class="material-icons" aria-hidden="true">autorenew</span>
+                    <span>{{ facade.t('billingResumeSubCta') }}</span>
                   } @else if (!product.eligible) {
                     <span>
                       {{
@@ -274,23 +307,37 @@
         <div class="sub-metrics-grid">
           <div class="metric-box">
             <span class="metric-label">{{ facade.t('subTierLabel') }}</span>
-            <strong id="sub-tier-value" class="metric-value" [attr.data-tier]="sub.tier">
+            <strong id="sub-tier-value" class="metric-value metric-value-text" [attr.data-tier]="sub.tier">
               {{ facade.getTierLabel(sub.tier) }}
             </strong>
           </div>
-          <div class="metric-box">
+          <div class="metric-box" [class.metric-warning]="isSubscriptionCanceling()">
             <span class="metric-label">{{ facade.t('subStatusLabel') }}</span>
-            <strong id="sub-status-value" class="metric-value" [attr.data-status]="sub.status">
+            <strong id="sub-status-value" class="metric-value metric-value-text" [attr.data-status]="sub.status">
               {{ facade.getSubscriptionStatusLabel(sub.status) }}
             </strong>
           </div>
           <div class="metric-box highlight">
             <span class="metric-label">{{ facade.t('subQuotaTotalLabel') }}</span>
             <strong id="sub-total-turns-value" class="metric-value">
-              {{ sub.remainingChatTurns }} {{ facade.t('remainingTurnsUnit') }}
+              <span class="nowrap-unit">{{ sub.remainingChatTurns }} {{ facade.t('remainingTurnsUnit') }}</span>
             </strong>
           </div>
         </div>
+
+        @if (isSubscriptionCanceling()) {
+          <div id="billing-canceling-notice" class="billing-alert-card warning" role="status">
+            <span class="material-icons" aria-hidden="true">schedule</span>
+            <div class="billing-alert-body">
+              <div class="billing-alert-heading">
+                <strong>{{ facade.t('subStatusCancelingLabel') }}</strong>
+                <span class="billing-alert-sep" aria-hidden="true">·</span>
+                <strong class="nowrap-datetime">{{ formatDateTime(sub.currentPeriodEnd) }}</strong>
+              </div>
+              <p class="billing-alert-text">{{ facade.t('subCancelAtPeriodEndNotice') }}</p>
+            </div>
+          </div>
+        }
 
         <div class="breakdown-card">
           <div class="breakdown-row">
@@ -307,34 +354,46 @@
           </div>
           <div class="breakdown-row">
             <span>{{ facade.t('subNextResetLabel') }}</span>
-            <span>{{ formatDateTime(sub.nextDailyResetAt) }}</span>
+            <span class="nowrap-datetime">{{ formatDateTime(sub.nextDailyResetAt) }}</span>
           </div>
           @if (sub.tier === 'STANDARD' || sub.status === 'ACTIVE' || sub.status === 'CANCELING') {
-            <div class="breakdown-row">
-              <span>{{ facade.t('subPeriodEndLabel') }}</span>
-              <span>{{ formatDateTime(sub.currentPeriodEnd) }}</span>
+            <div class="breakdown-row" [class.breakdown-row-canceling]="isSubscriptionCanceling()">
+              <span id="sub-period-end-label">
+                {{
+                  isSubscriptionCanceling()
+                    ? facade.t('subCancelingPeriodEndLabel')
+                    : facade.t('subPeriodEndLabel')
+                }}
+              </span>
+              @if (isSubscriptionCanceling()) {
+                <strong id="sub-period-end-value" class="nowrap-datetime">
+                  {{ formatDateTime(sub.currentPeriodEnd) }}
+                </strong>
+              } @else {
+                <span id="sub-period-end-value" class="nowrap-datetime">
+                  {{ formatDateTime(sub.currentPeriodEnd) }}
+                </span>
+              }
             </div>
           }
           <p class="breakdown-note">{{ facade.t('subConsumptionOrderNote') }}</p>
         </div>
-
-        @if (sub.cancelAtPeriodEnd || sub.status === 'CANCELING') {
-          <div id="billing-canceling-notice" class="billing-alert-card warning" role="status">
-            <span class="material-icons" aria-hidden="true">schedule</span>
-            <span>{{ facade.t('subCancelAtPeriodEndNotice') }}</span>
-          </div>
-        }
       }
 
       @if (facade.subscriptionDetail(); as detail) {
         @if (detail.expiringSoonWarning; as expWarn) {
           <div id="billing-expiring-lot-warning" class="billing-alert-card warning" role="status">
             <span class="material-icons" aria-hidden="true">hourglass_bottom</span>
-            <span>
-              {{ facade.t('subExpiringSoonWarning') }}
-              ({{ expWarn.expiringTurns }} {{ facade.t('remainingTurnsUnit') }} /
-              {{ formatDateTime(expWarn.expiresAt) }})
-            </span>
+            <div class="billing-alert-body">
+              <p class="billing-alert-text">{{ facade.t('subExpiringSoonWarning') }}</p>
+              <div class="billing-alert-meta">
+                <span class="nowrap-unit">
+                  {{ expWarn.expiringTurns }} {{ facade.t('remainingTurnsUnit') }}
+                </span>
+                <span class="billing-alert-sep" aria-hidden="true">·</span>
+                <span class="nowrap-datetime">{{ formatDateTime(expWarn.expiresAt) }}</span>
+              </div>
+            </div>
           </div>
         }
 
@@ -347,9 +406,17 @@
               @for (lot of detail.quotaBreakdown.activeLots; track lot.id) {
                 <li class="lot-row">
                   <div class="lot-main-info">
-                    <strong>{{ getProductTitle(lot.productId) }}</strong>
+                    @if (splitProductTitleParts(lot.productId); as lotTitleParts) {
+                      <strong class="lot-title">
+                        {{ lotTitleParts.main }}
+                        @if (lotTitleParts.suffix) {
+                          <span class="nowrap-unit">{{ lotTitleParts.suffix }}</span>
+                        }
+                      </strong>
+                    }
                     <p class="lot-meta">
-                      {{ facade.t('subLotExpiresLabel') }} {{ formatDateTime(lot.expiresAt) }}
+                      {{ facade.t('subLotExpiresLabel') }}
+                      <span class="nowrap-datetime">{{ formatDateTime(lot.expiresAt) }}</span>
                     </p>
                   </div>
                   <div class="lot-row-actions">
@@ -450,8 +517,16 @@
             [disabled]="!canOpenCancelPortal() || facade.isLoadingBilling()"
             (click)="facade.openCustomerPortal('subscription_cancel')"
           >
-            <span class="material-icons" aria-hidden="true">cancel</span>
-            <span>{{ facade.t('portalCancelSubBtn') }}</span>
+            <span class="material-icons" aria-hidden="true">
+              {{ isSubscriptionCanceling() ? 'event_busy' : 'cancel' }}
+            </span>
+            <span>
+              {{
+                isSubscriptionCanceling()
+                  ? facade.t('portalCancelSubScheduledBtn')
+                  : facade.t('portalCancelSubBtn')
+              }}
+            </span>
           </button>
         </div>
       </div>
@@ -499,10 +574,17 @@
                 @for (order of facade.billingOrders(); track order.chargeId) {
                   <tr>
                     <td [attr.data-label]="facade.t('historyDateCol')">
-                      {{ formatDateTime(order.createdAt) }}
+                      <span class="nowrap-datetime">{{ formatDateTime(order.createdAt) }}</span>
                     </td>
                     <td [attr.data-label]="facade.t('historyProductCol')">
-                      {{ getProductTitle(order.productId) }}
+                      @if (splitProductTitleParts(order.productId); as orderTitleParts) {
+                        <span>
+                          {{ orderTitleParts.main }}
+                          @if (orderTitleParts.suffix) {
+                            <span class="nowrap-unit">{{ orderTitleParts.suffix }}</span>
+                          }
+                        </span>
+                      }
                     </td>
                     <td class="mono-cell" [attr.data-label]="facade.t('historyAmountCol')">
                       {{ formatOrderAmount(order) }}
@@ -514,7 +596,7 @@
                     </td>
                     <td class="mono-cell" [attr.data-label]="facade.t('historyTurnsCol')">
                       @if (order.remainingTurns !== undefined && order.initialTurns !== undefined) {
-                        {{ order.remainingTurns }} / {{ order.initialTurns }}
+                        <span class="nowrap-unit">{{ order.remainingTurns }} / {{ order.initialTurns }}</span>
                       } @else {
                         —
                       }
@@ -563,4 +645,65 @@
     [isEeaResident]="facade.billingCatalog()?.isEeaResident ?? false"
     [phase2EeaEnabled]="facade.billingCatalog()?.phase2EeaEnabled ?? false"
   />
+
+  <dialog
+    #resumeSubDialog
+    id="resume-subscription-dialog"
+    class="resume-dialog"
+    aria-labelledby="resume-sub-dialog-title"
+    (cancel)="onResumeDialogCancel($event)"
+    (click)="onResumeDialogBackdropClick($event)"
+  >
+    <div class="resume-dialog-surface">
+      <div class="resume-dialog-header">
+        <span class="material-icons resume-dialog-icon" aria-hidden="true">autorenew</span>
+        <div>
+          <h2 id="resume-sub-dialog-title" class="resume-dialog-title">
+            {{ facade.t('resumeSubModalTitle') }}
+          </h2>
+          <p class="resume-dialog-body">{{ facade.t('resumeSubModalBody') }}</p>
+        </div>
+      </div>
+
+      @if (facade.accountSummary()?.subscription; as sub) {
+        <dl class="resume-dialog-summary">
+          <div class="resume-summary-row">
+            <dt>{{ facade.t('resumeSubTodayChargeLabel') }}</dt>
+            <dd id="resume-sub-today-charge" class="resume-zero-charge">
+              <span class="nowrap-unit">{{ formattedZeroTodayCharge() }}</span>
+            </dd>
+          </div>
+          <div class="resume-summary-row">
+            <dt>{{ facade.t('resumeSubNextChargeLabel') }}</dt>
+            <dd id="resume-sub-next-date">
+              <span class="nowrap-datetime">{{ formatDateTime(sub.currentPeriodEnd) }}</span>
+            </dd>
+          </div>
+        </dl>
+      }
+
+      <div class="resume-dialog-actions">
+        <button
+          id="btn-resume-sub-cancel"
+          type="button"
+          class="portal-btn"
+          autofocus
+          [disabled]="facade.isLoadingBilling()"
+          (click)="facade.cancelSubscriptionResumeConfirmation()"
+        >
+          {{ facade.t('preCheckoutCancelBtn') }}
+        </button>
+        <button
+          id="btn-resume-sub-confirm"
+          type="button"
+          class="resume-confirm-btn"
+          [disabled]="facade.isLoadingBilling()"
+          (click)="facade.confirmResumeSubscription()"
+        >
+          <span class="material-icons" aria-hidden="true">check_circle_outline</span>
+          <span>{{ facade.t('resumeSubConfirmBtn') }}</span>
+        </button>
+      </div>
+    </div>
+  </dialog>
 </section>

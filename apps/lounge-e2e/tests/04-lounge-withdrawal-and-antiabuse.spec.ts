@@ -18,7 +18,7 @@ test.describe('Private Lounge CUJ 04: Cascade Account Deletion & Trial/Welcome A
     await page.locator('#chk-precheckout-autorenew').check();
     await page.locator('#chk-precheckout-adult').check();
     await page.locator('#btn-precheckout-proceed').click();
-    await expect(page.locator('#topbar-turns-value')).toHaveText(/125\s*\/\s*5/, { timeout: 20000 });
+    await expect(page.locator('#topbar-turns-value')).toHaveText(/^\s*125\s+\S+/, { timeout: 20000 });
 
     // 2. Navigate to Options and complete 2-step irreversible Account Deletion
     await page.locator('#btn-hamburger').click();
@@ -58,7 +58,7 @@ test.describe('Private Lounge CUJ 04: Cascade Account Deletion & Trial/Welcome A
 
     // Same X identity receives ONLY 5 daily turns (second +20 welcome bonus blocked)
     await expect(page.locator('#chat-message-stream')).toBeVisible({ timeout: 15000 });
-    await expect(page.locator('#topbar-turns-value')).toHaveText(/5\s*\/\s*5/, { timeout: 15000 });
+    await expect(page.locator('#topbar-turns-value')).toHaveText(/^\s*5\s+\S+/, { timeout: 15000 });
 
     // Trial Ticket remains permanently locked (TRIAL_ALREADY_USED across deletion!)
     await page.locator('#btn-topbar-billing').click();

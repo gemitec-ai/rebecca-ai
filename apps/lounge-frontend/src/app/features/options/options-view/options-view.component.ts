@@ -5,7 +5,7 @@ import { LoungeDropdownComponent } from '../../../shared/components/molecules/lo
 
 /**
  * Account preferences and withdrawal view managing UI/conversational language selection,
- * IANA timezone synchronization, service improvement analytics opt-out, and account deletion entry.
+ * IANA timezone synchronization, and account deletion entry.
  */
 @Component({
   selector: 'app-options-view',
@@ -30,12 +30,5 @@ export class OptionsViewComponent {
     queueMicrotask(() => {
       this.openDeleteButtonRef()?.nativeElement.focus();
     });
-  }
-
-  /** Updates opt-out service analytics toggle cleanly in Options. */
-  public onAnalyticsOptInChange(event: Event): void {
-    if (event.target instanceof HTMLInputElement) {
-      void this.facade.setAnalyticsOptIn(event.target.checked);
-    }
   }
 }

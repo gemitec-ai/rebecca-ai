@@ -21,5 +21,5 @@ export async function completeSignUpAndOnboarding(page: Page, emuXUserId: string
 
   await expect(page.locator('#onboarding-preferences-card')).toBeVisible({ timeout: 20000 });
   await page.locator('#btn-start-lounge').click();
-  await expect(page.locator('#topbar-turns-value')).toHaveText(/25\s*\/\s*5/, { timeout: 15000 });
+  await expect(page.locator('#topbar-turns-value')).toHaveText(/^\s*25\s+\S+/, { timeout: 15000 });
 }

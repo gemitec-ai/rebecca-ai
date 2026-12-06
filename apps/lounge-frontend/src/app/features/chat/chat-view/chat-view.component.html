@@ -22,7 +22,7 @@
       (click)="facade.navigateTo('GALLERY')"
     >
       <span class="material-icons" aria-hidden="true">photo_library</span>
-      <span class="companion-gallery-label">{{ facade.t('openGalleryBtn') }}</span>
+      <span class="companion-gallery-label">{{ facade.t('navGallery') }}</span>
       <span class="companion-gallery-count"
         >{{ unlockedGalleryCount() }}/{{ totalGalleryCount() }}</span
       >
@@ -56,11 +56,11 @@
               <span>{{ facade.t('chatLoadOlderBtn') }}</span>
             </button>
           </div>
-        } @else if (facade.messages().length > 0) {
+        } @else if (facade.messages().length > chatPageSize) {
           <div id="chat-history-beginning" class="chat-history-beginning" role="status">
             {{ facade.t('chatBeginningOfHistory') }}
           </div>
-        } @else {
+        } @else if (facade.messages().length === 0 && !facade.isSendingMessage()) {
           <div id="chat-empty-state" class="lounge-empty-state">
             <span class="material-icons lounge-empty-icon" aria-hidden="true">forum</span>
             <h2 class="lounge-empty-title">{{ facade.t('chatEmptyTitle') }}</h2>
@@ -85,10 +85,11 @@
                 </div>
                 <p class="message-text">{{ msg.content }}</p>
 
-                @if (msg.imageUrl) {
+                @if (msg.imageUrl && !isImageBroken(msg.imageUrl)) {
                   <button
                     type="button"
                     class="chat-inline-image-btn"
+                    [class.is-newly-unlocked]="facade.isNewlyUnlockedAsset(msg.imageAssetId)"
                     [attr.aria-label]="facade.t('viewFullImageAria')"
                     (click)="imagePreviewRequested.emit({ imageUrl: msg.imageUrl, event: $event })"
                   >
@@ -97,13 +98,16 @@
                       [src]="msg.imageUrl"
                       [alt]="facade.personaDisplayName()"
                       (load)="onInlineImageLoad()"
+                      (error)="onInlineImageError(msg.imageUrl)"
                     />
                     <span class="inline-image-zoom-hint" aria-hidden="true">
                       <span class="material-icons">zoom_in</span>
                     </span>
                     @if (facade.isNewlyUnlockedAsset(msg.imageAssetId)) {
                       <span class="inline-new-gallery-badge">
-                        <span class="material-icons" aria-hidden="true">photo_library</span>
+                        <span class="material-icons inline-new-gallery-badge-icon" aria-hidden="true"
+                          >auto_awesome</span
+                        >
                         <span>{{ facade.t('newGalleryBadge') }}</span>
                       </span>
                     }
@@ -114,18 +118,40 @@
           } @else {
             <article class="message-row from-user">
               <div class="message-bubble user-bubble">
-                <div class="message-meta">
-                  <span class="sender-name">
-                    {{ facade.accountSummary()?.user?.xHandle ?? '@you' }}
-                  </span>
+                <p class="message-text">{{ msg.content }}</p>
+                <div class="message-meta user-message-meta">
                   <time class="message-time" [attr.datetime]="msg.createdAt">
                     {{ formatMessageTime(msg.createdAt) }}
                   </time>
                 </div>
-                <p class="message-text">{{ msg.content }}</p>
               </div>
             </article>
           }
+        }
+
+        @if (facade.isSendingMessage()) {
+          <article
+            id="chat-thinking-indicator"
+            class="message-row from-assistant thinking-row"
+            role="status"
+            aria-live="polite"
+          >
+            <img
+              class="ai-chat-avatar thinking-avatar"
+              [src]="getEmotionAvatarPath('THOUGHTFUL')"
+              [alt]="facade.personaDisplayName()"
+            />
+            <div class="message-bubble assistant-bubble thinking-bubble">
+              <div class="message-meta">
+                <span class="sender-name">{{ facade.personaDisplayName() }}</span>
+              </div>
+              <div class="typing-dots" aria-hidden="true">
+                <span></span>
+                <span></span>
+                <span></span>
+              </div>
+            </div>
+          </article>
         }
       </div>
 
@@ -182,7 +208,7 @@
             as nextReset
           ) {
             <span class="quota-countdown-text">
-              ({{ facade.t('quotaCountdownHint') }} {{ nextReset }})
+              ({{ facade.t('quotaCountdownHint') }} <span class="nowrap-datetime">{{ nextReset }}</span>)
             </span>
           }
         </div>
@@ -232,11 +258,7 @@
         "
         [attr.aria-label]="facade.t('sendLabel')"
       >
-        @if (facade.isLoading()) {
-          <span class="material-icons spin-icon" aria-hidden="true">autorenew</span>
-        } @else {
-          <span class="material-icons" aria-hidden="true">send</span>
-        }
+        <span class="material-icons" aria-hidden="true">send</span>
         <span class="send-label">{{ facade.t('sendLabel') }}</span>
       </button>
     </form>

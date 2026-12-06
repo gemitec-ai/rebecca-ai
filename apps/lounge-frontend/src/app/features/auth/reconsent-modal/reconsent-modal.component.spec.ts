@@ -25,6 +25,11 @@ describe('ReconsentModalComponent (native <dialog> gate)', () => {
               appVersion: 'v1.46.0',
               disclaimerVersion: 2,
               phase2EeaEnabled: false,
+              legalUrls: {
+                tosUrl: 'https://example.com/tos',
+                privacyUrl: 'https://example.com/privacy',
+                legalUrl: 'https://example.com/legal',
+              },
               persona: {
                 displayName: 'レベッカ',
                 englishName: 'Rebecca',
@@ -48,6 +53,7 @@ describe('ReconsentModalComponent (native <dialog> gate)', () => {
           provide: LoungeAuthPort,
           useValue: {
             getCurrentSession: jest.fn(async () => null),
+            exchangeXOAuth2Code: jest.fn(async () => ({ customToken: 'custom-token' })),
             loginWithX: jest.fn(),
             signUpWithX: jest.fn(),
             logout: jest.fn(async () => undefined),
@@ -118,6 +124,16 @@ describe('ReconsentModalComponent (native <dialog> gate)', () => {
     expect(chkTerms.disabled).toBe(true);
     expect(chkNonEea.disabled).toBe(true);
 
+    const modalRoot = fixture.nativeElement as HTMLElement;
+    expect(modalRoot.querySelectorAll('#reconsent-scroll-box .disclaimer-clause').length).toBe(6);
+    const modalLinks = modalRoot.querySelectorAll<HTMLAnchorElement>('.reconsent-legal-links a');
+    expect(modalLinks.length).toBe(3);
+    expect(Array.from(modalLinks).map((a) => a.getAttribute('href'))).toEqual([
+      'https://example.com/tos',
+      'https://example.com/privacy',
+      'https://example.com/legal',
+    ]);
+
     Object.defineProperty(box, 'scrollHeight', { value: 400, configurable: true });
     Object.defineProperty(box, 'clientHeight', { value: 200, configurable: true });
     box.scrollTop = 200;
@@ -139,6 +155,12 @@ describe('ReconsentModalComponent (native <dialog> gate)', () => {
     await fixture.whenStable();
     fixture.detectChanges();
     expect(agreeBtn.disabled).toBe(false);
+
+    facade.phase2EeaEnabled.set(true);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(modalRoot.querySelectorAll('#reconsent-scroll-box .disclaimer-clause').length).toBe(5);
+    facade.phase2EeaEnabled.set(false);
   });
 
   it('emits requestDeleteAccount and focuses the delete button on focusDeleteButton()', () => {

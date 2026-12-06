@@ -1,7 +1,7 @@
 dialog.precheckout-dialog {
   margin: auto;
   padding: 0;
-  width: min(580px, calc(100vw - 24px));
+  width: min(640px, calc(100vw - 24px));
   max-height: calc(100dvh - 32px);
   border: 1px solid var(--border-purple);
   border-radius: 18px;
@@ -43,9 +43,12 @@ dialog.precheckout-dialog::backdrop {
 
 .precheckout-title {
   margin: 0;
-  font-size: 1.05rem;
+  font-size: 1rem;
   font-weight: 700;
+  line-height: 1.4;
   color: var(--text-primary);
+  word-break: auto-phrase;
+  text-wrap: balance;
 }
 
 .precheckout-subtitle {
@@ -53,6 +56,8 @@ dialog.precheckout-dialog::backdrop {
   font-size: 0.84rem;
   line-height: 1.45;
   color: var(--text-secondary);
+  word-break: auto-phrase;
+  text-wrap: pretty;
 }
 
 .precheckout-summary {
@@ -68,8 +73,8 @@ dialog.precheckout-dialog::backdrop {
 
 .summary-row {
   display: grid;
-  grid-template-columns: 140px 1fr;
-  gap: 10px;
+  grid-template-columns: 184px 1fr;
+  gap: 12px;
   align-items: baseline;
   font-size: 0.85rem;
 }
@@ -77,12 +82,17 @@ dialog.precheckout-dialog::backdrop {
 .summary-row dt {
   color: var(--text-muted);
   font-weight: 600;
+  line-height: 1.45;
+  word-break: auto-phrase;
+  text-wrap: balance;
 }
 
 .summary-row dd {
   margin: 0;
   color: var(--text-primary);
   line-height: 1.45;
+  word-break: auto-phrase;
+  overflow-wrap: break-word;
 }
 
 .price-emphasis {
@@ -121,6 +131,8 @@ dialog.precheckout-dialog::backdrop {
   font-size: 0.84rem;
   line-height: 1.45;
   color: var(--text-primary);
+  word-break: auto-phrase;
+  overflow-wrap: break-word;
   cursor: pointer;
 }
 
@@ -158,6 +170,28 @@ dialog.precheckout-dialog::backdrop {
 .legal-links-row a:focus-visible {
   outline: 2px solid var(--accent-pink);
   outline-offset: 2px;
+}
+
+.precheckout-error-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  background: rgba(239, 68, 68, 0.12);
+  color: #fecaca;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  word-break: auto-phrase;
+  overflow-wrap: break-word;
+}
+
+.precheckout-error-icon {
+  font-size: 18px;
+  color: #f87171;
+  flex: none;
+  margin-top: 1px;
 }
 
 .precheckout-actions {

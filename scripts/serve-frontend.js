@@ -84,10 +84,14 @@ function tryServeStaticFile(baseDir, rawRelativeUrl, res) {
   try {
     const content = fs.readFileSync(filePath);
     const ext = path.extname(filePath).toLowerCase();
-    res.writeHead(200, {
+    const headers = {
       'Content-Type': MIME_TYPES[ext] ?? 'application/octet-stream',
       'Content-Length': content.length,
-    });
+    };
+    if (ext === '.html') {
+      headers['Cache-Control'] = 'no-store';
+    }
+    res.writeHead(200, headers);
     res.end(content);
     return 'served';
   } catch {
@@ -156,6 +160,7 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, {
       'Content-Type': 'text/html; charset=utf-8',
       'Content-Length': content.length,
+      'Cache-Control': 'no-store',
     });
     res.end(content);
   } catch {

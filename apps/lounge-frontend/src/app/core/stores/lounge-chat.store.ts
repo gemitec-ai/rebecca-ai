@@ -45,6 +45,7 @@ export class LoungeChatStore {
   public readonly activeSession = signal<LoungeSession | null>(null);
   public readonly messages = signal<readonly LoungeMessage[]>([]);
   public readonly isLoadingOlderMessages = signal<boolean>(false);
+  public readonly isSendingMessage = signal<boolean>(false);
   public readonly hasMoreMessages = signal<boolean>(false);
   public readonly oldestMessageCursor = signal<string | null>(null);
   public readonly messagesTotalItems = signal<number>(0);
@@ -99,21 +100,42 @@ export class LoungeChatStore {
     }
   }
 
-  /** Submits a new chat turn and reconciles messages, quota counters, and Gallery unlocks. */
+  /** Submits a new chat turn with optimistic user echo, thinking state, and rollback on failure. */
   public async sendMessage(
     content: string,
     onReconsentRequired: (requiredVersion?: number) => void,
   ): Promise<void> {
-    if (!content.trim() || !this.activeSession() || this.shell.isLoading()) {
+    const session = this.activeSession();
+    if (!content.trim() || !session || this.shell.isLoading() || this.isSendingMessage()) {
       return;
     }
     const trimmed = assertNonEmptyChatMessage(content).slice(0, MAX_LOUNGE_COMPOSER_LENGTH);
+    const optimisticId = `optimistic_user_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const optimisticUserMessage: LoungeMessage = {
+      id: optimisticId,
+      sessionId: session.id,
+      uid: session.uid,
+      role: 'USER',
+      content: trimmed,
+      emotion: 'NEUTRAL',
+      createdAt: new Date().toISOString(),
+    };
+
     this.shell.isLoading.set(true);
+    this.isSendingMessage.set(true);
     this.shell.errorMessage.set(null);
+    this.composerDraft.set('');
+    this.messages.update((prev) => [...prev, optimisticUserMessage]);
+    this.latestMessageAnchorSeq.update((seq) => seq + 1);
+
     try {
       const res = await this.sessionPort.sendMessage({ content: trimmed });
       this.activeSession.set(res.session);
-      this.messages.update((prev) => [...prev, res.userMessage, res.assistantMessage]);
+      this.messages.update((prev) => [
+        ...prev.filter((msg) => msg.id !== optimisticId),
+        res.userMessage,
+        res.assistantMessage,
+      ]);
       this.messagesTotalItems.update((count) => Math.max(count + 2, this.messages().length));
       this.latestMessageAnchorSeq.update((seq) => seq + 1);
 
@@ -126,14 +148,16 @@ export class LoungeChatStore {
         res.remainingChatTurns,
         res.subscription,
       );
-      this.composerDraft.set('');
     } catch (err) {
+      this.messages.update((prev) => prev.filter((msg) => msg.id !== optimisticId));
+      this.composerDraft.set(trimmed);
       if (isReconsentRequiredError(err)) {
         onReconsentRequired(err.requiredDisclaimerVersion);
         return;
       }
       this.shell.errorMessage.set(this.shell.mapUiError(err, 'errorGeneric'));
     } finally {
+      this.isSendingMessage.set(false);
       this.shell.isLoading.set(false);
     }
   }
@@ -143,6 +167,7 @@ export class LoungeChatStore {
     this.activeSession.set(null);
     this.messages.set([]);
     this.isLoadingOlderMessages.set(false);
+    this.isSendingMessage.set(false);
     this.hasMoreMessages.set(false);
     this.oldestMessageCursor.set(null);
     this.messagesTotalItems.set(0);

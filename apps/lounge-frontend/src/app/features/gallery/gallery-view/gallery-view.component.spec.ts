@@ -1,0 +1,170 @@
+import { provideZonelessChangeDetection, signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import type { LoungeGalleryItem, LoungeMessage } from '@rebecca/types';
+import { LoungeFacadeService } from '../../../core/services/lounge-facade.service';
+import { ChatViewComponent } from '../../chat/chat-view/chat-view.component';
+import { GalleryViewComponent } from './gallery-view.component';
+
+function createStubFacade(overrides?: {
+  messages?: LoungeMessage[];
+  galleryItems?: LoungeGalleryItem[];
+}): Partial<LoungeFacadeService> {
+  return {
+    personaBranding: signal({
+      displayName: 'Rebecca',
+      englishName: 'Rebecca',
+      brandName: 'Rebecca Private Lounge',
+      avatarPath: 'assets/persona_cutout.webp',
+      chatIconPath: 'assets/avatars/persona_icon.png',
+      emotionAvatarPaths: {
+        NEUTRAL: 'assets/avatars/persona_neutral.png',
+        HAPPY: 'assets/avatars/persona_happy.png',
+        EXCITED: 'assets/avatars/persona_excited.png',
+        SHY: 'assets/avatars/persona_shy.png',
+        THOUGHTFUL: 'assets/avatars/persona_thoughtful.png',
+        SAD: 'assets/avatars/persona_sad.png',
+        SURPRISED: 'assets/avatars/persona_surprised.png',
+      },
+    }).asReadonly(),
+    personaDisplayName: signal('Rebecca').asReadonly(),
+    activeView: signal<'AUTH' | 'ONBOARDING' | 'CHAT' | 'GALLERY' | 'BILLING' | 'OPTIONS'>('GALLERY'),
+    latestMessageAnchorSeq: signal(0),
+    messages: signal<LoungeMessage[]>(overrides?.messages ?? []),
+    hasMoreMessages: signal(false),
+    isLoadingOlderMessages: signal(false),
+    isSendingMessage: signal(false),
+    isLoading: signal(false),
+    isPastDue: signal(false),
+    isLowQuotaNudge: signal(false),
+    accountSummary: signal(null),
+    composerDraft: signal(''),
+    composerCharCount: signal(0),
+    lang: signal<'ja'>('ja'),
+    timezone: signal('Asia/Tokyo'),
+    galleryItems: signal<LoungeGalleryItem[]>(overrides?.galleryItems ?? []),
+    isLoadingGalleryPage: signal(false),
+    galleryCurrentPage: signal(1),
+    galleryTotalPages: signal(1),
+    galleryTotalItems: signal(overrides?.galleryItems?.length ?? 0),
+    isNewlyUnlockedAsset: () => false,
+    t: (key) => String(key),
+    navigateTo: jest.fn(),
+  };
+}
+
+describe('Broken-image fallback guards (GalleryViewComponent & ChatViewComponent)', () => {
+  it('hides an unlocked gallery tile when its image emits an error event while keeping valid and locked tiles', async () => {
+    const stubFacade = createStubFacade({
+      galleryItems: [
+        {
+          id: 'u1_deleted',
+          uid: 'u1',
+          assetId: 'asset_deleted',
+          imageUrl: 'https://cdn.example.com/deleted.webp',
+          unlocked: true,
+          unlockedAt: '2026-12-01T00:00:00.000Z',
+          sourceSessionId: 'u1',
+        },
+        {
+          id: 'u1_alive',
+          uid: 'u1',
+          assetId: 'asset_alive',
+          imageUrl: 'https://cdn.example.com/alive.webp',
+          unlocked: true,
+          unlockedAt: '2026-12-01T00:01:00.000Z',
+          sourceSessionId: 'u1',
+        },
+        {
+          id: 'u1_locked_1',
+          uid: 'u1',
+          assetId: 'locked_1',
+          imageUrl: '',
+          unlocked: false,
+        },
+      ],
+    });
+
+    await TestBed.configureTestingModule({
+      imports: [GalleryViewComponent],
+      providers: [
+        provideZonelessChangeDetection(),
+        { provide: LoungeFacadeService, useValue: stubFacade },
+      ],
+    }).compileComponents();
+
+    const fixture = TestBed.createComponent(GalleryViewComponent);
+    fixture.componentRef.setInput('unlockedGalleryCount', 2);
+    fixture.componentRef.setInput('totalGalleryCount', 3);
+    fixture.componentRef.setInput('galleryPageSize', 12);
+    fixture.detectChanges();
+
+    const host = fixture.nativeElement as HTMLElement;
+    const deletedCard = host.querySelector('#gallery-card-u1_deleted');
+    expect(deletedCard).not.toBeNull();
+    const deletedImg = deletedCard?.querySelector('img') as HTMLImageElement;
+
+    deletedImg.dispatchEvent(new Event('error'));
+    fixture.detectChanges();
+
+    // Deleted unlocked tile disappears completely (does not fall back into a locked tile)
+    expect(host.querySelector('#gallery-card-u1_deleted')).toBeNull();
+    expect(host.querySelector('#gallery-card-u1_alive')).not.toBeNull();
+    expect(host.querySelector('#gallery-card-u1_locked_1')).not.toBeNull();
+
+    // Idempotent duplicate error call is a safe no-op
+    fixture.componentInstance.onGalleryImageError('https://cdn.example.com/deleted.webp');
+    expect(fixture.componentInstance.isImageBroken('https://cdn.example.com/deleted.webp')).toBe(true);
+    expect(fixture.componentInstance.isImageBroken(undefined)).toBe(false);
+  });
+
+  it('hides a broken inline chat illustration while keeping the assistant text message intact', async () => {
+    const stubFacade = createStubFacade({
+      messages: [
+        {
+          id: 'msg_assistant_1',
+          sessionId: 'u1',
+          uid: 'u1',
+          role: 'ASSISTANT',
+          content: 'Still keeping Rebecca reply text!',
+          emotion: 'HAPPY',
+          imageAssetId: 'asset_deleted',
+          imageUrl: 'https://cdn.example.com/deleted-chat.webp',
+          createdAt: '2026-12-01T00:00:00.000Z',
+        },
+      ],
+    });
+
+    await TestBed.configureTestingModule({
+      imports: [ChatViewComponent],
+      providers: [
+        provideZonelessChangeDetection(),
+        { provide: LoungeFacadeService, useValue: stubFacade },
+      ],
+    }).compileComponents();
+
+    const fixture = TestBed.createComponent(ChatViewComponent);
+    fixture.componentRef.setInput('unlockedGalleryCount', 1);
+    fixture.componentRef.setInput('totalGalleryCount', 1);
+    fixture.detectChanges();
+
+    const host = fixture.nativeElement as HTMLElement;
+    const inlineImg = host.querySelector('.chat-inline-image') as HTMLImageElement | null;
+    expect(inlineImg).not.toBeNull();
+
+    inlineImg?.dispatchEvent(new Event('error'));
+    fixture.detectChanges();
+
+    // Inline image button is hidden, while assistant text remains visible
+    expect(host.querySelector('.chat-inline-image-btn')).toBeNull();
+    expect(host.querySelector('.message-text')?.textContent).toContain(
+      'Still keeping Rebecca reply text!',
+    );
+
+    // Idempotent duplicate error call is a safe no-op
+    fixture.componentInstance.onInlineImageError('https://cdn.example.com/deleted-chat.webp');
+    expect(fixture.componentInstance.isImageBroken('https://cdn.example.com/deleted-chat.webp')).toBe(
+      true,
+    );
+    expect(fixture.componentInstance.isImageBroken(undefined)).toBe(false);
+  });
+});

@@ -6,7 +6,7 @@
 }
 
 .options-view {
-  max-width: 760px;
+  --subview-max-width: 720px;
 }
 
 .options-stack {
@@ -32,27 +32,6 @@
 .options-divider {
   height: 1px;
   background: var(--border-subtle);
-}
-
-.options-saved-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  align-self: flex-start;
-  padding: 0.45rem 0.9rem;
-  border-radius: 999px;
-  border: 1px solid rgba(16, 185, 129, 0.42);
-  background: rgba(16, 185, 129, 0.12);
-  color: #6ee7b7;
-  font-size: 0.8125rem;
-  font-weight: 600;
-}
-
-.analytics-toggle-row {
-  display: flex;
-  align-items: center;
-  gap: 0.65rem;
-  min-height: 44px;
 }
 
 .danger-zone-card {

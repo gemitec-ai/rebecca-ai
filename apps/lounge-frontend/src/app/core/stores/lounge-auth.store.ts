@@ -1,5 +1,10 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
-import type { LoungeAuthSessionDto, LoungeUser } from '@rebecca/types';
+import type {
+  LoungeAuthSessionDto,
+  LoungeLanguage,
+  LoungeUser,
+  LoungeUserDisclaimerConsent,
+} from '@rebecca/types';
 import { LoungeClientApiError } from '../errors/lounge-client.errors';
 import { LoungeAccountPort } from '../ports/lounge-account.port';
 import { LoungeAuthPort } from '../ports/lounge-auth.port';
@@ -13,6 +18,49 @@ import { LoungeShellStore, type LoungeActiveView } from './lounge-shell.store';
 
 /** Authentication tab modes on the X-linked entrance view. */
 export type LoungeAuthMode = 'LOGIN' | 'SIGNUP';
+
+const PENDING_X_AUTH_INTENT_KEY = 'lounge_pending_x_auth_intent';
+const PENDING_X_AUTH_INTENT_TTL_MS = 10 * 60 * 1000;
+
+type PendingXAuthIntent =
+  | {
+      readonly mode: 'LOGIN';
+      readonly createdAtMs: number;
+      readonly oauthState: string;
+      readonly codeVerifier: string;
+      readonly redirectUri: string;
+    }
+  | {
+      readonly mode: 'SIGNUP';
+      readonly createdAtMs: number;
+      readonly language: LoungeLanguage;
+      readonly timezone: string;
+      readonly disclaimerConsent: LoungeUserDisclaimerConsent;
+      readonly oauthState: string;
+      readonly codeVerifier: string;
+      readonly redirectUri: string;
+    };
+
+interface XOAuth2CallbackParams {
+  readonly code?: string;
+  readonly state?: string;
+  readonly error?: string;
+}
+
+function readNonEmptySearchParam(params: URLSearchParams, key: string): string | undefined {
+  const raw = params.get(key)?.trim();
+  return raw && raw.length > 0 ? raw : undefined;
+}
+
+function mapExplicitLoginFailure(err: unknown): unknown {
+  if (
+    err instanceof LoungeClientApiError &&
+    ((err.statusCode === 401 && !err.code) || err.statusCode === 404)
+  ) {
+    return new LoungeClientApiError(err.statusCode, err.message, 'ACCOUNT_NOT_FOUND');
+  }
+  return err;
+}
 
 /**
  * Feature store orchestrating Firebase X authentication, session restoration,
@@ -49,7 +97,64 @@ export class LoungeAuthStore {
    */
   public async restoreSession(): Promise<LoungeAuthSessionDto | null> {
     if (!this.authService.isConfigured()) {
+      if (this.shell.isProductionRuntime()) {
+        return null;
+      }
       return this.authPort.getCurrentSession();
+    }
+
+    const oauth2Callback = this.consumeXOAuth2CallbackParams();
+    const pendingIntent = this.consumePendingAuthIntent();
+
+    if (oauth2Callback) {
+      if (oauth2Callback.error) {
+        if (oauth2Callback.error === 'access_denied') {
+          return null;
+        }
+        throw new LoungeClientApiError(401, 'X OAuth 2.0 authorization failed');
+      }
+      if (
+        !oauth2Callback.code ||
+        !oauth2Callback.state ||
+        !pendingIntent?.oauthState ||
+        pendingIntent.oauthState !== oauth2Callback.state ||
+        !pendingIntent.codeVerifier ||
+        !pendingIntent.redirectUri
+      ) {
+        throw new LoungeClientApiError(401, 'X OAuth 2.0 state verification failed');
+      }
+
+      const exchanged = await this.authPort.exchangeXOAuth2Code({
+        code: oauth2Callback.code,
+        codeVerifier: pendingIntent.codeVerifier,
+        redirectUri: pendingIntent.redirectUri,
+      });
+      const customCred = await this.authService.signInWithCustomToken(exchanged.customToken);
+      try {
+        if (pendingIntent.mode === 'SIGNUP') {
+          assertValidSignUpConsent(
+            pendingIntent.disclaimerConsent,
+            this.shell.phase2EeaEnabled(),
+          );
+          return await this.authPort.signUpWithX({
+            idToken: customCred.idToken,
+            language: pendingIntent.language,
+            timezone: pendingIntent.timezone,
+            disclaimerConsent: pendingIntent.disclaimerConsent,
+          });
+        }
+        return await this.authPort.loginWithX({ idToken: customCred.idToken });
+      } catch (err) {
+        await this.authService.signOutFirebase().catch(() => undefined);
+        throw pendingIntent.mode === 'SIGNUP' ? err : mapExplicitLoginFailure(err);
+      }
+    }
+
+    const hasPersistedHint = await (
+      this.authService.hasPersistedSessionHint?.() ?? Promise.resolve(true)
+    );
+    if (!hasPersistedHint) {
+      return null;
     }
 
     await this.authService.waitForInit();
@@ -73,6 +178,11 @@ export class LoungeAuthStore {
       }
       throw err;
     }
+  }
+
+  /** Preloads lazy Firebase Auth chunks in the background once the Entrance screen is ready. */
+  public prefetchAuthSdk(): void {
+    this.authService.prefetchSdk?.();
   }
 
   /** Switches between Login and Sign-Up modes on the X-linked entrance card. */
@@ -115,21 +225,41 @@ export class LoungeAuthStore {
     this.nonEeaEligibilityChecked.set(checked);
   }
 
-  /** Authenticates an existing X-linked user, delegating Firebase popup auth when configured. */
+  /** Authenticates an existing X-linked user, delegating Firebase popup/redirect auth when configured. */
   public async submitLoginWithX(
     idToken: string,
     onAuthenticated: (user: LoungeUser) => Promise<void>,
   ): Promise<void> {
     this.shell.isLoading.set(true);
     this.shell.errorMessage.set(null);
+    let redirectStarted = false;
     try {
       const providedToken = idToken.trim();
-      const creds: { readonly idToken: string; readonly xOAuthCode?: string } =
-        providedToken.length > 0
-          ? { idToken: providedToken }
-          : this.authService.isConfigured()
-            ? await this.authService.authenticateWithX()
-            : { idToken: '' };
+      let creds: { readonly idToken: string; readonly xOAuthCode?: string };
+      if (providedToken.length > 0) {
+        creds = { idToken: providedToken };
+      } else if (this.authService.isConfigured()) {
+        if (!this.authService.isXOAuth2Configured()) {
+          throw new Error('X OAuth 2.0 client ID is missing from /api/v1/lounge/config');
+        }
+        const authReq = await this.authService.prepareXOAuth2AuthorizeRequest();
+        this.savePendingAuthIntent({
+          mode: 'LOGIN',
+          createdAtMs: Date.now(),
+          oauthState: authReq.state,
+          codeVerifier: authReq.codeVerifier,
+          redirectUri: authReq.redirectUri,
+        });
+        this.authService.navigateToAuthorizeUrl(authReq.authorizeUrl);
+        redirectStarted = true;
+        return;
+      } else if (this.shell.isProductionRuntime()) {
+        throw new Error('Firebase Web configuration is missing from /api/v1/lounge/config');
+      } else {
+        creds = { idToken: '' };
+      }
+
+      this.clearPendingAuthIntent();
 
       let authSession: LoungeAuthSessionDto;
       try {
@@ -139,15 +269,18 @@ export class LoungeAuthStore {
         });
       } catch (err) {
         await this.authService.signOutFirebase().catch(() => undefined);
-        throw err;
+        throw mapExplicitLoginFailure(err);
       }
 
       await onAuthenticated(authSession.user);
       this.shell.isSidebarOpen.set(false);
     } catch (err) {
+      this.clearPendingAuthIntent();
       this.shell.errorMessage.set(this.shell.mapUiError(err, 'errorGeneric'));
     } finally {
-      this.shell.isLoading.set(false);
+      if (!redirectStarted) {
+        this.shell.isLoading.set(false);
+      }
     }
   }
 
@@ -163,6 +296,7 @@ export class LoungeAuthStore {
     }
     this.shell.isLoading.set(true);
     this.shell.errorMessage.set(null);
+    let redirectStarted = false;
     try {
       const scrolledAt = this.disclaimerScrolledAt() ?? new Date().toISOString();
       const disclaimerConsent = {
@@ -178,12 +312,34 @@ export class LoungeAuthStore {
 
       const providedToken = idToken.trim();
       const providedOAuth = xOAuthCode?.trim();
-      const creds =
-        providedToken.length > 0
-          ? { idToken: providedToken, xOAuthCode: providedOAuth }
-          : this.authService.isConfigured()
-            ? await this.authService.authenticateWithX()
-            : { idToken: '', xOAuthCode: providedOAuth };
+      let creds: { readonly idToken: string; readonly xOAuthCode?: string };
+      if (providedToken.length > 0) {
+        creds = { idToken: providedToken, xOAuthCode: providedOAuth };
+      } else if (this.authService.isConfigured()) {
+        if (!this.authService.isXOAuth2Configured()) {
+          throw new Error('X OAuth 2.0 client ID is missing from /api/v1/lounge/config');
+        }
+        const authReq = await this.authService.prepareXOAuth2AuthorizeRequest();
+        this.savePendingAuthIntent({
+          mode: 'SIGNUP',
+          createdAtMs: Date.now(),
+          language: this.shell.lang(),
+          timezone: this.shell.timezone(),
+          disclaimerConsent,
+          oauthState: authReq.state,
+          codeVerifier: authReq.codeVerifier,
+          redirectUri: authReq.redirectUri,
+        });
+        this.authService.navigateToAuthorizeUrl(authReq.authorizeUrl);
+        redirectStarted = true;
+        return;
+      } else if (this.shell.isProductionRuntime()) {
+        throw new Error('Firebase Web configuration is missing from /api/v1/lounge/config');
+      } else {
+        creds = { idToken: '', xOAuthCode: providedOAuth };
+      }
+
+      this.clearPendingAuthIntent();
 
       let authSession: LoungeAuthSessionDto;
       try {
@@ -202,9 +358,12 @@ export class LoungeAuthStore {
       await onAuthenticated(authSession.user);
       this.shell.isSidebarOpen.set(false);
     } catch (err) {
+      this.clearPendingAuthIntent();
       this.shell.errorMessage.set(this.shell.mapUiError(err, 'errorGeneric'));
     } finally {
-      this.shell.isLoading.set(false);
+      if (!redirectStarted) {
+        this.shell.isLoading.set(false);
+      }
     }
   }
 
@@ -308,5 +467,107 @@ export class LoungeAuthStore {
       this.disclaimerScrolledToBottom.set(true);
       this.disclaimerScrolledAt.set(new Date().toISOString());
     }
+  }
+
+  private savePendingAuthIntent(intent: PendingXAuthIntent): void {
+    if (typeof window === 'undefined') {
+      return;
+    }
+    try {
+      window.sessionStorage?.setItem(PENDING_X_AUTH_INTENT_KEY, JSON.stringify(intent));
+    } catch {
+      // Ignore restricted sessionStorage contexts cleanly.
+    }
+  }
+
+  private clearPendingAuthIntent(): void {
+    if (typeof window === 'undefined') {
+      return;
+    }
+    try {
+      window.sessionStorage?.removeItem(PENDING_X_AUTH_INTENT_KEY);
+    } catch {
+      // Ignore restricted sessionStorage contexts cleanly.
+    }
+  }
+
+  private consumePendingAuthIntent(): PendingXAuthIntent | null {
+    if (typeof window === 'undefined') {
+      return null;
+    }
+    try {
+      const raw = window.sessionStorage?.getItem(PENDING_X_AUTH_INTENT_KEY);
+      window.sessionStorage?.removeItem(PENDING_X_AUTH_INTENT_KEY);
+      if (!raw) {
+        return null;
+      }
+      const parsed = JSON.parse(raw) as Partial<PendingXAuthIntent>;
+      if (
+        typeof parsed?.createdAtMs !== 'number' ||
+        Date.now() - parsed.createdAtMs > PENDING_X_AUTH_INTENT_TTL_MS
+      ) {
+        return null;
+      }
+      if (
+        typeof parsed.oauthState !== 'string' ||
+        typeof parsed.codeVerifier !== 'string' ||
+        typeof parsed.redirectUri !== 'string'
+      ) {
+        return null;
+      }
+      if (parsed.mode === 'LOGIN') {
+        return {
+          mode: 'LOGIN',
+          createdAtMs: parsed.createdAtMs,
+          oauthState: parsed.oauthState,
+          codeVerifier: parsed.codeVerifier,
+          redirectUri: parsed.redirectUri,
+        };
+      }
+      if (
+        parsed.mode === 'SIGNUP' &&
+        typeof parsed.language === 'string' &&
+        typeof parsed.timezone === 'string' &&
+        parsed.disclaimerConsent &&
+        typeof parsed.disclaimerConsent === 'object'
+      ) {
+        return {
+          mode: 'SIGNUP',
+          createdAtMs: parsed.createdAtMs,
+          language: parsed.language,
+          timezone: parsed.timezone,
+          disclaimerConsent: parsed.disclaimerConsent,
+          oauthState: parsed.oauthState,
+          codeVerifier: parsed.codeVerifier,
+          redirectUri: parsed.redirectUri,
+        };
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  private consumeXOAuth2CallbackParams(): XOAuth2CallbackParams | null {
+    if (typeof window === 'undefined' || !window.location) {
+      return null;
+    }
+    if (window.location.pathname !== '/auth/x/callback') {
+      return null;
+    }
+    const params = new URLSearchParams(window.location.search);
+    const code = readNonEmptySearchParam(params, 'code');
+    const state = readNonEmptySearchParam(params, 'state');
+    const error = readNonEmptySearchParam(params, 'error');
+    try {
+      window.history?.replaceState({}, '', '/');
+    } catch {
+      // Ignore read-only history contexts in tests cleanly.
+    }
+    return {
+      ...(code ? { code } : {}),
+      ...(state ? { state } : {}),
+      ...(error ? { error } : {}),
+    };
   }
 }

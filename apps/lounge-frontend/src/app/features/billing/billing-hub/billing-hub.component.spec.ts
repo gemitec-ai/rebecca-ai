@@ -1,5 +1,5 @@
 import { provideZonelessChangeDetection } from '@angular/core';
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ComponentFixture, DeferBlockBehavior, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import type {
   LoungeAccountSummaryDto,
@@ -20,6 +20,7 @@ import type {
   LoungeLoginRequestDto,
   LoungeMessageListResponseDto,
   LoungePaginationQueryDto,
+  LoungeResumeSubscriptionResponseDto,
   LoungeRuntimeConfigDto,
   LoungeSendMessageRequestDto,
   LoungeSendMessageResponseDto,
@@ -68,7 +69,6 @@ class InMemoryBillingAppFake
     language: 'ja',
     timezone: 'Asia/Tokyo',
     onboardingCompleted: true,
-    allowServiceImprovementAnalytics: true,
     countryCode: 'JP',
     isEeaResident: false,
     preferredCurrency: 'JPY',
@@ -198,7 +198,6 @@ class InMemoryBillingAppFake
   public nextPortalUrl = 'https://billing.stripe.com/p/session/bps_ok';
   public nextReceiptUrl = 'https://pay.stripe.com/receipts/ch_ord_001';
   public shouldFailReceipt = false;
-  public shouldFailAnalyticsUpdate = false;
   public shouldFailDeleteWith502 = false;
   public recordedCheckoutRequests: LoungeCreateCheckoutRequestDto[] = [];
   public recordedPortalFlows: string[] = [];
@@ -237,6 +236,10 @@ class InMemoryBillingAppFake
     };
   }
 
+  public async exchangeXOAuth2Code(): Promise<{ customToken: string }> {
+    return { customToken: 'synthetic-billing-custom-token' };
+  }
+
   public async loginWithX(_req: LoungeLoginRequestDto): Promise<LoungeAuthSessionDto> {
     return {
       user: this.user,
@@ -271,18 +274,12 @@ class InMemoryBillingAppFake
   }
 
   public async updatePreferences(req: LoungeUpdatePreferencesRequestDto): Promise<LoungeUser> {
-    if (req.allowServiceImprovementAnalytics !== undefined && this.shouldFailAnalyticsUpdate) {
-      throw new Error('Failed to save analytics preference');
-    }
     this.user = {
       ...this.user,
       ...(req.language ? { language: req.language } : {}),
       ...(req.timezone ? { timezone: req.timezone } : {}),
       ...(req.completeOnboarding !== undefined
         ? { onboardingCompleted: req.completeOnboarding }
-        : {}),
-      ...(req.allowServiceImprovementAnalytics !== undefined
-        ? { allowServiceImprovementAnalytics: req.allowServiceImprovementAnalytics }
         : {}),
     };
     return this.user;
@@ -453,6 +450,51 @@ class InMemoryBillingAppFake
     };
   }
 
+  public shouldFailResumeAlreadyCanceled = false;
+  public resumeSubscriptionCalls = 0;
+
+  public async resumeSubscription(): Promise<LoungeResumeSubscriptionResponseDto> {
+    this.resumeSubscriptionCalls += 1;
+    if (this.shouldFailResumeAlreadyCanceled) {
+      this.subscription = {
+        ...this.subscription,
+        tier: 'FREE',
+        status: 'CANCELED',
+        cancelAtPeriodEnd: false,
+      };
+      this.catalog = {
+        ...this.catalog,
+        subscriptionStatus: 'CANCELED',
+        products: this.catalog.products.map((p) =>
+          p.productId === 'STANDARD_MONTHLY'
+            ? { ...p, eligible: true, ineligibleReason: undefined }
+            : p,
+        ),
+      };
+      throw new LoungeClientApiError(
+        409,
+        'Subscription has already ended',
+        'SUBSCRIPTION_ALREADY_CANCELED',
+      );
+    }
+    const wasCanceling =
+      this.subscription.status === 'CANCELING' || this.subscription.cancelAtPeriodEnd;
+    this.subscription = {
+      ...this.subscription,
+      tier: 'STANDARD',
+      status: 'ACTIVE',
+      cancelAtPeriodEnd: false,
+    };
+    this.catalog = {
+      ...this.catalog,
+      subscriptionStatus: 'ACTIVE',
+    };
+    return {
+      subscription: this.subscription,
+      resumed: wasCanceling,
+    };
+  }
+
   public async listOrders(query?: {
     readonly limit?: number;
     readonly startingAfter?: string;
@@ -490,6 +532,7 @@ describe('BillingHubComponent, PreCheckoutModalComponent & AppComponent Billing 
     fakeBff = new InMemoryBillingAppFake();
     await TestBed.configureTestingModule({
       imports: [AppComponent],
+      deferBlockBehavior: DeferBlockBehavior.Playthrough,
       providers: [
         provideZonelessChangeDetection(),
         { provide: LoungeConfigPort, useValue: fakeBff },
@@ -727,25 +770,11 @@ describe('BillingHubComponent, PreCheckoutModalComponent & AppComponent Billing 
     expect(query<HTMLElement>('#chat-past-due-banner')).toBeTruthy();
     expect(query<HTMLElement>('#chat-low-quota-nudge')).toBeTruthy();
 
-    // 3. Analytics opt-out toggle in Options + rollback on failure
+    // 3. Verify Options view omits unimplemented analytics opt-out toggle
     facade.navigateTo('OPTIONS');
     await fixture.whenStable();
     fixture.detectChanges();
-
-    const chkAnalytics = query<HTMLInputElement>('#chk-analytics-optin');
-    expect(chkAnalytics.checked).toBe(true);
-    chkAnalytics.click();
-    await fixture.whenStable();
-    fixture.detectChanges();
-    expect(facade.accountSummary()?.user.allowServiceImprovementAnalytics).toBe(false);
-
-    fakeBff.shouldFailAnalyticsUpdate = true;
-    chkAnalytics.click();
-    await fixture.whenStable();
-    fixture.detectChanges();
-    expect(facade.accountSummary()?.user.allowServiceImprovementAnalytics).toBe(false);
-    expect(facade.errorMessage()).toBe(facade.t('errorGeneric'));
-    facade.dismissError();
+    expect(fixture.nativeElement.querySelector('#chk-analytics-optin')).toBeNull();
 
     // 4. Withdrawal Step 1 subscription-cancel escape hatch & Step 2 502 fail-closed alert
     facade.accountSummary.update((prev) =>
@@ -786,6 +815,7 @@ describe('BillingHubComponent, PreCheckoutModalComponent & AppComponent Billing 
     fixture.detectChanges();
     expect(facade.activeView()).toBe('BILLING');
     expect(facade.billingBannerNotice()?.tone).toBe('warning');
+    expect(facade.billingOrders()).toHaveLength(2);
     expect(window.location.search).toBe('');
 
     window.history.replaceState({}, '', '/?portal_return=1');
@@ -1059,10 +1089,9 @@ describe('BillingHubComponent, PreCheckoutModalComponent & AppComponent Billing 
     facade.navigateTo('OPTIONS');
     await fixture.whenStable();
     fixture.detectChanges();
-    const optionsView = fixture.debugElement.query(
-      By.directive(OptionsViewComponent),
-    ).componentInstance as OptionsViewComponent;
-    optionsView.onAnalyticsOptInChange(new Event('change'));
+    expect(
+      fixture.debugElement.query(By.directive(OptionsViewComponent)).componentInstance,
+    ).toBeTruthy();
 
     facade.navigateTo('CHAT');
     await fixture.whenStable();
@@ -1072,11 +1101,17 @@ describe('BillingHubComponent, PreCheckoutModalComponent & AppComponent Billing 
     ).componentInstance as ChatViewComponent;
     chatViewGuard.onComposerInput(new Event('input'));
 
+    facade.openDeleteAccountModal();
+    await fixture.whenStable();
+    fixture.detectChanges();
     const deleteModalGuard = fixture.debugElement.query(
       By.directive(DeleteAccountModalComponent),
     ).componentInstance as DeleteAccountModalComponent;
     deleteModalGuard.onDeleteIrreversibleChange(new Event('change'));
     deleteModalGuard.onDeleteNoRefundChange(new Event('change'));
+    facade.closeDeleteAccountModal();
+    await fixture.whenStable();
+    fixture.detectChanges();
 
     const entranceGuard = TestBed.runInInjectionContext(() => new EntranceViewComponent());
     entranceGuard.onConsentChange(new Event('change'));
@@ -1116,10 +1151,6 @@ describe('BillingHubComponent, PreCheckoutModalComponent & AppComponent Billing 
     window.history.replaceState({}, '', '/?portal_return=1');
     await facade.initializeLounge();
     expect(facade.errorMessage()).toBe(facade.t('errorGeneric'));
-
-    // Guard when accountSummary is null during setAnalyticsOptIn
-    facade.accountSummary.set(null);
-    await facade.setAnalyticsOptIn(false);
 
     // Toggle sidebar + navigate via Sidebar #nav-btn-billing and dismiss banner
     facade.toggleSidebar(true);
@@ -1264,6 +1295,8 @@ describe('BillingHubComponent, PreCheckoutModalComponent & AppComponent Billing 
     facade.isLoadingBilling.set(true);
     facade.billingOrders.set([]);
     fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
     expect(query<HTMLElement>('#billing-products-loading-grid')).toBeTruthy();
     expect(fixture.nativeElement.querySelectorAll('.product-disabled').length).toBe(0);
     expect(fixture.nativeElement.querySelectorAll('.btn-loading .btn-spinner').length).toBe(3);
@@ -1352,5 +1385,306 @@ describe('BillingHubComponent, PreCheckoutModalComponent & AppComponent Billing 
         baseTimeMs,
       ),
     ).toBe(false);
+  });
+
+  it('prevents stale tab fetches from flashing empty history, keeps icons in tabs, and tolerates pre-purchase empty orders', async () => {
+    await facade.openBilling('PLANS');
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const tabIcons = (fixture.nativeElement as HTMLElement).querySelectorAll('.billing-tab-icon');
+    expect(tabIcons).toHaveLength(3);
+
+    // 1. Pre-purchase empty order history renders #billing-orders-empty cleanly
+    const listOrdersEmptySpy = jest.spyOn(fakeBff, 'listOrders').mockResolvedValueOnce({
+      orders: [],
+      nextCursor: null,
+      hasMore: false,
+    });
+    await facade.selectBillingTab('HISTORY');
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(query<HTMLElement>('#billing-orders-empty')).toBeTruthy();
+    listOrdersEmptySpy.mockRestore();
+
+    // 2. Concurrent tab switch: stale SUBSCRIPTION response resolving mid-HISTORY load
+    // must NOT clear isLoadingBilling() or flash #billing-orders-empty
+    let resolveSubDetail!: (val: LoungeSubscriptionDetailResponseDto) => void;
+    let resolveOrders!: (val: LoungeBillingOrdersResponseDto) => void;
+    const subSpy = jest.spyOn(fakeBff, 'getSubscriptionDetail').mockImplementationOnce(
+      () =>
+        new Promise<LoungeSubscriptionDetailResponseDto>((resolve) => {
+          resolveSubDetail = resolve;
+        }),
+    );
+    const ordersSpy = jest.spyOn(fakeBff, 'listOrders').mockImplementationOnce(
+      () =>
+        new Promise<LoungeBillingOrdersResponseDto>((resolve) => {
+          resolveOrders = resolve;
+        }),
+    );
+
+    const subPromise = facade.selectBillingTab('SUBSCRIPTION');
+    const historyPromise = facade.selectBillingTab('HISTORY');
+    fixture.detectChanges();
+    expect(facade.isLoadingBilling()).toBe(true);
+
+    resolveSubDetail(await InMemoryBillingAppFake.prototype.getSubscriptionDetail.call(fakeBff));
+    await subPromise;
+    fixture.detectChanges();
+
+    // Still loading HISTORY: must stay true and must NOT show empty-orders text prematurely
+    expect(facade.billingTab()).toBe('HISTORY');
+    expect(facade.isLoadingBilling()).toBe(true);
+    expect(fixture.nativeElement.querySelector('#billing-orders-loading')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('#billing-orders-empty')).toBeNull();
+
+    resolveOrders({ orders: fakeBff.allOrders.slice(0, 1), nextCursor: null, hasMore: false });
+    await historyPromise;
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(facade.isLoadingBilling()).toBe(false);
+    expect(facade.billingOrders()).toHaveLength(1);
+    subSpy.mockRestore();
+    ordersSpy.mockRestore();
+
+    // 3. Stale tab rejection after switching away must NOT emit errorMessage
+    let rejectSub!: (err: unknown) => void;
+    const rejectSubSpy = jest.spyOn(fakeBff, 'getSubscriptionDetail').mockImplementationOnce(
+      () =>
+        new Promise<LoungeSubscriptionDetailResponseDto>((_, reject) => {
+          rejectSub = reject;
+        }),
+    );
+    const p1 = facade.selectBillingTab('SUBSCRIPTION');
+    const p2 = facade.selectBillingTab('PLANS');
+    rejectSub(new Error('Stale tab failure'));
+    await Promise.all([p1, p2]);
+    expect(facade.billingTab()).toBe('PLANS');
+    expect(facade.errorMessage()).toBeNull();
+    rejectSubSpy.mockRestore();
+
+    // 4. Best-effort listOrders failure during checkout=success still shows success banner + catalog
+    const ordersFailSpy = jest
+      .spyOn(fakeBff, 'listOrders')
+      .mockRejectedValueOnce(new Error('Transient orders error'));
+    window.history.replaceState({}, '', '/?checkout=success&session_id=cs_orders_soft_fail');
+    await facade.initializeLounge();
+    expect(facade.billingBannerNotice()?.tone).toBe('success');
+    expect(facade.billingCatalog()).toBeTruthy();
+    expect(facade.errorMessage()).toBeNull();
+    ordersFailSpy.mockRestore();
+  });
+
+  it('displays CANCELING UI state, disables cancel portal button, shows sidebar badge, and reconciles 409 on stale cancel click', async () => {
+    // 1. Stale ACTIVE UI hits 409 SUBSCRIPTION_ALREADY_CANCELING when clicking cancel ->
+    // openCustomerPortal maps the localized error AND reconciles getSubscriptionDetail()
+    await facade.openBilling('SUBSCRIPTION');
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const staleCancelBtn = query<HTMLButtonElement>('#btn-portal-cancel');
+    expect(staleCancelBtn.disabled).toBe(false);
+
+    jest.spyOn(fakeBff, 'createPortal').mockRejectedValueOnce(
+      new LoungeClientApiError(
+        409,
+        'Subscription is already scheduled for cancellation',
+        'SUBSCRIPTION_ALREADY_CANCELING',
+      ),
+    );
+    jest.spyOn(fakeBff, 'getSubscriptionDetail').mockImplementationOnce(async () => {
+      fakeBff.subscription = {
+        ...fakeBff.subscription,
+        status: 'CANCELING',
+        cancelAtPeriodEnd: true,
+      };
+      return InMemoryBillingAppFake.prototype.getSubscriptionDetail.call(fakeBff);
+    });
+
+    staleCancelBtn.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(facade.errorMessage()).toContain('解約予約済み');
+
+    // Clear error banner before checking CANCELING state elements across SUBSCRIPTION, PLANS, and Sidebar
+    facade.dismissError();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const statusValue = query<HTMLElement>('#sub-status-value');
+    expect(statusValue.dataset['status']).toBe('CANCELING');
+    expect(statusValue.textContent?.trim()).toBe('解約予約中');
+    expect(query<HTMLElement>('#billing-canceling-notice').textContent).toContain('解約予約中');
+    expect(query<HTMLElement>('#billing-canceling-notice .nowrap-datetime').textContent?.trim()).not.toBe('');
+    expect(query<HTMLElement>('#sub-period-end-label').textContent?.trim()).toBe(
+      '利用終了予定日',
+    );
+    expect(query<HTMLElement>('#sub-period-end-value').classList.contains('nowrap-datetime')).toBe(
+      true,
+    );
+    expect(query<HTMLButtonElement>('#btn-portal-cancel').disabled).toBe(true);
+    expect(query<HTMLButtonElement>('#btn-portal-cancel').textContent).toContain('解約予約済み');
+    expect(query<HTMLButtonElement>('#btn-portal-default').disabled).toBe(false);
+
+    // Sidebar badge reflects CANCELING status
+    facade.toggleSidebar(true);
+    fixture.detectChanges();
+    expect(query<HTMLElement>('#sidebar-sub-status-badge').textContent?.trim()).toBe('解約予約中');
+
+    // Plans tab card & selectBillingTab('PLANS') sync stale accountSummary status -> CANCELING
+    fakeBff.subscription = {
+      ...fakeBff.subscription,
+      status: 'ACTIVE',
+      cancelAtPeriodEnd: false,
+    };
+    fakeBff.catalog = {
+      ...fakeBff.catalog,
+      subscriptionStatus: 'CANCELING',
+    };
+    // Simulate stale ACTIVE summary in store before opening PLANS tab
+    await facade.openBilling('SUBSCRIPTION');
+    await fixture.whenStable();
+    expect(facade.accountSummary()?.subscription.status).toBe('ACTIVE');
+
+    await facade.openBilling('PLANS');
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(facade.accountSummary()?.subscription.status).toBe('CANCELING');
+    expect(facade.accountSummary()?.subscription.cancelAtPeriodEnd).toBe(true);
+
+    const standardCard = query<HTMLElement>('#product-card-STANDARD_MONTHLY');
+    expect(standardCard.classList.contains('product-canceling')).toBe(true);
+    expect(standardCard.classList.contains('product-disabled')).toBe(false);
+    expect(
+      query<HTMLElement>('#product-card-STANDARD_MONTHLY .badge-pill.warning').textContent?.trim(),
+    ).toBe('解約予約中');
+    expect(query<HTMLElement>('#product-card-canceling-note').textContent).toContain(
+      '利用終了予定日',
+    );
+    expect(
+      query<HTMLElement>('#product-card-canceling-note .nowrap-datetime').textContent?.trim(),
+    ).not.toBe('');
+    const standardCta = query<HTMLButtonElement>('#btn-select-product-STANDARD_MONTHLY');
+    expect(standardCta.disabled).toBe(false);
+    expect(standardCta.textContent).toContain('自動更新を再開する');
+  });
+
+  it('resumes a CANCELING subscription with ¥0 today via confirmation dialog and handles 409 ended race', async () => {
+    await facade.setLanguage('ja');
+    fakeBff.subscription = {
+      ...fakeBff.subscription,
+      status: 'CANCELING',
+      cancelAtPeriodEnd: true,
+    };
+    fakeBff.catalog = {
+      ...fakeBff.catalog,
+      subscriptionStatus: 'CANCELING',
+    };
+
+    // 1. Open confirmation dialog from Plans tab CTA
+    await facade.openBilling('PLANS');
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const plansResumeBtn = query<HTMLButtonElement>('#btn-select-product-STANDARD_MONTHLY');
+    expect(plansResumeBtn.disabled).toBe(false);
+    plansResumeBtn.click();
+    fixture.detectChanges();
+
+    const dialog = query<HTMLDialogElement>('#resume-subscription-dialog');
+    expect(facade.pendingSubscriptionResume()).toBe(true);
+    expect(dialog.open || dialog.hasAttribute('open')).toBe(true);
+    expect(query<HTMLElement>('#resume-sub-today-charge').textContent?.trim()).toBe('¥0');
+    expect(query<HTMLElement>('#resume-sub-next-date .nowrap-datetime').textContent?.trim()).not.toBe(
+      '',
+    );
+
+    // Dismiss via cancel button -> zero API calls
+    query<HTMLButtonElement>('#btn-resume-sub-cancel').click();
+    fixture.detectChanges();
+    expect(facade.pendingSubscriptionResume()).toBe(false);
+    expect(fakeBff.resumeSubscriptionCalls).toBe(0);
+
+    // 2. Verify inline canceling notice has no resume button (unified on Plans tab) and confirm resume via Plans tab
+    await facade.openBilling('SUBSCRIPTION');
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(query<HTMLElement>('#billing-canceling-notice')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('#btn-resume-subscription')).toBeNull();
+
+    await facade.openBilling('PLANS');
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    query<HTMLButtonElement>('#btn-select-product-STANDARD_MONTHLY').click();
+    fixture.detectChanges();
+    expect(facade.pendingSubscriptionResume()).toBe(true);
+
+    query<HTMLButtonElement>('#btn-resume-sub-confirm').click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fakeBff.resumeSubscriptionCalls).toBe(1);
+    expect(facade.accountSummary()?.subscription.status).toBe('ACTIVE');
+    expect(facade.accountSummary()?.subscription.cancelAtPeriodEnd).toBe(false);
+    expect(facade.billingBannerNotice()?.tone).toBe('success');
+    expect(facade.billingBannerNotice()?.text).toContain('自動更新を再開');
+
+    await facade.openBilling('SUBSCRIPTION');
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('#billing-canceling-notice')).toBeNull();
+    expect(query<HTMLButtonElement>('#btn-portal-cancel').disabled).toBe(false);
+
+    // 3. Re-entering CANCELING and encountering 409 SUBSCRIPTION_ALREADY_CANCELED syncs UI to CANCELED
+    fakeBff.subscription = {
+      ...fakeBff.subscription,
+      status: 'CANCELING',
+      cancelAtPeriodEnd: true,
+    };
+    fakeBff.catalog = {
+      ...fakeBff.catalog,
+      subscriptionStatus: 'CANCELING',
+    };
+    await facade.openBilling('PLANS');
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    fakeBff.shouldFailResumeAlreadyCanceled = true;
+    query<HTMLButtonElement>('#btn-select-product-STANDARD_MONTHLY').click();
+    fixture.detectChanges();
+    query<HTMLButtonElement>('#btn-resume-sub-confirm').click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(facade.errorMessage()).toContain('契約期間が終了');
+    expect(facade.accountSummary()?.subscription.status).toBe('CANCELED');
+  });
+
+  it('keeps parenthetical turn units and lot turn counts unwrapped in Billing Hub', async () => {
+    await facade.setLanguage('ja');
+    await facade.openBilling('SUBSCRIPTION');
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const billingHub = fixture.debugElement.query(
+      By.directive(BillingHubComponent),
+    ).componentInstance as BillingHubComponent;
+    expect(billingHub.splitProductTitleParts('TRIAL_TICKET_100')).toEqual({
+      main: 'トライアルチケット',
+      suffix: '(+100回)',
+    });
+    expect(billingHub.splitProductTitleParts('UNKNOWN')).toEqual({
+      main: facade.t('productUnknownTitle'),
+      suffix: null,
+    });
+
+    const lotNowrapUnit = fixture.nativeElement.querySelector('.lot-row .nowrap-unit') as HTMLElement | null;
+    expect(lotNowrapUnit?.textContent?.trim()).toBe('(+100回)');
   });
 });

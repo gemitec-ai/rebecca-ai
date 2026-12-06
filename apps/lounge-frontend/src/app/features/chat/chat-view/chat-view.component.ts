@@ -43,6 +43,7 @@ export class ChatViewComponent {
   public readonly imagePreviewRequested = output<LoungeImagePreviewEvent>();
 
   public readonly showJumpToLatest = signal<boolean>(false);
+  private readonly brokenImageUrls = signal<ReadonlySet<string>>(new Set());
   public readonly maxComposerLength = MAX_LOUNGE_COMPOSER_LENGTH;
   public readonly chatPageSize = LOUNGE_CHAT_PAGE_SIZE;
 
@@ -127,10 +128,34 @@ export class ChatViewComponent {
     }
   }
 
+  /** Returns true when an inline illustration URL failed to load (e.g., recently deleted asset). */
+  public isImageBroken(imageUrl: string | undefined): boolean {
+    return Boolean(imageUrl && this.brokenImageUrls().has(imageUrl));
+  }
+
+  /** Hides broken inline illustration frames cleanly when GCS returns 404 during async purge lag. */
+  public onInlineImageError(imageUrl: string): void {
+    this.brokenImageUrls.update((current) => {
+      if (current.has(imageUrl)) {
+        return current;
+      }
+      const next = new Set(current);
+      next.add(imageUrl);
+      return next;
+    });
+  }
+
   /** Updates the message draft signal and auto-grows the composer textarea cleanly. */
   public onComposerInput(event: Event): void {
     const target = event.target;
     if (!(target instanceof HTMLTextAreaElement)) {
+      return;
+    }
+    if (this.facade.isLoading() || this.facade.isSendingMessage()) {
+      const currentDraft = this.facade.composerDraft();
+      if (target.value !== currentDraft) {
+        target.value = currentDraft;
+      }
       return;
     }
     const clamped = target.value.slice(0, MAX_LOUNGE_COMPOSER_LENGTH);
@@ -157,14 +182,33 @@ export class ChatViewComponent {
     }
   }
 
-  /** Submits the trimmed composer message and resets textarea height. */
+  /** Submits the trimmed composer message and synchronizes textarea value and height across clear/rollback. */
   public async onSendMessage(event?: Event): Promise<void> {
     event?.preventDefault();
     const draft = this.facade.composerDraft();
-    await this.facade.sendMessage(draft);
     const inputEl = this.composerInputRef()?.nativeElement;
-    if (inputEl && !this.facade.composerDraft()) {
+    if (
+      !draft.trim() ||
+      this.facade.isLoading() ||
+      this.facade.isSendingMessage()
+    ) {
+      return;
+    }
+    if (inputEl) {
+      inputEl.value = '';
       inputEl.style.height = 'auto';
+    }
+    await this.facade.sendMessage(draft);
+    if (inputEl) {
+      const nextDraft = this.facade.composerDraft();
+      if (inputEl.value !== nextDraft) {
+        inputEl.value = nextDraft;
+      }
+      if (!nextDraft) {
+        inputEl.style.height = 'auto';
+      } else if (inputEl.scrollHeight > 0) {
+        inputEl.style.height = `${Math.min(inputEl.scrollHeight, 128)}px`;
+      }
     }
   }
 

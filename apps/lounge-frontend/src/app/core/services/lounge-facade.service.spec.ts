@@ -26,15 +26,16 @@ import {
 import { LoungeAuthService } from './lounge-auth.service';
 import { LoungeFacadeService } from './lounge-facade.service';
 import {
-  LOUNGE_TRANSLATIONS,
   buildLoungeTimezoneOptions,
   formatLoungeCopy,
+  loadLoungeDictionary,
 } from '../i18n';
 
 describe('LoungeFacadeService', () => {
   let configMock: { getRuntimeConfig: jest.Mock<Promise<LoungeRuntimeConfigDto>, []> };
   let authMock: {
     getCurrentSession: jest.Mock;
+    exchangeXOAuth2Code: jest.Mock;
     loginWithX: jest.Mock;
     signUpWithX: jest.Mock;
     logout: jest.Mock;
@@ -87,7 +88,6 @@ describe('LoungeFacadeService', () => {
     language: 'ja',
     timezone: 'Asia/Tokyo',
     onboardingCompleted: true,
-    allowServiceImprovementAnalytics: true,
     countryCode: 'JP',
     isEeaResident: false,
     preferredCurrency: 'JPY',
@@ -156,6 +156,7 @@ describe('LoungeFacadeService', () => {
     configMock = { getRuntimeConfig: jest.fn(async () => runtimeConfig) };
     authMock = {
       getCurrentSession: jest.fn(async () => null),
+      exchangeXOAuth2Code: jest.fn(async () => ({ customToken: 'mock-custom-token' })),
       loginWithX: jest.fn(async () => ({ user: baseUser, appVersion: 'v1.46.0', issuedAt: '' })),
       signUpWithX: jest.fn(async () => ({
         user: { ...baseUser, onboardingCompleted: false },
@@ -208,6 +209,10 @@ describe('LoungeFacadeService', () => {
         revokedTurns: 100,
         receiptEmailDispatched: true,
         subscription: baseSubscription,
+      })),
+      resumeSubscription: jest.fn(async () => ({
+        subscription: baseSubscription,
+        resumed: false,
       })),
       listOrders: jest.fn(async () => ({ orders: [], hasMore: false, nextCursor: null })),
       getOrderReceipt: jest.fn(async () => ({
@@ -402,11 +407,6 @@ describe('LoungeFacadeService', () => {
       }),
     ).rejects.toThrow(/All required pre-checkout disclosures/);
     facade.closePreCheckoutModal();
-
-    accountMock.updatePreferences.mockRejectedValueOnce(new Error('Pref save error'));
-    await facade.setAnalyticsOptIn(false);
-    expect(facade.accountSummary()?.user.allowServiceImprovementAnalytics).toBe(true);
-    expect(facade.errorMessage()).toBe(facade.t('errorGeneric'));
   });
 
   it('maps backend error codes/HTTP statuses cleanly without leaking raw internal messages', async () => {
@@ -423,6 +423,7 @@ describe('LoungeFacadeService', () => {
       ['EU_WITHDRAWAL_UNAVAILABLE', facade.t('errorEuWithdrawalUnavailable')],
       ['STRIPE_CANCELLATION_FAILED', facade.t('deleteModalStripeErrorBanner')],
       ['UNTRUSTED_REDIRECT_URL', facade.t('errorUntrustedRedirectUrl')],
+      ['ACCOUNT_NOT_FOUND', facade.t('errorAccountNotFound')],
     ];
     for (const [code, expected] of codeExpectations) {
       sessionMock.sendMessage.mockRejectedValueOnce(new LoungeClientApiError(400, 'raw secret trace', code));
@@ -502,32 +503,6 @@ describe('LoungeFacadeService', () => {
     await pTz1;
     expect(facade.timezone()).toBe('Europe/Paris');
     expect(facade.errorMessage()).toBeNull();
-
-    let resolveOpt1!: (user: LoungeUser) => void;
-    let rejectOpt2!: (err: Error) => void;
-    accountMock.updatePreferences
-      .mockImplementationOnce(
-        () =>
-          new Promise((resolve) => {
-            resolveOpt1 = resolve;
-          }),
-      )
-      .mockImplementationOnce(
-        () =>
-          new Promise((_, reject) => {
-            rejectOpt2 = reject;
-          }),
-      );
-
-    const pOpt1 = facade.setAnalyticsOptIn(false);
-    const pOpt2 = facade.setAnalyticsOptIn(true);
-    resolveOpt1({ ...baseUser, allowServiceImprovementAnalytics: false });
-    await pOpt1;
-    // Latest request (pOpt2) failed -> rolls back cleanly to initial state (true) instead of stale false
-    rejectOpt2(new Error('opt fail'));
-    await pOpt2;
-    expect(facade.accountSummary()?.user.allowServiceImprovementAnalytics).toBe(true);
-    expect(facade.errorMessage()).toBe(facade.t('errorGeneric'));
   });
 
   it('handles missing session_id redirects, strips emuXUser in production, resets disclaimer on tab switch, and protects translations', async () => {
@@ -545,12 +520,17 @@ describe('LoungeFacadeService', () => {
     expect(window.location.search).toBe('');
 
     // Production runtime strips even syntactically valid emuXUser query params
+    const injectedAuthService = TestBed.inject(LoungeAuthService);
+    jest.spyOn(injectedAuthService, 'isConfigured').mockReturnValue(true);
+    jest.spyOn(injectedAuthService, 'hasPersistedSessionHint').mockResolvedValue(true);
+    jest.spyOn(injectedAuthService, 'waitForInit').mockResolvedValue(undefined);
+    jest.spyOn(injectedAuthService, 'getToken').mockResolvedValue('fb-prod-token');
     configMock.getRuntimeConfig.mockResolvedValueOnce({
       ...runtimeConfig,
       production: true,
     });
     window.history.replaceState({}, '', '/?checkout=cancel&emuXUser=emu_user_1');
-    authMock.getCurrentSession.mockResolvedValueOnce({
+    authMock.loginWithX.mockResolvedValueOnce({
       user: baseUser,
       appVersion: 'v1.46.0',
       issuedAt: '',
@@ -575,7 +555,7 @@ describe('LoungeFacadeService', () => {
 
     const locales: readonly LoungeLanguage[] = ['ja', 'en', 'de', 'pt', 'es', 'zh-HK', 'vi', 'th'];
     for (const locale of locales) {
-      const dict = LOUNGE_TRANSLATIONS[locale];
+      const dict = await loadLoungeDictionary(locale);
       for (const value of Object.values(dict)) {
         expect(value.trim().length).toBeGreaterThan(0);
       }
@@ -594,10 +574,17 @@ describe('LoungeFacadeService', () => {
       configure: jest.fn(),
       waitForInit: jest.fn(async () => undefined),
       getToken: jest.fn<Promise<string | null>, [boolean?]>(async () => 'fb-token-1'),
-      authenticateWithX: jest.fn(async () => ({
-        idToken: 'popup-token-1',
-        xOAuthCode: 'oauth-code-1',
-        uid: 'uid_fac_1',
+      isXOAuth2Configured: jest.fn(() => false),
+      prepareXOAuth2AuthorizeRequest: jest.fn(async () => ({
+        state: 'pkce-state-123',
+        codeVerifier: 'verifier_1234567890123456789012345678901234567890',
+        redirectUri: 'http://localhost/auth/x/callback',
+        authorizeUrl: 'https://x.com/i/oauth2/authorize?state=pkce-state-123',
+      })),
+      navigateToAuthorizeUrl: jest.fn(),
+      signInWithCustomToken: jest.fn(async () => ({
+        idToken: 'custom-token-id-jwt',
+        uid: 'x_2068',
       })),
       signOutFirebase: jest.fn(async () => undefined),
     };
@@ -637,42 +624,122 @@ describe('LoungeFacadeService', () => {
     expect(authServiceStub.signOutFirebase).toHaveBeenCalledTimes(2);
     expect(facade.errorMessage()).toBe(facade.t('geoBlockedError'));
 
-    // X login uses popup creds; failure signs out Firebase
-    authMock.loginWithX.mockRejectedValueOnce(new LoungeClientApiError(404, 'Unregistered'));
+    // Missing xOAuth2ClientId fails fast regardless of production === false or true
+    authServiceStub.isXOAuth2Configured.mockReturnValue(false);
     await facade.submitLoginWithX();
-    expect(authMock.loginWithX).toHaveBeenLastCalledWith({
-      idToken: 'popup-token-1',
-      xOAuthCode: 'oauth-code-1',
-    });
+    expect(facade.errorMessage()).toBe(facade.t('errorGeneric'));
+    facade.setAuthMode('SIGNUP');
+    facade.updateDisclaimerScroll(100, 100, 100);
+    facade.setDisclaimerChecked(true);
+    facade.setNonEeaEligibilityChecked(true);
+    await facade.submitSignUpWithX();
+    expect(facade.errorMessage()).toBe(facade.t('errorGeneric'));
+    facade.dismissError();
+
+    // Missing firebase Web config fails closed in production without calling /auth/login or BFF
+    authServiceStub.configured = false;
+    configMock.getRuntimeConfig.mockResolvedValueOnce({ ...runtimeConfig, production: true });
+    authMock.getCurrentSession.mockClear();
+    await facade.initializeLounge();
+    expect(authMock.getCurrentSession).not.toHaveBeenCalled();
+    await facade.submitLoginWithX();
+    expect(facade.errorMessage()).toBe(facade.t('errorGeneric'));
+    facade.dismissError();
+    authServiceStub.configured = true;
+    await facade.initializeLounge();
+
+    // Explicit login/signup token paths verify 404->ACCOUNT_NOT_FOUND, 409 conflict cleanup, and logout/delete signOutFirebase
+    authMock.loginWithX.mockRejectedValueOnce(new LoungeClientApiError(404, 'Unregistered'));
+    await facade.submitLoginWithX('explicit-login-jwt');
+    expect(facade.errorMessage()).toBe(facade.t('errorAccountNotFound'));
     expect(authServiceStub.signOutFirebase).toHaveBeenCalledTimes(3);
 
-    // X sign-up uses popup creds; 409 conflict signs out Firebase
     facade.setAuthMode('SIGNUP');
     facade.updateDisclaimerScroll(100, 100, 100);
     facade.setDisclaimerChecked(true);
     facade.setNonEeaEligibilityChecked(true);
     authMock.signUpWithX.mockRejectedValueOnce(new LoungeClientApiError(409, 'Conflict'));
-    await facade.submitSignUpWithX();
-    expect(authMock.signUpWithX).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        idToken: 'popup-token-1',
-        xOAuthCode: 'oauth-code-1',
-      }),
-    );
+    await facade.submitSignUpWithX('explicit-signup-jwt', 'oauth-code-1');
     expect(authServiceStub.signOutFirebase).toHaveBeenCalledTimes(4);
 
-    // Logout and account deletion sign out Firebase
-    await facade.submitLoginWithX();
+    await facade.submitLoginWithX('explicit-login-jwt');
     await facade.logout();
     expect(authServiceStub.signOutFirebase).toHaveBeenCalledTimes(5);
 
-    await facade.submitLoginWithX();
+    await facade.submitLoginWithX('explicit-login-jwt');
     facade.openDeleteAccountModal();
     facade.proceedToDeleteAccountStep2();
     facade.setDeleteConfirmIrreversible(true);
     facade.setDeleteConfirmNoRefund(true);
     await facade.confirmDeleteAccount();
     expect(authServiceStub.signOutFirebase).toHaveBeenCalledTimes(6);
+
+    // Unified OAuth 2.0 PKCE Login + Sign-Up round-trips, ACCOUNT_NOT_FOUND mapping, CSRF state validation, and access_denied cancellation
+    authServiceStub.isXOAuth2Configured.mockReturnValue(true);
+    await facade.submitLoginWithX();
+    expect(authServiceStub.navigateToAuthorizeUrl).toHaveBeenCalledWith(
+      'https://x.com/i/oauth2/authorize?state=pkce-state-123',
+    );
+    window.history.replaceState({}, '', '/auth/x/callback?code=x_code_login&state=pkce-state-123');
+    await facade.initializeLounge();
+    expect(authMock.exchangeXOAuth2Code).toHaveBeenLastCalledWith({
+      code: 'x_code_login',
+      codeVerifier: 'verifier_1234567890123456789012345678901234567890',
+      redirectUri: 'http://localhost/auth/x/callback',
+    });
+    expect(authServiceStub.signInWithCustomToken).toHaveBeenCalledWith('mock-custom-token');
+    expect(authMock.loginWithX).toHaveBeenLastCalledWith({ idToken: 'custom-token-id-jwt' });
+    expect(window.location.pathname).toBe('/');
+    expect(window.location.search).toBe('');
+
+    // Callback login returning 401 unregistered maps to errorAccountNotFound and cleans up Firebase session
+    await facade.submitLoginWithX();
+    window.history.replaceState({}, '', '/auth/x/callback?code=x_code_unreg&state=pkce-state-123');
+    authMock.loginWithX.mockRejectedValueOnce(
+      new LoungeClientApiError(401, 'Private Lounge user not registered'),
+    );
+    await facade.initializeLounge();
+    expect(facade.activeView()).toBe('AUTH');
+    expect(facade.errorMessage()).toBe(facade.t('errorAccountNotFound'));
+    expect(authServiceStub.signOutFirebase).toHaveBeenCalledTimes(7);
+
+    // SignUp OAuth 2.0 PKCE preserves consent & creates account
+    facade.setAuthMode('SIGNUP');
+    facade.updateDisclaimerScroll(100, 100, 100);
+    facade.setDisclaimerChecked(true);
+    facade.setNonEeaEligibilityChecked(true);
+    await facade.submitSignUpWithX();
+    window.history.replaceState({}, '', '/auth/x/callback?code=x_code_signup&state=pkce-state-123');
+    await facade.initializeLounge();
+    expect(authMock.signUpWithX).toHaveBeenLastCalledWith(
+      expect.objectContaining({ idToken: 'custom-token-id-jwt' }),
+    );
+
+    // State mismatch CSRF attempt fails cleanly with error toast
+    await facade.submitLoginWithX();
+    window.history.replaceState({}, '', '/auth/x/callback?code=x_code_evil&state=wrong-state');
+    await facade.initializeLounge();
+    expect(facade.activeView()).toBe('AUTH');
+    expect(facade.errorMessage()).toBe(facade.t('errorUnauthorized'));
+
+    // User cancellation (?error=access_denied) clears state silently without showing an error banner
+    facade.dismissError();
+    await facade.submitLoginWithX();
+    window.history.replaceState({}, '', '/auth/x/callback?error=access_denied&state=pkce-state-123');
+    await facade.initializeLounge();
+    expect(facade.activeView()).toBe('AUTH');
+    expect(facade.errorMessage()).toBeNull();
+
+    // Non-callback routes with ?state=&code= are NOT hijacked as X OAuth 2.0 callbacks
+    authMock.exchangeXOAuth2Code.mockClear();
+    window.history.replaceState({}, '', '/?code=unrelated_code&state=unrelated_state');
+    authServiceStub.getToken.mockResolvedValueOnce(null);
+    await facade.initializeLounge();
+    expect(authMock.exchangeXOAuth2Code).not.toHaveBeenCalled();
+    expect(window.location.search).toBe('?code=unrelated_code&state=unrelated_state');
+    window.history.replaceState({}, '', '/');
+
+    authServiceStub.isXOAuth2Configured.mockReturnValue(false);
 
     // Pure core business validators enforce mandatory contracts cleanly
     expect(() =>

@@ -1,4 +1,4 @@
-import { Component, ElementRef, computed, inject, viewChildren } from '@angular/core';
+import { Component, ElementRef, computed, effect, inject, viewChild, viewChildren } from '@angular/core';
 import type {
   LoungeBillingOrderItemDto,
   LoungeBillingProductDto,
@@ -35,6 +35,7 @@ export class BillingHubComponent {
   public readonly tabs = BILLING_TABS;
   public readonly placeholderProductIds = BILLING_PRODUCT_IDS;
   private readonly tabButtons = viewChildren<ElementRef<HTMLButtonElement>>('tabBtn');
+  private readonly resumeDialogRef = viewChild<ElementRef<HTMLDialogElement>>('resumeSubDialog');
 
   public readonly isAccountSuspended = computed(
     () => this.facade.accountSummary()?.user.status === 'SUSPENDED',
@@ -61,14 +62,73 @@ export class BillingHubComponent {
     );
   });
 
-  public readonly canOpenCancelPortal = computed(() => {
-    const status = this.facade.accountSummary()?.subscription.status;
-    return status === 'ACTIVE' || status === 'PAST_DUE';
+  public readonly isSubscriptionCanceling = computed(() => {
+    const sub = this.facade.accountSummary()?.subscription;
+    const catalogStatus = this.facade.billingCatalog()?.subscriptionStatus;
+    return Boolean(
+      (sub && (sub.status === 'CANCELING' || sub.cancelAtPeriodEnd)) ||
+        catalogStatus === 'CANCELING',
+    );
   });
+
+  public readonly canResumeSubscription = computed(
+    () => this.isSubscriptionCanceling() && !this.isAccountSuspended() && !this.isGeoBlocked(),
+  );
+
+  public readonly formattedZeroTodayCharge = computed(() => {
+    const currency =
+      this.facade.accountSummary()?.subscription.billingCurrency ??
+      this.facade.billingCatalog()?.currency ??
+      'JPY';
+    return currency === 'USD' ? '$0.00' : '¥0';
+  });
+
+  public readonly canOpenCancelPortal = computed(() => {
+    const sub = this.facade.accountSummary()?.subscription;
+    return Boolean(
+      sub && !sub.cancelAtPeriodEnd && (sub.status === 'ACTIVE' || sub.status === 'PAST_DUE'),
+    );
+  });
+
+  constructor() {
+    effect(() => {
+      const isOpen = this.facade.pendingSubscriptionResume();
+      const dialogEl = this.resumeDialogRef()?.nativeElement;
+      if (!dialogEl) {
+        return;
+      }
+      if (isOpen) {
+        if (!dialogEl.open) {
+          if (typeof dialogEl.showModal === 'function') {
+            dialogEl.showModal();
+          } else {
+            dialogEl.setAttribute('open', '');
+          }
+        }
+      } else if (dialogEl.open || dialogEl.hasAttribute('open')) {
+        if (typeof dialogEl.close === 'function') {
+          dialogEl.close();
+        } else {
+          dialogEl.removeAttribute('open');
+        }
+      }
+    });
+  }
 
   /** Returns deterministic tab element ID used for `aria-labelledby`. */
   public tabId(tab: LoungeBillingTab): string {
     return `billing-tab-${tab.toLowerCase()}`;
+  }
+
+  /** Returns Material icon name for each Billing Hub tab. */
+  public tabIcon(tab: LoungeBillingTab): string {
+    if (tab === 'PLANS') {
+      return 'local_offer';
+    }
+    if (tab === 'SUBSCRIPTION') {
+      return 'account_balance_wallet';
+    }
+    return 'receipt_long';
   }
 
   /** Returns localized label for each Billing Hub tab. */
@@ -84,6 +144,11 @@ export class BillingHubComponent {
 
   /** Activates a Billing Hub tab on click or Enter/Space (selection by activation). */
   public selectTab(tab: LoungeBillingTab): void {
+    const index = BILLING_TABS.indexOf(tab);
+    const targetEl = index >= 0 ? this.tabButtons()[index]?.nativeElement : undefined;
+    if (targetEl && typeof targetEl.scrollIntoView === 'function') {
+      targetEl.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
     void this.facade.selectBillingTab(tab);
   }
 
@@ -114,9 +179,56 @@ export class BillingHubComponent {
     return this.facade.getProductTitle(productId);
   }
 
+  /** Splits trailing parenthetical unit metadata (e.g. `(+100回)`) so units never wrap mid-token. */
+  public splitProductTitleParts(productId: LoungeProductId | 'UNKNOWN'): {
+    readonly main: string;
+    readonly suffix: string | null;
+  } {
+    const title = this.getProductTitle(productId);
+    const match = title.match(/^(.*?)\s*(\([^()]+\))$/);
+    if (!match) {
+      return { main: title, suffix: null };
+    }
+    return { main: match[1], suffix: match[2] };
+  }
+
   /** Returns whether a billing product is unconfigured on Stripe and shown as Coming Soon. */
   public isComingSoon(product: LoungeBillingProductDto): boolean {
     return !product.available || product.ineligibleReason === 'COMING_SOON';
+  }
+
+  /** Returns whether the STANDARD_MONTHLY card represents an active cancel-scheduled plan eligible to resume. */
+  public isCancelingStandardProduct(product: LoungeBillingProductDto): boolean {
+    return (
+      product.productId === 'STANDARD_MONTHLY' &&
+      product.ineligibleReason === 'SUBSCRIPTION_ALREADY_ACTIVE' &&
+      this.isSubscriptionCanceling()
+    );
+  }
+
+  /** Opens either subscription resume confirmation or ASCT pre-checkout disclosure modal for a card action. */
+  public onProductActionClick(product: LoungeBillingProductDto): void {
+    if (this.isCancelingStandardProduct(product)) {
+      if (this.canResumeSubscription()) {
+        this.facade.requestSubscriptionResumeConfirmation();
+      }
+      return;
+    }
+    this.facade.openPreCheckoutModal(product);
+  }
+
+  /** Handles Escape key cancellation cleanly on the subscription resume dialog. */
+  public onResumeDialogCancel(event: Event): void {
+    event.preventDefault();
+    this.facade.cancelSubscriptionResumeConfirmation();
+  }
+
+  /** Closes the subscription resume dialog when the user clicks the dimmed outer backdrop. */
+  public onResumeDialogBackdropClick(event: MouseEvent): void {
+    const dialogEl = this.resumeDialogRef()?.nativeElement;
+    if (dialogEl && event.target === dialogEl) {
+      this.facade.cancelSubscriptionResumeConfirmation();
+    }
   }
 
   /** Returns localized description for a purchasable or placeholder product card. */

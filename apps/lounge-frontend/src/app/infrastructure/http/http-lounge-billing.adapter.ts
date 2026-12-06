@@ -10,6 +10,7 @@ import type {
   LoungeCreatePortalResponseDto,
   LoungeEuWithdrawalRequestDto,
   LoungeEuWithdrawalResponseDto,
+  LoungeResumeSubscriptionResponseDto,
   LoungeSubscriptionDetailResponseDto,
   LoungeVerifyCheckoutRequestDto,
   LoungeVerifyCheckoutResponseDto,
@@ -64,6 +65,14 @@ export class HttpLoungeBillingAdapter extends LoungeBillingPort {
     return this.httpHelper.get<LoungeSubscriptionDetailResponseDto>('/billing/subscription', {
       params,
     });
+  }
+
+  /** @inheritdoc */
+  public resumeSubscription(): Promise<LoungeResumeSubscriptionResponseDto> {
+    return this.httpHelper.post<LoungeResumeSubscriptionResponseDto>(
+      '/billing/subscription/resume',
+      {},
+    );
   }
 
   /** @inheritdoc */

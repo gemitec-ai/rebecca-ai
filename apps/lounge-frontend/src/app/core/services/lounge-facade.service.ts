@@ -92,6 +92,7 @@ export class LoungeFacadeService {
   public readonly composerCharCount = this.chatStore.composerCharCount;
   public readonly messages = this.chatStore.messages;
   public readonly isLoadingOlderMessages = this.chatStore.isLoadingOlderMessages;
+  public readonly isSendingMessage = this.chatStore.isSendingMessage;
   public readonly hasMoreMessages = this.chatStore.hasMoreMessages;
   public readonly oldestMessageCursor = this.chatStore.oldestMessageCursor;
   public readonly messagesTotalItems = this.chatStore.messagesTotalItems;
@@ -121,6 +122,7 @@ export class LoungeFacadeService {
   public readonly billingBannerNotice = this.billingStore.billingBannerNotice;
   public readonly selectedCheckoutProduct = this.billingStore.selectedCheckoutProduct;
   public readonly pendingEuWithdrawal = this.billingStore.pendingEuWithdrawal;
+  public readonly pendingSubscriptionResume = this.billingStore.pendingSubscriptionResume;
 
   /** Promise resolving when initial startup config and silent session restoration finish. */
   public ready: Promise<void>;
@@ -131,6 +133,9 @@ export class LoungeFacadeService {
 
   /** Retries bootstrap initialization after a `/config` load failure without reloading the browser tab. */
   public retryInitializeLounge(): Promise<void> {
+    if (this.shell.isBootstrapping()) {
+      return this.ready;
+    }
     this.ready = this.initializeLounge();
     return this.ready;
   }
@@ -138,10 +143,14 @@ export class LoungeFacadeService {
   /** Loads runtime configuration, restores any active session, and handles Stripe redirect returns. */
   public async initializeLounge(): Promise<void> {
     this.shell.isBootstrapping.set(true);
+    this.shell.isLoading.set(false);
     this.shell.configLoadError.set(null);
     try {
       try {
-        await this.shell.loadRuntimeConfig();
+        await Promise.all([
+          this.shell.ensureLanguageLoaded(this.shell.lang()),
+          this.shell.loadRuntimeConfig(),
+        ]);
       } catch (err) {
         this.shell.configLoadError.set(this.shell.mapUiError(err, 'configLoadErrorBody'));
         this.shell.activeView.set('AUTH');
@@ -157,6 +166,9 @@ export class LoungeFacadeService {
         }
       } else {
         this.shell.activeView.set('AUTH');
+        if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+          window.requestIdleCallback(() => this.authStore.prefetchAuthSdk());
+        }
       }
     } catch (err) {
       this.shell.activeView.set('AUTH');
@@ -205,6 +217,11 @@ export class LoungeFacadeService {
     this.shell.dismissError();
   }
 
+  /** Preloads lazy Firebase Auth chunks on interaction so desktop OAuth popups stay instantaneous. */
+  public prefetchAuthSdk(): void {
+    this.authStore.prefetchAuthSdk();
+  }
+
   /** Switches between Login and Sign-Up modes on the X-linked entrance card. */
   public setAuthMode(mode: LoungeAuthMode): void {
     this.authStore.setAuthMode(mode);
@@ -218,11 +235,6 @@ export class LoungeFacadeService {
   /** Updates user IANA timezone preference. */
   public setTimezone(nextTimezone: string): Promise<void> {
     return this.accountStore.setTimezone(nextTimezone);
-  }
-
-  /** Updates user analytics opt-out preference (`allowServiceImprovementAnalytics`). */
-  public setAnalyticsOptIn(allowed: boolean): Promise<void> {
-    return this.accountStore.setAnalyticsOptIn(allowed);
   }
 
   /** Records scroll progress inside the Sign-Up disclaimer and unlocks agreement at bottom. */
@@ -296,9 +308,14 @@ export class LoungeFacadeService {
     return this.billingStore.selectBillingTab(tab);
   }
 
-  /** Dismisses any transient checkout/portal notice banner shown inside the Billing Hub. */
+  /** Dismisses any transient checkout/portal notice toast shown after billing redirects. */
   public dismissBillingBanner(): void {
     this.billingStore.dismissBillingBanner();
+  }
+
+  /** Dismisses any transient options-saved toast notice. */
+  public dismissOptionsSavedNotice(): void {
+    this.accountStore.dismissOptionsSavedNotice();
   }
 
   /** Opens the ASCT Art. 12-6 pre-checkout confirmation modal for a specific product card. */
@@ -333,6 +350,21 @@ export class LoungeFacadeService {
       () => this.openBlankPopupWindow(),
       (url) => this.navigateExternalUrl(url),
     );
+  }
+
+  /** Opens confirmation modal to resume a cancel-scheduled subscription with zero immediate charge. */
+  public requestSubscriptionResumeConfirmation(): void {
+    this.billingStore.requestSubscriptionResumeConfirmation();
+  }
+
+  /** Closes the subscription resume confirmation modal without modifying Stripe state. */
+  public cancelSubscriptionResumeConfirmation(): void {
+    this.billingStore.cancelSubscriptionResumeConfirmation();
+  }
+
+  /** Confirms resumption of a cancel-scheduled subscription and syncs billing views. */
+  public confirmResumeSubscription(): Promise<void> {
+    return this.billingStore.confirmResumeSubscription();
   }
 
   /** Opens inline 2-step confirmation for an eligible Phase 2 EEA 14-day withdrawal action. */
@@ -448,6 +480,7 @@ export class LoungeFacadeService {
       this.sessionPort.listMessages({ page: 1, limit: LOUNGE_CHAT_PAGE_SIZE }),
     ]);
     const catalogTotal = Math.max(summary.totalGalleryCount, galleryPage.summary.totalCount);
+    await this.shell.ensureLanguageLoaded(summary.user.language);
     this.accountStore.applyHydratedSummary(summary, catalogTotal);
     this.galleryStore.hydrateInitialGallery(galleryPage, catalogTotal);
     this.chatStore.hydrateInitialChat(session, messagesPage);

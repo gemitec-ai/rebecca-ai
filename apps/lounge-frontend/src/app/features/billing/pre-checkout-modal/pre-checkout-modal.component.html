@@ -137,6 +137,13 @@
         </div>
       }
 
+      @if (facade.errorMessage(); as errorText) {
+        <div id="precheckout-error-banner" class="precheckout-error-banner" role="alert">
+          <span class="material-icons precheckout-error-icon" aria-hidden="true">error_outline</span>
+          <span>{{ errorText }}</span>
+        </div>
+      }
+
       <div class="precheckout-actions">
         <button
           id="btn-precheckout-cancel"

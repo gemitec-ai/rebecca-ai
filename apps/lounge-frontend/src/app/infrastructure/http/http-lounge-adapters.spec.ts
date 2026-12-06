@@ -10,6 +10,7 @@ import type {
   LoungeCreateCheckoutResponseDto,
   LoungeCreatePortalResponseDto,
   LoungeEuWithdrawalResponseDto,
+  LoungeResumeSubscriptionResponseDto,
   LoungeRuntimeConfigDto,
   LoungeSubscription,
   LoungeSubscriptionDetailResponseDto,
@@ -57,6 +58,8 @@ describe('Thin HTTP Lounge Port Adapters', () => {
       projectId: 'demo-project',
       appId: '1:1:web:demo',
     },
+    xOAuth2ClientId: 'x_oauth2_client_id_demo',
+    xOAuth2AuthorizeEndpoint: 'http://localhost:4300/api/v1/lounge/auth/x/emulator-authorize',
     persona: {
       displayName: 'レベッカ',
       englishName: 'Rebecca',
@@ -104,7 +107,6 @@ describe('Thin HTTP Lounge Port Adapters', () => {
     language: 'ja',
     timezone: 'Asia/Tokyo',
     onboardingCompleted: true,
-    allowServiceImprovementAnalytics: true,
     countryCode: 'JP',
     isEeaResident: false,
     preferredCurrency: 'JPY',
@@ -152,6 +154,10 @@ describe('Thin HTTP Lounge Port Adapters', () => {
     const loaded = await okPromise;
     expect(loaded.persona.brandName).toBe('Rebecca Private Lounge');
     expect(loaded.legalUrls?.tosUrl).toBe('https://portal.example.com/tos');
+    expect(loaded.xOAuth2ClientId).toBe('x_oauth2_client_id_demo');
+    expect(loaded.xOAuth2AuthorizeEndpoint).toBe(
+      'http://localhost:4300/api/v1/lounge/auth/x/emulator-authorize',
+    );
     expect(loaded.billingEnabled).toBe(false);
     expect(loaded.contactEmail).toBe('support [at mark] example.com');
 
@@ -160,12 +166,16 @@ describe('Thin HTTP Lounge Port Adapters', () => {
       appVersion: 'v1.46.1',
       disclaimerVersion: 2,
       persona: validConfig.persona,
+      xOAuth2ClientId: '   ',
+      xOAuth2AuthorizeEndpoint: 'javascript:alert(1)',
       legalUrls: { tosUrl: 'javascript:alert(1)', privacyUrl: 'not-a-url', legalUrl: 123 },
       firebase: { apiKey: '', authDomain: 'localhost', projectId: 'demo', appId: 'app' },
     });
     const stripped = await optionalFieldsRejectedPromise;
     expect(stripped.legalUrls).toBeUndefined();
     expect(stripped.firebase).toBeUndefined();
+    expect(stripped.xOAuth2ClientId).toBeUndefined();
+    expect(stripped.xOAuth2AuthorizeEndpoint).toBeUndefined();
 
     const badEmotionPromise = configAdapter.getRuntimeConfig();
     httpTesting.expectOne('/api/v1/lounge/config').flush({
@@ -201,13 +211,30 @@ describe('Thin HTTP Lounge Port Adapters', () => {
     httpTesting.expectOne('/api/v1/lounge/config').flush(validConfig);
     await cfgPromise;
 
-    const currentSessionPromise = authAdapter.getCurrentSession();
-    httpTesting.expectOne('/api/v1/lounge/auth/login').flush({
-      user: sampleUser,
-      appVersion: 'v1.46.0',
-      issuedAt: '2026-11-24T00:00:01.000Z',
+    // getCurrentSession fails closed without hitting /auth/login {}; blank idToken on login/signup rejects 401
+    expect(await authAdapter.getCurrentSession()).toBeNull();
+    httpTesting.expectNone('/api/v1/lounge/auth/login');
+    await expect(authAdapter.loginWithX({ idToken: '   ' })).rejects.toMatchObject({
+      statusCode: 401,
     });
-    expect((await currentSessionPromise)?.user.uid).toBe('uid_http_1');
+    await expect(
+      authAdapter.signUpWithX({ idToken: '', disclaimerConsent: sampleUser.disclaimerConsent }),
+    ).rejects.toMatchObject({ statusCode: 401 });
+
+    const exchangePromise = authAdapter.exchangeXOAuth2Code({
+      code: '  x_auth_code_1  ',
+      codeVerifier: 'verifier_1234567890123456789012345678901234567890',
+      redirectUri: '  https://lounge.example.com/auth/x/callback  ',
+    });
+    const reqExchange = httpTesting.expectOne('/api/v1/lounge/auth/x/exchange');
+    expect(reqExchange.request.method).toBe('POST');
+    expect(reqExchange.request.body).toEqual({
+      code: 'x_auth_code_1',
+      codeVerifier: 'verifier_1234567890123456789012345678901234567890',
+      redirectUri: 'https://lounge.example.com/auth/x/callback',
+    });
+    reqExchange.flush({ customToken: 'minted-firebase-custom-token' });
+    expect(await exchangePromise).toEqual({ customToken: 'minted-firebase-custom-token' });
 
     const loginPromise = authAdapter.loginWithX({
       idToken: 'provided-login-token',
@@ -322,6 +349,12 @@ describe('Thin HTTP Lounge Port Adapters', () => {
       .expectOne('/api/v1/lounge/billing/subscription')
       .flush({} as LoungeSubscriptionDetailResponseDto);
     await subPlainPromise;
+
+    const resumePromise = billingAdapter.resumeSubscription();
+    httpTesting
+      .expectOne({ method: 'POST', url: '/api/v1/lounge/billing/subscription/resume' })
+      .flush({ subscription: sampleSub, resumed: true } satisfies LoungeResumeSubscriptionResponseDto);
+    expect((await resumePromise).resumed).toBe(true);
 
     const withdrawPromise = billingAdapter.withdrawEu({
       targetType: 'SUBSCRIPTION',

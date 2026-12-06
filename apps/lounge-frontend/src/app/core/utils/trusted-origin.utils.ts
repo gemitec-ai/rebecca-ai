@@ -16,6 +16,16 @@ function readNativeOriginApi(): OriginConstructorLike | null {
   return null;
 }
 
+export function isLocalLoopbackWindowOrigin(): boolean {
+  if (typeof window === 'undefined' || !window.location) {
+    return false;
+  }
+  return (
+    window.location.protocol === 'http:' &&
+    (window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost')
+  );
+}
+
 /**
  * Verifies whether two URLs share an exact, non-opaque origin using `Origin.from()`
  * when available, falling back cleanly to `new URL()` origin comparison.

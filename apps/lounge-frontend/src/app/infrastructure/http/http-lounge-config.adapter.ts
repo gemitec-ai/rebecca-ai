@@ -113,12 +113,22 @@ export class HttpLoungeConfigAdapter extends LoungeConfigPort {
       throw new Error('Invalid runtime configuration received from /api/v1/lounge/config');
     }
 
+    const xOAuth2ClientId =
+      typeof parsed.xOAuth2ClientId === 'string' && parsed.xOAuth2ClientId.trim().length > 0
+        ? parsed.xOAuth2ClientId.trim()
+        : undefined;
+    const xOAuth2AuthorizeEndpoint = isValidHttpUrlString(parsed.xOAuth2AuthorizeEndpoint)
+      ? parsed.xOAuth2AuthorizeEndpoint.trim()
+      : undefined;
+
     const liveConfig: LoungeRuntimeConfigDto = {
       appVersion: parsed.appVersion.trim(),
       disclaimerVersion: parsed.disclaimerVersion,
       persona: parsed.persona,
       ...(isValidLegalUrls(parsed.legalUrls) ? { legalUrls: parsed.legalUrls } : {}),
       ...(isValidFirebaseWebConfig(parsed.firebase) ? { firebase: parsed.firebase } : {}),
+      ...(xOAuth2ClientId ? { xOAuth2ClientId } : {}),
+      ...(xOAuth2AuthorizeEndpoint ? { xOAuth2AuthorizeEndpoint } : {}),
       ...(typeof parsed.useEmulators === 'boolean' ? { useEmulators: parsed.useEmulators } : {}),
       ...(typeof parsed.production === 'boolean' ? { production: parsed.production } : {}),
       ...(typeof parsed.phase2EeaEnabled === 'boolean'

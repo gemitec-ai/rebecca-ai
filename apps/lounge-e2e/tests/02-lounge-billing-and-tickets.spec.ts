@@ -29,10 +29,10 @@ test.describe('Private Lounge CUJ 02: Billing Catalog, ASCT Checkout, History Re
     await expect(page.locator('#btn-precheckout-proceed')).toBeEnabled();
     await page.locator('#btn-precheckout-proceed').click();
 
-    // Wait for Checkout return verification + updated quota (25 + 100 = 125 / 5) and Trial lockout
+    // Wait for Checkout return verification + updated quota (25 + 100 = 125 turns) and Trial lockout
     await expect(page.locator('#billing-view')).toBeVisible({ timeout: 20000 });
     await expect(page.locator('#billing-status-banner')).toBeVisible({ timeout: 15000 });
-    await expect(page.locator('#topbar-turns-value')).toHaveText(/125\s*\/\s*5/);
+    await expect(page.locator('#topbar-turns-value')).toHaveText(/^\s*125\s+\S+/);
     await expect(page.locator('#btn-select-product-TRIAL_TICKET_100')).toBeDisabled();
 
     // Inspect Purchase History tab & verify Safari-safe receipt popup launch with anchored Stripe origin regex
@@ -63,7 +63,7 @@ test.describe('Private Lounge CUJ 02: Billing Catalog, ASCT Checkout, History Re
     await page.locator('#btn-precheckout-proceed').click();
 
     await expect(page.locator('#billing-view')).toBeVisible({ timeout: 20000 });
-    await expect(page.locator('#topbar-turns-value')).toHaveText(/220\s*\/\s*100/, {
+    await expect(page.locator('#topbar-turns-value')).toHaveText(/^\s*220\s+\S+/, {
       timeout: 15000,
     });
 

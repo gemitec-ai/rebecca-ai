@@ -256,6 +256,9 @@ dialog.reconsent-dialog::backdrop {
   font-weight: 700;
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
+  min-width: 4ch;
+  text-align: right;
+  white-space: nowrap;
 }
 
 .reconsent-consent-label {
@@ -280,6 +283,42 @@ dialog.reconsent-dialog::backdrop {
   height: 20px;
   accent-color: #a855f7;
   flex-shrink: 0;
+}
+
+.reconsent-legal-links {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: 0.7rem;
+  background: rgba(124, 58, 237, 0.08);
+  border: 1px solid rgba(167, 139, 250, 0.3);
+}
+
+.legal-links-heading {
+  font-size: 0.74rem;
+  color: #94a3b8;
+  font-weight: 600;
+}
+
+.legal-links-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.9rem;
+}
+
+.legal-links-row a {
+  font-size: 0.8rem;
+  color: #c4b5fd;
+  text-decoration: underline;
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.legal-links-row a:focus-visible {
+  outline: 2px solid #ec4899;
+  outline-offset: 2px;
 }
 
 .reconsent-agree-btn {

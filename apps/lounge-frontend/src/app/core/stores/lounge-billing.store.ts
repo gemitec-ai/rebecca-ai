@@ -11,6 +11,7 @@ import { LoungeClientApiError } from '../errors/lounge-client.errors';
 import { LoungeBillingPort } from '../ports/lounge-billing.port';
 import { isSafeEmulatorXUserId } from '../services/lounge-auth.service';
 import { isAllowedStripeRedirectUrl } from '../utils/stripe-redirect-url.validator';
+import { isLocalLoopbackWindowOrigin } from '../utils/trusted-origin.utils';
 import {
   assertValidPreCheckoutConsent,
   type PreCheckoutConsentSubmission,
@@ -35,6 +36,7 @@ export class LoungeBillingStore {
   private readonly billingPort = inject(LoungeBillingPort, { optional: true });
   private readonly shell = inject(LoungeShellStore);
   private readonly accountStore = inject(LoungeAccountOptionsStore);
+  private billingLoadSeq = 0;
 
   public readonly billingTab = signal<LoungeBillingTab>('PLANS');
   public readonly billingCatalog = signal<LoungeBillingCatalogDto | null>(null);
@@ -51,11 +53,13 @@ export class LoungeBillingStore {
   } | null>(null);
   public readonly selectedCheckoutProduct = signal<LoungeBillingProductDto | null>(null);
   public readonly pendingEuWithdrawal = signal<LoungeEuWithdrawalRequestDto | null>(null);
+  public readonly pendingSubscriptionResume = signal<boolean>(false);
 
   /** Clears transient checkout/modal selection state when navigating to a non-Billing view. */
   public clearTransientSelections(): void {
     this.selectedCheckoutProduct.set(null);
     this.pendingEuWithdrawal.set(null);
+    this.pendingSubscriptionResume.set(false);
   }
 
   /** Navigates into the 3-Tab Billing & Usage Hub view and fetches the requested tab payload. */
@@ -71,9 +75,11 @@ export class LoungeBillingStore {
   public async selectBillingTab(tab: LoungeBillingTab): Promise<void> {
     this.billingTab.set(tab);
     this.pendingEuWithdrawal.set(null);
+    this.pendingSubscriptionResume.set(false);
     if (!this.billingPort || !this.accountStore.accountSummary()) {
       return;
     }
+    const seq = ++this.billingLoadSeq;
     this.isLoadingBilling.set(true);
     this.shell.errorMessage.set(null);
     if (tab === 'PLANS') {
@@ -82,24 +88,46 @@ export class LoungeBillingStore {
     try {
       if (tab === 'PLANS') {
         const catalog = await this.billingPort.getCatalog();
+        if (seq !== this.billingLoadSeq) {
+          return;
+        }
         this.billingCatalog.set(catalog);
+        const currentSub = this.accountStore.accountSummary()?.subscription;
+        if (currentSub && currentSub.status !== catalog.subscriptionStatus) {
+          this.accountStore.syncSubscriptionSummary({
+            ...currentSub,
+            status: catalog.subscriptionStatus,
+            cancelAtPeriodEnd: catalog.subscriptionStatus === 'CANCELING',
+          });
+        }
       } else if (tab === 'SUBSCRIPTION') {
         const detail = await this.billingPort.getSubscriptionDetail();
+        if (seq !== this.billingLoadSeq) {
+          return;
+        }
         this.subscriptionDetail.set(detail);
         this.accountStore.syncSubscriptionSummary(detail.subscription);
       } else {
         const page = await this.billingPort.listOrders({ limit: LOUNGE_BILLING_ORDERS_PAGE_SIZE });
+        if (seq !== this.billingLoadSeq) {
+          return;
+        }
         this.billingOrders.set(page.orders);
         this.billingOrdersHasMore.set(page.hasMore);
         this.billingOrdersNextCursor.set(page.nextCursor);
       }
     } catch (err) {
+      if (seq !== this.billingLoadSeq) {
+        return;
+      }
       if (tab === 'PLANS') {
         this.billingCatalogError.set(true);
       }
       this.shell.errorMessage.set(this.shell.mapUiError(err, 'errorGeneric'));
     } finally {
-      this.isLoadingBilling.set(false);
+      if (seq === this.billingLoadSeq) {
+        this.isLoadingBilling.set(false);
+      }
     }
   }
 
@@ -145,7 +173,9 @@ export class LoungeBillingStore {
           ? { euDigitalWaiverAccepted: consent.euDigitalWaiverAccepted }
           : {}),
       });
-      if (!isAllowedStripeRedirectUrl(response.checkoutUrl, !this.shell.isProductionRuntime())) {
+      const allowLocalRedirect =
+        !this.shell.isProductionRuntime() && isLocalLoopbackWindowOrigin();
+      if (!isAllowedStripeRedirectUrl(response.checkoutUrl, allowLocalRedirect)) {
         throw new LoungeClientApiError(
           0,
           'Untrusted Stripe Checkout redirect URL rejected',
@@ -178,7 +208,9 @@ export class LoungeBillingStore {
     this.shell.errorMessage.set(null);
     try {
       const response = await this.billingPort.createPortal({ flow });
-      if (!isAllowedStripeRedirectUrl(response.portalUrl, !this.shell.isProductionRuntime())) {
+      const allowLocalRedirect =
+        !this.shell.isProductionRuntime() && isLocalLoopbackWindowOrigin();
+      if (!isAllowedStripeRedirectUrl(response.portalUrl, allowLocalRedirect)) {
         throw new LoungeClientApiError(
           0,
           'Untrusted Stripe Customer Portal URL rejected',
@@ -190,6 +222,19 @@ export class LoungeBillingStore {
     } catch (err) {
       redirectingExternally = false;
       this.shell.errorMessage.set(this.shell.mapUiError(err, 'errorGeneric'));
+      if (
+        flow === 'subscription_cancel' &&
+        err instanceof LoungeClientApiError &&
+        err.statusCode === 409
+      ) {
+        try {
+          const detail = await this.billingPort.getSubscriptionDetail();
+          this.subscriptionDetail.set(detail);
+          this.accountStore.syncSubscriptionSummary(detail.subscription);
+        } catch {
+          // Best-effort state reconciliation after 409 conflict; preserve primary error banner.
+        }
+      }
     } finally {
       if (!redirectingExternally) {
         this.isLoadingBilling.set(false);
@@ -246,7 +291,9 @@ export class LoungeBillingStore {
     this.shell.errorMessage.set(null);
     try {
       const res = await this.billingPort.getOrderReceipt(chargeId);
-      if (!isAllowedStripeRedirectUrl(res.receiptUrl, !this.shell.isProductionRuntime())) {
+      const allowLocalRedirect =
+        !this.shell.isProductionRuntime() && isLocalLoopbackWindowOrigin();
+      if (!isAllowedStripeRedirectUrl(res.receiptUrl, allowLocalRedirect)) {
         throw new LoungeClientApiError(
           0,
           'Untrusted Stripe receipt URL rejected',
@@ -263,6 +310,63 @@ export class LoungeBillingStore {
         popup.close();
       }
       this.shell.errorMessage.set(this.shell.mapUiError(err, 'errorGeneric'));
+    }
+  }
+
+  /** Opens confirmation modal to resume a cancel-scheduled subscription without immediate billing. */
+  public requestSubscriptionResumeConfirmation(): void {
+    this.shell.errorMessage.set(null);
+    this.pendingSubscriptionResume.set(true);
+  }
+
+  /** Closes the subscription resume confirmation modal without mutating Stripe state. */
+  public cancelSubscriptionResumeConfirmation(): void {
+    this.pendingSubscriptionResume.set(false);
+  }
+
+  /** Clears scheduled cancellation on Stripe and refreshes catalog + subscription projections. */
+  public async confirmResumeSubscription(): Promise<void> {
+    if (!this.billingPort || this.isLoadingBilling()) {
+      return;
+    }
+    this.pendingSubscriptionResume.set(false);
+    this.isLoadingBilling.set(true);
+    this.shell.errorMessage.set(null);
+    try {
+      const result = await this.billingPort.resumeSubscription();
+      this.accountStore.syncSubscriptionSummary(result.subscription);
+      this.billingBannerNotice.set({
+        tone: 'success',
+        text: this.shell.t('billingSubResumedNotice'),
+      });
+      const [catalogRes, detailRes] = await Promise.allSettled([
+        this.billingPort.getCatalog(),
+        this.billingPort.getSubscriptionDetail(),
+      ]);
+      if (catalogRes.status === 'fulfilled') {
+        this.billingCatalog.set(catalogRes.value);
+      }
+      if (detailRes.status === 'fulfilled') {
+        this.subscriptionDetail.set(detailRes.value);
+        this.accountStore.syncSubscriptionSummary(detailRes.value.subscription);
+      }
+    } catch (err) {
+      this.shell.errorMessage.set(this.shell.mapUiError(err, 'errorGeneric'));
+      if (err instanceof LoungeClientApiError && err.statusCode === 409) {
+        const [catalogRes, detailRes] = await Promise.allSettled([
+          this.billingPort.getCatalog(),
+          this.billingPort.getSubscriptionDetail(),
+        ]);
+        if (catalogRes.status === 'fulfilled') {
+          this.billingCatalog.set(catalogRes.value);
+        }
+        if (detailRes.status === 'fulfilled') {
+          this.subscriptionDetail.set(detailRes.value);
+          this.accountStore.syncSubscriptionSummary(detailRes.value.subscription);
+        }
+      }
+    } finally {
+      this.isLoadingBilling.set(false);
     }
   }
 
@@ -335,6 +439,7 @@ export class LoungeBillingStore {
     }
 
     if (checkoutParam === 'success') {
+      const seq = ++this.billingLoadSeq;
       this.shell.activeView.set('BILLING');
       this.billingTab.set('PLANS');
       this.isLoadingBilling.set(true);
@@ -344,6 +449,9 @@ export class LoungeBillingStore {
           this.shell.errorMessage.set(this.shell.t('errorCheckoutVerificationMissing'));
         } else {
           const verified = await this.billingPort.verifyCheckout({ sessionId });
+          if (seq !== this.billingLoadSeq) {
+            return;
+          }
           this.accountStore.syncSubscriptionSummary(verified.subscription);
           this.billingBannerNotice.set(
             verified.autoRefundedConflict
@@ -351,19 +459,39 @@ export class LoungeBillingStore {
               : { tone: 'success', text: this.shell.t('billingCheckoutSuccessNotice') },
           );
         }
-        try {
-          const catalog = await this.billingPort.getCatalog();
-          this.billingCatalog.set(catalog);
-        } catch (catalogErr) {
+        const [catalogResult, ordersResult] = await Promise.allSettled([
+          this.billingPort.getCatalog(),
+          ...(sessionId
+            ? [this.billingPort.listOrders({ limit: LOUNGE_BILLING_ORDERS_PAGE_SIZE })]
+            : []),
+        ]);
+        if (seq !== this.billingLoadSeq) {
+          return;
+        }
+        if (catalogResult.status === 'fulfilled') {
+          this.billingCatalog.set(catalogResult.value);
+        } else {
           this.billingCatalogError.set(true);
           if (!this.shell.errorMessage()) {
-            this.shell.errorMessage.set(this.shell.mapUiError(catalogErr, 'errorGeneric'));
+            this.shell.errorMessage.set(
+              this.shell.mapUiError(catalogResult.reason, 'errorGeneric'),
+            );
           }
         }
+        if (ordersResult?.status === 'fulfilled') {
+          this.billingOrders.set(ordersResult.value.orders);
+          this.billingOrdersHasMore.set(ordersResult.value.hasMore);
+          this.billingOrdersNextCursor.set(ordersResult.value.nextCursor);
+        }
       } catch (err) {
+        if (seq !== this.billingLoadSeq) {
+          return;
+        }
         this.shell.errorMessage.set(this.shell.mapUiError(err, 'errorGeneric'));
       } finally {
-        this.isLoadingBilling.set(false);
+        if (seq === this.billingLoadSeq) {
+          this.isLoadingBilling.set(false);
+        }
       }
       return;
     }
@@ -378,11 +506,15 @@ export class LoungeBillingStore {
     }
 
     if (portalReturn === '1') {
+      const seq = ++this.billingLoadSeq;
       this.shell.activeView.set('BILLING');
       this.billingTab.set('SUBSCRIPTION');
       this.isLoadingBilling.set(true);
       try {
         const detail = await this.billingPort.getSubscriptionDetail({ portalReturn: true });
+        if (seq !== this.billingLoadSeq) {
+          return;
+        }
         this.subscriptionDetail.set(detail);
         this.accountStore.syncSubscriptionSummary(detail.subscription);
         this.billingBannerNotice.set({
@@ -390,15 +522,21 @@ export class LoungeBillingStore {
           text: this.shell.t('billingPortalReturnedNotice'),
         });
       } catch (err) {
+        if (seq !== this.billingLoadSeq) {
+          return;
+        }
         this.shell.errorMessage.set(this.shell.mapUiError(err, 'errorGeneric'));
       } finally {
-        this.isLoadingBilling.set(false);
+        if (seq === this.billingLoadSeq) {
+          this.isLoadingBilling.set(false);
+        }
       }
     }
   }
 
   /** Resets all Billing catalog, order pagination, and modal states on logout or account removal. */
   public reset(): void {
+    this.billingLoadSeq += 1;
     this.billingTab.set('PLANS');
     this.billingCatalog.set(null);
     this.billingCatalogError.set(false);
@@ -411,5 +549,6 @@ export class LoungeBillingStore {
     this.billingBannerNotice.set(null);
     this.selectedCheckoutProduct.set(null);
     this.pendingEuWithdrawal.set(null);
+    this.pendingSubscriptionResume.set(false);
   }
 }

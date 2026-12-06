@@ -8,6 +8,7 @@ import type {
   LoungeCreatePortalResponseDto,
   LoungeEuWithdrawalRequestDto,
   LoungeEuWithdrawalResponseDto,
+  LoungeResumeSubscriptionResponseDto,
   LoungeSubscriptionDetailResponseDto,
   LoungeVerifyCheckoutRequestDto,
   LoungeVerifyCheckoutResponseDto,
@@ -41,6 +42,9 @@ export abstract class LoungeBillingPort {
   public abstract getSubscriptionDetail(options?: {
     readonly portalReturn?: boolean;
   }): Promise<LoungeSubscriptionDetailResponseDto>;
+
+  /** Clears scheduled end-of-period cancellation without immediate billing to resume auto-renewal. */
+  public abstract resumeSubscription(): Promise<LoungeResumeSubscriptionResponseDto>;
 
   /** Executes Phase 2 EEA statutory 14-day electronic withdrawal when enabled and eligible. */
   public abstract withdrawEu(

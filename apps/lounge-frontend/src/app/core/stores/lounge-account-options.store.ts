@@ -5,6 +5,7 @@ import type {
   LoungeSubscription,
   LoungeUser,
 } from '@rebecca/types';
+import { normalizeLoungeTimezoneId } from '../i18n';
 import { LoungeAccountPort } from '../ports/lounge-account.port';
 import { LoungeAuthService } from '../services/lounge-auth.service';
 import { assertValidDeleteAccountRequest } from '../validators/lounge-business.validator';
@@ -23,7 +24,7 @@ function isStripeCancellationFailedError(err: unknown): boolean {
 }
 
 /**
- * Feature store managing account summary, monotonic locale/timezone/analytics preference updates,
+ * Feature store managing account summary, monotonic locale/timezone preference updates,
  * onboarding completion, quota HUD signals, and the 2-step irreversible account deletion workflow.
  */
 @Injectable({ providedIn: 'root' })
@@ -34,13 +35,15 @@ export class LoungeAccountOptionsStore {
 
   private languageUpdateSeq = 0;
   private timezoneUpdateSeq = 0;
-  private analyticsUpdateSeq = 0;
-  private analyticsInFlightCount = 0;
-  private analyticsRollbackValue: boolean | null = null;
 
   public readonly accountSummary = signal<LoungeAccountSummaryDto | null>(null);
   public readonly optionsSavedNotice = signal<string | null>(null);
   public readonly deleteAccountStep = signal<0 | 1 | 2>(0);
+
+  /** Clears any transient options-saved confirmation toast notice. */
+  public dismissOptionsSavedNotice(): void {
+    this.optionsSavedNotice.set(null);
+  }
   public readonly deleteConfirmIrreversible = signal<boolean>(false);
   public readonly deleteConfirmNoRefund = signal<boolean>(false);
   public readonly deleteStripeError = signal<string | null>(null);
@@ -62,7 +65,7 @@ export class LoungeAccountOptionsStore {
     if (!sub || sub.dailyTurnQuota <= 0) {
       return 0;
     }
-    return Math.min(100, Math.max(0, Math.round((sub.remainingChatTurns / sub.dailyTurnQuota) * 100)));
+    return Math.min(100, Math.max(0, Math.round((sub.dailyRemainingTurns / sub.dailyTurnQuota) * 100)));
   });
 
   public readonly isPastDue = computed(
@@ -90,7 +93,7 @@ export class LoungeAccountOptionsStore {
       totalGalleryCount: catalogTotal,
     });
     this.shell.lang.set(summary.user.language);
-    this.shell.timezone.set(summary.user.timezone);
+    this.shell.timezone.set(normalizeLoungeTimezoneId(summary.user.timezone));
     this.shell.setDocumentLang(summary.user.language);
     if (summary.persona) {
       this.shell.applyPersonaBranding(summary.persona);
@@ -127,21 +130,31 @@ export class LoungeAccountOptionsStore {
     remainingChatTurns: number,
     subscription?: LoungeSubscription,
   ): void {
-    this.accountSummary.update((prev) =>
-      prev
-        ? {
-            ...prev,
-            unlockedGalleryCount,
-            totalGalleryCount: Math.max(prev.totalGalleryCount, catalogTotal),
-            subscription: subscription
-              ? subscription
-              : {
-                  ...prev.subscription,
-                  remainingChatTurns,
-                },
-          }
-        : prev,
-    );
+    this.accountSummary.update((prev) => {
+      if (!prev) {
+        return prev;
+      }
+      let nextSub: LoungeSubscription;
+      if (subscription) {
+        nextSub = subscription;
+      } else {
+        const consumed = Math.max(0, prev.subscription.remainingChatTurns - remainingChatTurns);
+        const nextDaily = Math.max(0, prev.subscription.dailyRemainingTurns - consumed);
+        const nextPurchased = Math.max(0, remainingChatTurns - nextDaily);
+        nextSub = {
+          ...prev.subscription,
+          dailyRemainingTurns: nextDaily,
+          purchasedRemainingTurns: nextPurchased,
+          remainingChatTurns,
+        };
+      }
+      return {
+        ...prev,
+        unlockedGalleryCount,
+        totalGalleryCount: Math.max(prev.totalGalleryCount, catalogTotal),
+        subscription: nextSub,
+      };
+    });
   }
 
   /**
@@ -155,9 +168,13 @@ export class LoungeAccountOptionsStore {
     this.shell.setDocumentLang(nextLang);
     this.optionsSavedNotice.set(null);
 
+    const loadDictPromise = this.shell.ensureLanguageLoaded(nextLang);
     if (this.accountSummary() && this.shell.activeView() !== 'ONBOARDING') {
       try {
-        const updatedUser = await this.accountPort.updatePreferences({ language: nextLang });
+        const [updatedUser] = await Promise.all([
+          this.accountPort.updatePreferences({ language: nextLang }),
+          loadDictPromise,
+        ]);
         if (seq !== this.languageUpdateSeq) {
           return;
         }
@@ -171,6 +188,8 @@ export class LoungeAccountOptionsStore {
         this.shell.setDocumentLang(rollbackLang);
         this.shell.errorMessage.set(this.shell.mapUiError(err, 'errorGeneric'));
       }
+    } else {
+      await loadDictPromise;
     }
   }
 
@@ -198,63 +217,6 @@ export class LoungeAccountOptionsStore {
         }
         this.shell.timezone.set(rollbackTimezone);
         this.shell.errorMessage.set(this.shell.mapUiError(err, 'errorGeneric'));
-      }
-    }
-  }
-
-  /**
-   * Updates user analytics opt-out preference (`allowServiceImprovementAnalytics`), persisting via
-   * `/account/preferences` and rolling back cleanly if the latest request fails.
-   */
-  public async setAnalyticsOptIn(allowed: boolean): Promise<void> {
-    const summary = this.accountSummary();
-    if (!summary) {
-      return;
-    }
-    if (this.analyticsInFlightCount === 0) {
-      this.analyticsRollbackValue = summary.user.allowServiceImprovementAnalytics;
-    }
-    this.analyticsInFlightCount += 1;
-    const seq = ++this.analyticsUpdateSeq;
-    const fallbackValue = summary.user.allowServiceImprovementAnalytics;
-    this.optionsSavedNotice.set(null);
-    this.accountSummary.update((prev) =>
-      prev
-        ? {
-            ...prev,
-            user: { ...prev.user, allowServiceImprovementAnalytics: allowed },
-          }
-        : prev,
-    );
-
-    try {
-      const updatedUser = await this.accountPort.updatePreferences({
-        allowServiceImprovementAnalytics: allowed,
-      });
-      if (seq !== this.analyticsUpdateSeq) {
-        return;
-      }
-      this.analyticsRollbackValue = updatedUser.allowServiceImprovementAnalytics;
-      this.applyUpdatedUser(updatedUser);
-      this.optionsSavedNotice.set(this.shell.t('optionsSavedNotice'));
-    } catch (err) {
-      if (seq !== this.analyticsUpdateSeq) {
-        return;
-      }
-      const rollbackTo = this.analyticsRollbackValue ?? fallbackValue;
-      this.accountSummary.update((prev) =>
-        prev
-          ? {
-              ...prev,
-              user: { ...prev.user, allowServiceImprovementAnalytics: rollbackTo },
-            }
-          : prev,
-      );
-      this.shell.errorMessage.set(this.shell.mapUiError(err, 'errorGeneric'));
-    } finally {
-      this.analyticsInFlightCount = Math.max(0, this.analyticsInFlightCount - 1);
-      if (this.analyticsInFlightCount === 0) {
-        this.analyticsRollbackValue = null;
       }
     }
   }
@@ -350,9 +312,6 @@ export class LoungeAccountOptionsStore {
   public reset(): void {
     this.languageUpdateSeq += 1;
     this.timezoneUpdateSeq += 1;
-    this.analyticsUpdateSeq += 1;
-    this.analyticsInFlightCount = 0;
-    this.analyticsRollbackValue = null;
     this.accountSummary.set(null);
     this.optionsSavedNotice.set(null);
     this.closeDeleteAccountModal();

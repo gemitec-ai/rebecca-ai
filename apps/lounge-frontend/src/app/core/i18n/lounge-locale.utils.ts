@@ -52,13 +52,68 @@ export const LOUNGE_TIMEZONE_OPTIONS: readonly LoungeSelectOption<string>[] = [
 ];
 
 /**
+ * Maps POSIX fixed-offset (`Etc/GMT±N` with inverted signs) and legacy Windows/ICU fallback aliases
+ * to their matching curated IANA identifier in `LOUNGE_TIMEZONE_OPTIONS`.
+ */
+const ETC_GMT_TO_CURATED_TIMEZONE: Readonly<Record<string, string>> = {
+  'Etc/UTC': 'UTC',
+  'Etc/GMT': 'UTC',
+  'Etc/GMT+0': 'UTC',
+  'Etc/GMT-0': 'UTC',
+  'Etc/GMT0': 'UTC',
+  GMT: 'UTC',
+  'GMT+0': 'UTC',
+  'GMT-0': 'UTC',
+  GMT0: 'UTC',
+  'Etc/GMT+12': 'Etc/GMT+12',
+  'Etc/GMT+11': 'Pacific/Midway',
+  'Etc/GMT+10': 'Pacific/Honolulu',
+  'Etc/GMT+9': 'America/Anchorage',
+  'Etc/GMT+8': 'America/Los_Angeles',
+  'Etc/GMT+7': 'America/Denver',
+  'Etc/GMT+6': 'America/Chicago',
+  'Etc/GMT+5': 'America/New_York',
+  'Etc/GMT+4': 'America/Santiago',
+  'Etc/GMT+3': 'America/Sao_Paulo',
+  'Etc/GMT+2': 'America/Noronha',
+  'Etc/GMT+1': 'Atlantic/Azores',
+  'Etc/GMT-1': 'Europe/Paris',
+  'Etc/GMT-2': 'Africa/Cairo',
+  'Etc/GMT-3': 'Europe/Moscow',
+  'Etc/GMT-4': 'Asia/Dubai',
+  'Etc/GMT-5': 'Asia/Karachi',
+  'Etc/GMT-6': 'Asia/Dhaka',
+  'Etc/GMT-7': 'Asia/Bangkok',
+  'Etc/GMT-8': 'Asia/Singapore',
+  'Etc/GMT-9': 'Asia/Tokyo',
+  'Etc/GMT-10': 'Australia/Sydney',
+  'Etc/GMT-11': 'Pacific/Guadalcanal',
+  'Etc/GMT-12': 'Pacific/Auckland',
+  'Etc/GMT-13': 'Pacific/Tongatapu',
+  'Etc/GMT-14': 'Pacific/Kiritimati',
+  Japan: 'Asia/Tokyo',
+};
+
+/**
+ * Normalizes POSIX fixed-offset (`Etc/GMT±N`) and legacy IANA aliases emitted by Windows/ICU
+ * (e.g. `Etc/GMT-9` -> `Asia/Tokyo`, `Etc/UTC` -> `UTC`) while preserving explicit geographic IANA zones.
+ */
+export function normalizeLoungeTimezoneId(rawTimezone: string): string {
+  const trimmed = rawTimezone.trim();
+  if (!trimmed) {
+    return '';
+  }
+  return ETC_GMT_TO_CURATED_TIMEZONE[trimmed] ?? trimmed;
+}
+
+/**
  * Returns the standard timezone dropdown list, prepending an offset-labeled option when
  * `currentTimezone` is a valid IANA identifier outside the curated 29-zone preset list.
  */
 export function buildLoungeTimezoneOptions(
   currentTimezone: string,
 ): readonly LoungeSelectOption<string>[] {
-  const trimmed = currentTimezone.trim();
+  const trimmed = normalizeLoungeTimezoneId(currentTimezone);
   if (!trimmed || LOUNGE_TIMEZONE_OPTIONS.some((opt) => opt.value === trimmed)) {
     return LOUNGE_TIMEZONE_OPTIONS;
   }
@@ -137,7 +192,7 @@ export function detectInitialLoungeTimezone(): string {
     const resolved = Intl.DateTimeFormat().resolvedOptions().timeZone?.trim();
     if (resolved) {
       new Intl.DateTimeFormat('en-US', { timeZone: resolved }).format(new Date());
-      return resolved;
+      return normalizeLoungeTimezoneId(resolved);
     }
   } catch {
     // Fallback below

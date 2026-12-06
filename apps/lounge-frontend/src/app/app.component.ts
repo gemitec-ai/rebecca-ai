@@ -1,7 +1,10 @@
 import {
   Component,
+  DestroyRef,
   ElementRef,
   HostListener,
+  Injector,
+  afterNextRender,
   computed,
   effect,
   inject,
@@ -14,6 +17,7 @@ import {
 } from './core/i18n';
 import { LoungeFacadeService } from './core/services/lounge-facade.service';
 import { LOUNGE_GALLERY_PAGE_SIZE } from './core/stores/lounge-gallery.store';
+import { LoungeToastTimerController } from './core/utils/lounge-toast-timer.helpers';
 import { EntranceViewComponent } from './features/auth/entrance-view/entrance-view.component';
 import { ReconsentModalComponent } from './features/auth/reconsent-modal/reconsent-modal.component';
 import { BillingHubComponent } from './features/billing/billing-hub/billing-hub.component';
@@ -22,6 +26,23 @@ import { GalleryLightboxModalComponent } from './features/gallery/gallery-lightb
 import { GalleryViewComponent } from './features/gallery/gallery-view/gallery-view.component';
 import { DeleteAccountModalComponent } from './features/options/delete-account-modal/delete-account-modal.component';
 import { OptionsViewComponent } from './features/options/options-view/options-view.component';
+
+/** Auto-dismiss delay for global API/validation error toasts. */
+export const LOUNGE_ERROR_TOAST_DURATION_MS = 6000;
+/** Exit animation duration synchronized with `styles.css` unified status toast transitions. */
+export const LOUNGE_ERROR_TOAST_EXIT_MS = 240;
+/** Auto-dismiss delay balancing peripheral notice, 2-line readability, and click affordance. */
+export const LOUNGE_UNLOCK_TOAST_DURATION_MS = 5500;
+/** Exit animation duration synchronized with `styles.css` unlock toast transitions. */
+export const LOUNGE_UNLOCK_TOAST_EXIT_MS = 240;
+/** Auto-dismiss delay for Billing / Portal sync status toast notifications. */
+export const LOUNGE_BILLING_TOAST_DURATION_MS = 5000;
+/** Exit animation duration synchronized with `styles.css` unified status toast transitions. */
+export const LOUNGE_BILLING_TOAST_EXIT_MS = 240;
+/** Auto-dismiss delay for Options saved confirmation toasts. */
+export const LOUNGE_OPTIONS_TOAST_DURATION_MS = 4000;
+/** Exit animation duration synchronized with `styles.css` unified status toast transitions. */
+export const LOUNGE_OPTIONS_TOAST_EXIT_MS = 240;
 
 /**
  * Root presentation shell orchestrating Boot/Config error chrome, Topbar, Slide-Over Sidebar
@@ -44,6 +65,8 @@ import { OptionsViewComponent } from './features/options/options-view/options-vi
 })
 export class AppComponent {
   public readonly facade = inject(LoungeFacadeService);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
 
   public readonly languageOptions = LOUNGE_LANGUAGE_OPTIONS;
   public readonly timezoneOptions = computed(() =>
@@ -51,7 +74,57 @@ export class AppComponent {
   );
   public readonly galleryPageSize = LOUNGE_GALLERY_PAGE_SIZE;
 
+  public readonly errorToastDurationMs = LOUNGE_ERROR_TOAST_DURATION_MS;
+  public readonly billingToastDurationMs = LOUNGE_BILLING_TOAST_DURATION_MS;
+  public readonly optionsToastDurationMs = LOUNGE_OPTIONS_TOAST_DURATION_MS;
+
   public readonly selectedImageUrl = signal<string | null>(null);
+  public readonly isAuthenticatedShell = computed(
+    () =>
+      !this.facade.isBootstrapping() &&
+      !this.facade.configLoadError() &&
+      this.facade.activeView() !== 'AUTH' &&
+      this.facade.activeView() !== 'ONBOARDING',
+  );
+
+  private readonly errorToastRef = viewChild<ElementRef<HTMLDivElement>>('errorToastEl');
+  private readonly unlockToastRef = viewChild<ElementRef<HTMLButtonElement>>('unlockToastEl');
+  private readonly billingToastRef = viewChild<ElementRef<HTMLDivElement>>('billingToastEl');
+  private readonly optionsToastRef = viewChild<ElementRef<HTMLDivElement>>('optionsToastEl');
+
+  public readonly errorToast = new LoungeToastTimerController({
+    autoDismissMs: LOUNGE_ERROR_TOAST_DURATION_MS,
+    exitAnimationMs: LOUNGE_ERROR_TOAST_EXIT_MS,
+    getElement: () => this.errorToastRef()?.nativeElement,
+    onDismiss: () => this.facade.dismissError(),
+  });
+  public readonly unlockToast = new LoungeToastTimerController({
+    autoDismissMs: LOUNGE_UNLOCK_TOAST_DURATION_MS,
+    exitAnimationMs: LOUNGE_UNLOCK_TOAST_EXIT_MS,
+    getElement: () => this.unlockToastRef()?.nativeElement,
+    onDismiss: () => this.facade.dismissUnlockedGalleryNotice(),
+  });
+  public readonly billingToast = new LoungeToastTimerController({
+    autoDismissMs: LOUNGE_BILLING_TOAST_DURATION_MS,
+    exitAnimationMs: LOUNGE_BILLING_TOAST_EXIT_MS,
+    getElement: () => this.billingToastRef()?.nativeElement,
+    onDismiss: () => this.facade.dismissBillingBanner(),
+  });
+  public readonly optionsToast = new LoungeToastTimerController({
+    autoDismissMs: LOUNGE_OPTIONS_TOAST_DURATION_MS,
+    exitAnimationMs: LOUNGE_OPTIONS_TOAST_EXIT_MS,
+    getElement: () => this.optionsToastRef()?.nativeElement,
+    onDismiss: () => this.facade.dismissOptionsSavedNotice(),
+  });
+
+  public readonly isErrorToastClosing = this.errorToast.isClosing;
+  public readonly isErrorToastPaused = this.errorToast.isPaused;
+  public readonly isUnlockToastClosing = this.unlockToast.isClosing;
+  public readonly isUnlockToastPaused = this.unlockToast.isPaused;
+  public readonly isBillingToastClosing = this.billingToast.isClosing;
+  public readonly isBillingToastPaused = this.billingToast.isPaused;
+  public readonly isOptionsToastClosing = this.optionsToast.isClosing;
+  public readonly isOptionsToastPaused = this.optionsToast.isPaused;
 
   public readonly formattedVersion = computed(() => {
     const raw = this.facade.appVersion().trim();
@@ -59,6 +132,18 @@ export class AppComponent {
       return '';
     }
     return raw.startsWith('v') ? raw : `v${raw}`;
+  });
+
+  public readonly topbarQuotaTooltip = computed(() => {
+    const sub = this.facade.accountSummary()?.subscription;
+    if (!sub) {
+      return '';
+    }
+    const dailyPart = `${this.facade.t('subDailyBucketLabel')}: ${sub.dailyRemainingTurns} / ${sub.dailyTurnQuota}`;
+    if (sub.purchasedRemainingTurns > 0) {
+      return `${dailyPart} · ${this.facade.t('subPurchasedBucketLabel')}: +${sub.purchasedRemainingTurns} ${this.facade.t('remainingTurnsUnit')}`;
+    }
+    return dailyPart;
   });
 
   public readonly unlockedGalleryCount = computed(() =>
@@ -86,6 +171,13 @@ export class AppComponent {
   private wasSidebarOpen = false;
 
   constructor() {
+    this.destroyRef.onDestroy(() => {
+      this.errorToast.clearTimers();
+      this.unlockToast.clearTimers();
+      this.billingToast.clearTimers();
+      this.optionsToast.clearTimers();
+    });
+
     effect(() => {
       const isOpen = this.facade.isSidebarOpen();
       if (isOpen && !this.wasSidebarOpen) {
@@ -99,6 +191,31 @@ export class AppComponent {
       }
       this.wasSidebarOpen = isOpen;
     });
+
+    this.bindToastEffect(
+      () => this.facade.errorMessage(),
+      this.errorToast,
+      (errMsg) => errMsg,
+    );
+
+    this.bindToastEffect(
+      () => (this.isAuthenticatedShell() ? this.facade.newlyUnlockedGalleryItem() : null),
+      this.unlockToast,
+      () =>
+        `${this.facade.t('newGalleryUnlockedTitle')}. ${this.facade.t('newGalleryUnlockedSub')}. Actions available`,
+    );
+
+    this.bindToastEffect(
+      () => (this.isAuthenticatedShell() ? this.facade.billingBannerNotice() : null),
+      this.billingToast,
+      (notice) => notice.text,
+    );
+
+    this.bindToastEffect(
+      () => (this.isAuthenticatedShell() ? this.facade.optionsSavedNotice() : null),
+      this.optionsToast,
+      (savedMsg) => savedMsg,
+    );
   }
 
   /**
@@ -187,8 +304,32 @@ export class AppComponent {
 
   /** Navigates directly to the unlocked Lounge illustration gallery from the celebration toast. */
   public openGalleryFromUnlockToast(): void {
-    this.facade.dismissUnlockedGalleryNotice();
+    this.unlockToast.dismissNow();
     this.facade.navigateTo('GALLERY');
+  }
+
+  private bindToastEffect<T>(
+    source: () => T | null | undefined,
+    controller: LoungeToastTimerController,
+    getAnnouncement: (value: T) => string,
+  ): void {
+    effect(() => {
+      const value = source();
+      if (!value) {
+        controller.resetOnly();
+        return;
+      }
+
+      controller.resetAndStart();
+      afterNextRender(
+        () => {
+          controller.showPopover();
+          const doc = document as Document & { ariaNotify?: (text: string) => void };
+          doc.ariaNotify?.(getAnnouncement(value));
+        },
+        { injector: this.injector },
+      );
+    });
   }
 
   private isFocusableVisible(el: HTMLElement, container: HTMLElement): boolean {

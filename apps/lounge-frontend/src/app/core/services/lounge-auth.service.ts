@@ -1,24 +1,32 @@
 import { Injectable, signal } from '@angular/core';
 import type { LoungeFirebaseWebConfig, LoungeRuntimeConfigDto } from '@rebecca/types';
-import { getApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app';
-import {
-  OAuthProvider,
-  TwitterAuthProvider,
-  connectAuthEmulator,
-  getAuth,
-  onAuthStateChanged,
-  signInWithCredential,
-  signInWithPopup,
-  signOut,
-  type Auth,
-  type Unsubscribe,
-  type User,
-} from 'firebase/auth';
+import type { FirebaseApp } from 'firebase/app';
+import type { Auth, Unsubscribe, User } from 'firebase/auth';
+import { isLocalLoopbackWindowOrigin, isSameTrustedOrigin } from '../utils/trusted-origin.utils';
+
+interface FirebaseSdkModules {
+  readonly appMod: typeof import('firebase/app');
+  readonly authMod: typeof import('firebase/auth');
+}
 
 const LOUNGE_FIREBASE_APP_NAME = 'private-lounge';
 const EMU_X_USER_STORAGE_KEY = 'lounge_emu_x_user';
+const HAS_FIREBASE_SESSION_HINT_KEY = 'lounge_has_firebase_session';
+const FIREBASE_INDEXED_DB_NAME = 'firebaseLocalStorageDb';
 const DEFAULT_EMU_X_USER = '1000000099';
 const SAFE_EMU_X_USER_PATTERN = /^[A-Za-z0-9_-]{3,40}$/;
+
+const X_OAUTH2_AUTHORIZE_ENDPOINT = 'https://x.com/i/oauth2/authorize';
+const X_OAUTH2_CALLBACK_PATH = '/auth/x/callback';
+const X_OAUTH2_SCOPES = 'users.read tweet.read';
+
+function encodeBase64Url(bytes: Uint8Array): string {
+  let binary = '';
+  for (const byte of bytes) {
+    binary += String.fromCharCode(byte);
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
 
 /** Validates that an emulator X user identifier matches the safe synthetic allowlist pattern. */
 export function isSafeEmulatorXUserId(value: string): boolean {
@@ -35,15 +43,30 @@ export interface LoungeXAuthCredentialResult {
 }
 
 /**
+ * Prepared X OAuth 2.0 PKCE authorization redirect parameters and opaque CSRF state.
+ */
+export interface LoungeXOAuth2AuthorizeRequest {
+  readonly state: string;
+  readonly codeVerifier: string;
+  readonly redirectUri: string;
+  readonly authorizeUrl: string;
+}
+
+/**
  * Modular Firebase Web Auth adapter scoped cleanly to a named Firebase App instance so
  * Private Lounge sessions never collide with other Firebase apps in shared environments.
+ * Dynamically imports `firebase/app` and `firebase/auth` out of the initial bootstrap bundle.
  */
 @Injectable({ providedIn: 'root' })
 export class LoungeAuthService {
   private firebaseConfig: LoungeFirebaseWebConfig | null = null;
+  private xOAuth2ClientId: string | null = null;
+  private xOAuth2AuthorizeEndpoint: string | null = null;
   private useEmulators = false;
-  private isProduction = false;
+  private isProduction = true;
 
+  private sdk: FirebaseSdkModules | null = null;
+  private sdkLoadPromise: Promise<FirebaseSdkModules> | null = null;
   private app: FirebaseApp | null = null;
   private auth: Auth | null = null;
   private emulatorConnected = false;
@@ -58,21 +81,173 @@ export class LoungeAuthService {
     return this.firebaseConfig !== null;
   }
 
+  private isLocalEmulatorAllowed(): boolean {
+    return !this.isProduction && this.useEmulators && isLocalLoopbackWindowOrigin();
+  }
+
+  /**
+   * Returns `true` when X OAuth 2.0 PKCE authentication is configured.
+   */
+  public isXOAuth2Configured(): boolean {
+    return this.xOAuth2ClientId !== null;
+  }
+
   /** Applies runtime Firebase configuration resolved from `/api/v1/lounge/config`. */
-  public configure(config: Pick<LoungeRuntimeConfigDto, 'firebase' | 'useEmulators' | 'production'>): void {
-    this.useEmulators = config.useEmulators === true;
-    this.isProduction = config.production === true;
+  public configure(
+    config: Pick<
+      LoungeRuntimeConfigDto,
+      'firebase' | 'useEmulators' | 'production' | 'xOAuth2ClientId' | 'xOAuth2AuthorizeEndpoint'
+    >,
+  ): void {
+    this.isProduction = config.production !== false || !isLocalLoopbackWindowOrigin();
+    this.useEmulators = config.useEmulators === true && !this.isProduction;
+    const trimmedClientId = config.xOAuth2ClientId?.trim();
+    this.xOAuth2ClientId = trimmedClientId && trimmedClientId.length > 0 ? trimmedClientId : null;
+    const rawEmulatorEndpoint = config.xOAuth2AuthorizeEndpoint?.trim();
+    this.xOAuth2AuthorizeEndpoint =
+      this.isLocalEmulatorAllowed() &&
+      rawEmulatorEndpoint &&
+      typeof window !== 'undefined' &&
+      isSameTrustedOrigin(rawEmulatorEndpoint, window.location.origin)
+        ? rawEmulatorEndpoint
+        : null;
+    if (this.isLocalEmulatorAllowed()) {
+      this.resolveEmulatorXUserId();
+    }
     if (config.firebase) {
       this.firebaseConfig = { ...config.firebase };
     }
   }
 
   /**
+   * Returns `true` when browser persistence suggests a returning Firebase Auth session might
+   * exist (`localStorage` hint, Firebase auth storage keys, or IndexedDB `firebaseLocalStorageDb`).
+   * Lets first-time visitors bypass eager Firebase Auth SDK initialization while remaining
+   * conservative when browser APIs cannot confirm absence cleanly.
+   */
+  public async hasPersistedSessionHint(): Promise<boolean> {
+    if (typeof window === 'undefined') {
+      return true;
+    }
+    try {
+      const storage = window.localStorage;
+      if (storage) {
+        const explicitHint = storage.getItem(HAS_FIREBASE_SESSION_HINT_KEY);
+        if (explicitHint === '1') {
+          return true;
+        }
+        for (let i = 0; i < storage.length; i++) {
+          const key = storage.key(i);
+          if (key && key.startsWith('firebase:authUser:')) {
+            return true;
+          }
+        }
+        if (explicitHint === '0') {
+          return false;
+        }
+      }
+      if (
+        typeof window.indexedDB !== 'undefined' &&
+        typeof window.indexedDB.databases === 'function'
+      ) {
+        const dbs = await window.indexedDB.databases();
+        return dbs.some((db) => db.name === FIREBASE_INDEXED_DB_NAME);
+      }
+    } catch {
+      return true;
+    }
+    return true;
+  }
+
+  /** Warms both the lazy Firebase SDK chunk and Auth instance during idle or auth interaction. */
+  public prefetchSdk(): void {
+    if (!this.firebaseConfig || this.auth || this.sdkLoadPromise) {
+      return;
+    }
+    void this.tryEnsureAuth().catch(() => undefined);
+  }
+
+  /**
+   * Builds cryptographic OAuth 2.0 PKCE parameters (`state`, RFC 7636 `codeVerifier`, SHA-256
+   * `codeChallenge`) and returns the X read-only authorization URL (`users.read tweet.read`).
+   *
+   * @throws Error When X OAuth 2.0 client ID or browser Web Crypto API is unavailable.
+   */
+  public async prepareXOAuth2AuthorizeRequest(): Promise<LoungeXOAuth2AuthorizeRequest> {
+    if (!this.xOAuth2ClientId) {
+      throw new Error('X OAuth 2.0 client ID is missing from /api/v1/lounge/config');
+    }
+    if (typeof window === 'undefined' || !globalThis.crypto?.subtle) {
+      throw new Error('Browser Web Crypto API is unavailable for X OAuth 2.0 PKCE');
+    }
+    const stateBytes = new Uint8Array(32);
+    const verifierBytes = new Uint8Array(32);
+    globalThis.crypto.getRandomValues(stateBytes);
+    globalThis.crypto.getRandomValues(verifierBytes);
+
+    const state = encodeBase64Url(stateBytes);
+    const codeVerifier = encodeBase64Url(verifierBytes);
+    const digest = await globalThis.crypto.subtle.digest(
+      'SHA-256',
+      new TextEncoder().encode(codeVerifier),
+    );
+    const codeChallenge = encodeBase64Url(new Uint8Array(digest));
+    const redirectUri = `${window.location.origin}${X_OAUTH2_CALLBACK_PATH}`;
+
+    const authorizeEndpoint =
+      this.isLocalEmulatorAllowed() && this.xOAuth2AuthorizeEndpoint
+        ? this.xOAuth2AuthorizeEndpoint
+        : X_OAUTH2_AUTHORIZE_ENDPOINT;
+    const url = new URL(authorizeEndpoint);
+    url.searchParams.set('response_type', 'code');
+    url.searchParams.set('client_id', this.xOAuth2ClientId);
+    url.searchParams.set('redirect_uri', redirectUri);
+    url.searchParams.set('scope', X_OAUTH2_SCOPES);
+    url.searchParams.set('state', state);
+    url.searchParams.set('code_challenge', codeChallenge);
+    url.searchParams.set('code_challenge_method', 'S256');
+    if (this.isLocalEmulatorAllowed() && authorizeEndpoint !== X_OAUTH2_AUTHORIZE_ENDPOINT) {
+      url.searchParams.set('emu_x_user', this.resolveEmulatorXUserId());
+    }
+
+    return {
+      state,
+      codeVerifier,
+      redirectUri,
+      authorizeUrl: url.toString(),
+    };
+  }
+
+  /** Navigates top-level window to an OAuth 2.0 authorization endpoint (overridable in unit tests). */
+  public navigateToAuthorizeUrl(authorizeUrl: string): void {
+    if (typeof window !== 'undefined' && window.location) {
+      window.location.assign(authorizeUrl);
+    }
+  }
+
+  /**
+   * Signs into the scoped Firebase Auth client using a backend-minted Custom Token from X OAuth 2.0.
+   *
+   * @throws Error When Firebase Web configuration is unavailable or custom-token sign-in fails.
+   */
+  public async signInWithCustomToken(customToken: string): Promise<LoungeXAuthCredentialResult> {
+    const { auth, authMod } = await this.ensureAuthOrThrow();
+    const result = await authMod.signInWithCustomToken(auth, customToken);
+    const idToken = await result.user.getIdToken(true);
+    this.currentUserSignal.set(result.user);
+    this.writeSessionHint('1');
+    return {
+      idToken,
+      uid: result.user.uid,
+    };
+  }
+
+  /**
    * Resolves deterministic emulator X ID from `?emuXUser=` query string or `sessionStorage`
-   * strictly outside production (`useEmulators && !isProduction`).
+   * strictly on local loopback Auth Emulator origins outside production.
    */
   public resolveEmulatorXUserId(): string {
-    if (typeof window !== 'undefined') {
+    if (this.isLocalEmulatorAllowed() && typeof window !== 'undefined') {
       try {
         const params = new URLSearchParams(window.location.search);
         const queryVal = params.get('emuXUser')?.trim();
@@ -93,14 +268,14 @@ export class LoungeAuthService {
 
   /** Waits for Firebase Auth persistence initialization to settle. */
   public async waitForInit(): Promise<void> {
-    const auth = this.tryEnsureAuth();
-    if (!auth) {
+    const loaded = await this.tryEnsureAuth();
+    if (!loaded) {
       return;
     }
     if (this.authReadyPromise) {
       await this.authReadyPromise;
     }
-    const current = auth.currentUser ?? null;
+    const current = loaded.auth.currentUser ?? null;
     if (this.currentUserSignal() !== current) {
       this.currentUserSignal.set(current);
     }
@@ -130,123 +305,96 @@ export class LoungeAuthService {
     }
   }
 
-  /**
-   * Signs the user in with X (`twitter.com`) via `signInWithPopup` in live environments or
-   * deterministic `OAuthProvider('twitter.com')` credentials when running on the Auth Emulator.
-   *
-   * @throws Error When Firebase Web configuration is unavailable or X popup fails or times out.
-   */
-  public async authenticateWithX(): Promise<LoungeXAuthCredentialResult> {
-    const auth = this.ensureAuthOrThrow();
-
-    if (this.useEmulators && !this.isProduction) {
-      const emuXUser = this.resolveEmulatorXUserId();
-      const shortSuffix = emuXUser.slice(-4);
-      const oauthProvider = new OAuthProvider('twitter.com');
-      const credential = oauthProvider.credential({
-        idToken: JSON.stringify({
-          sub: emuXUser,
-          name: `Member ${shortSuffix}`,
-          screen_name: `member_${shortSuffix}`,
-        }),
-      });
-      const result = await signInWithCredential(auth, credential);
-      const idToken = await result.user.getIdToken(true);
-      this.currentUserSignal.set(result.user);
-      return {
-        idToken,
-        xOAuthCode: `emu_x_oauth_${emuXUser}`,
-        uid: result.user.uid,
-      };
-    }
-
-    const provider = new TwitterAuthProvider();
-    let timedOut = false;
-    let timerId: ReturnType<typeof setTimeout> | undefined;
-    const loginPromise = (async (): Promise<LoungeXAuthCredentialResult> => {
-      const result = await signInWithPopup(auth, provider);
-      if (timedOut) {
-        await signOut(auth).catch(() => undefined);
-        this.currentUserSignal.set(null);
-        throw new Error('X sign-in timed out. Please try again.');
-      }
-      const idToken = await result.user.getIdToken(true);
-      if (timedOut) {
-        await signOut(auth).catch(() => undefined);
-        this.currentUserSignal.set(null);
-        throw new Error('X sign-in timed out. Please try again.');
-      }
-      const oauthCred = TwitterAuthProvider.credentialFromResult(result);
-      const xOAuthCode = oauthCred?.accessToken?.trim();
-      this.currentUserSignal.set(result.user);
-      return {
-        idToken,
-        ...(xOAuthCode ? { xOAuthCode } : {}),
-        uid: result.user.uid,
-      };
-    })();
-    void loginPromise.catch(() => undefined);
-
-    const timeoutPromise = new Promise<never>((_, reject) => {
-      timerId = setTimeout(() => {
-        timedOut = true;
-        reject(new Error('X sign-in timed out. Please try again.'));
-      }, 25000);
-    });
-
-    try {
-      return await Promise.race([loginPromise, timeoutPromise]);
-    } finally {
-      if (timerId !== undefined) {
-        clearTimeout(timerId);
-      }
-    }
-  }
-
   /** Signs out of the scoped Firebase Auth client safely if initialized. */
   public async signOutFirebase(): Promise<void> {
-    if (!this.auth) {
+    this.writeSessionHint('0');
+    if (!this.auth || !this.sdk) {
       this.currentUserSignal.set(null);
       return;
     }
-    await signOut(this.auth);
+    await this.sdk.authMod.signOut(this.auth);
     this.currentUserSignal.set(null);
   }
 
-  private tryEnsureAuth(): Auth | null {
-    if (this.auth) {
-      return this.auth;
+  private loadFirebaseSdk(): Promise<FirebaseSdkModules> {
+    if (this.sdk) {
+      return Promise.resolve(this.sdk);
     }
+    if (!this.sdkLoadPromise) {
+      this.sdkLoadPromise = Promise.all([import('firebase/app'), import('firebase/auth')])
+        .then(([appMod, authMod]) => {
+          const loaded = { appMod, authMod };
+          this.sdk = loaded;
+          return loaded;
+        })
+        .catch((err: unknown) => {
+          this.sdkLoadPromise = null;
+          throw err;
+        });
+    }
+    return this.sdkLoadPromise;
+  }
+
+  private async tryEnsureAuth(): Promise<{
+    readonly auth: Auth;
+    readonly authMod: typeof import('firebase/auth');
+  } | null> {
     if (!this.firebaseConfig) {
       return null;
     }
-    const existingApp = getApps().find((candidate) => candidate.name === LOUNGE_FIREBASE_APP_NAME);
+    if (this.auth && this.sdk) {
+      return { auth: this.auth, authMod: this.sdk.authMod };
+    }
+    const { appMod, authMod } = await this.loadFirebaseSdk();
+    if (this.auth) {
+      return { auth: this.auth, authMod };
+    }
+    const existingApp = appMod
+      .getApps()
+      .find((candidate) => candidate.name === LOUNGE_FIREBASE_APP_NAME);
     this.app = existingApp
-      ? getApp(LOUNGE_FIREBASE_APP_NAME)
-      : initializeApp(this.firebaseConfig, LOUNGE_FIREBASE_APP_NAME);
-    const auth = getAuth(this.app);
+      ? appMod.getApp(LOUNGE_FIREBASE_APP_NAME)
+      : appMod.initializeApp(this.firebaseConfig, LOUNGE_FIREBASE_APP_NAME);
+    const auth = authMod.getAuth(this.app);
     if (this.firebaseConfig.tenantId) {
       auth.tenantId = this.firebaseConfig.tenantId;
     }
-    if (this.useEmulators && !this.isProduction && !this.emulatorConnected) {
-      connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+    if (this.isLocalEmulatorAllowed() && !this.emulatorConnected) {
+      authMod.connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
       this.emulatorConnected = true;
     }
     this.authUnsubscribe?.();
-    this.authUnsubscribe = onAuthStateChanged(auth, (user) => {
+    this.authUnsubscribe = authMod.onAuthStateChanged(auth, (user) => {
       this.currentUserSignal.set(user);
+      if (user) {
+        this.writeSessionHint('1');
+      }
     });
     this.authReadyPromise =
       typeof auth.authStateReady === 'function' ? auth.authStateReady() : Promise.resolve();
     this.auth = auth;
-    return auth;
+    return { auth, authMod };
   }
 
-  private ensureAuthOrThrow(): Auth {
-    const auth = this.tryEnsureAuth();
-    if (!auth) {
+  private async ensureAuthOrThrow(): Promise<{
+    readonly auth: Auth;
+    readonly authMod: typeof import('firebase/auth');
+  }> {
+    const loaded = await this.tryEnsureAuth();
+    if (!loaded) {
       throw new Error('Firebase Web configuration is missing from /api/v1/lounge/config');
     }
-    return auth;
+    return loaded;
+  }
+
+  private writeSessionHint(value: '0' | '1'): void {
+    if (typeof window === 'undefined') {
+      return;
+    }
+    try {
+      window.localStorage?.setItem(HAS_FIREBASE_SESSION_HINT_KEY, value);
+    } catch {
+      // Ignore storage-restricted sandboxes safely.
+    }
   }
 }

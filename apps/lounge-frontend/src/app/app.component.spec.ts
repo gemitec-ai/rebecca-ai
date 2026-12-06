@@ -1,7 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideZonelessChangeDetection } from '@angular/core';
-import { TestBed, type ComponentFixture } from '@angular/core/testing';
+import { DeferBlockBehavior, TestBed, type ComponentFixture } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import type {
   LOUNGE_ERROR_CODE_DISCLAIMER_RECONSENT_REQUIRED,
@@ -20,14 +20,27 @@ import type {
   LoungeSession,
   LoungeUser,
 } from '@rebecca/types';
-import { AppComponent } from './app.component';
+import {
+  AppComponent,
+  LOUNGE_BILLING_TOAST_DURATION_MS,
+  LOUNGE_BILLING_TOAST_EXIT_MS,
+  LOUNGE_ERROR_TOAST_DURATION_MS,
+  LOUNGE_ERROR_TOAST_EXIT_MS,
+  LOUNGE_OPTIONS_TOAST_DURATION_MS,
+  LOUNGE_OPTIONS_TOAST_EXIT_MS,
+  LOUNGE_UNLOCK_TOAST_DURATION_MS,
+  LOUNGE_UNLOCK_TOAST_EXIT_MS,
+} from './app.component';
 import { appConfig } from './app.config';
 import { LoungeReconsentRequiredClientError } from './core/errors/lounge-client.errors';
 import { HttpLoungeConfigAdapter } from './infrastructure/http/http-lounge-config.adapter';
+import { LOUNGE_COPY_JA } from './core/i18n/dictionaries/ja';
 import {
+  LOUNGE_TIMEZONE_OPTIONS,
+  buildLoungeTimezoneOptions,
   detectInitialLoungeLanguage,
   detectInitialLoungeTimezone,
-  LOUNGE_TRANSLATIONS,
+  normalizeLoungeTimezoneId,
 } from './core/i18n';
 import { LoungeAccountPort } from './core/ports/lounge-account.port';
 import { LoungeAuthPort } from './core/ports/lounge-auth.port';
@@ -76,7 +89,6 @@ function createSyntheticUser(
     language,
     timezone,
     onboardingCompleted,
-    allowServiceImprovementAnalytics: true,
     disclaimerConsent: {
       disclaimerVersion,
       agreedToGeminiTrainingUsage: true,
@@ -104,6 +116,8 @@ class InMemoryLoungeBffFake
   public shouldFailGetCurrentSession = false;
   public remainingTurns = 5;
   public dailyTurnQuota = 10;
+  public dailyRemainingTurns?: number;
+  public purchasedRemainingTurns = 0;
   public omitPersonaOnSummary = false;
   public shouldFailConfig = false;
   public shouldFailLogin = false;
@@ -181,7 +195,13 @@ class InMemoryLoungeBffFake
     return {
       appVersion: '1.45.2',
       disclaimerVersion: 1,
+      production: false,
       persona: SYNTHETIC_BRANDING,
+      legalUrls: {
+        tosUrl: 'https://example.com/tos',
+        privacyUrl: 'https://example.com/privacy',
+        legalUrl: 'https://example.com/legal',
+      },
     };
   }
 
@@ -197,6 +217,10 @@ class InMemoryLoungeBffFake
       appVersion: 'v1.45.2',
       issuedAt: this.currentSessionUser.lastLoginAt,
     };
+  }
+
+  public async exchangeXOAuth2Code(): Promise<{ customToken: string }> {
+    return { customToken: 'synthetic-custom-token' };
   }
 
   public async loginWithX(): Promise<LoungeAuthSessionDto> {
@@ -249,8 +273,8 @@ class InMemoryLoungeBffFake
         status: 'ACTIVE',
         billingCurrency: 'JPY',
         dailyTurnQuota: this.dailyTurnQuota,
-        dailyRemainingTurns: this.remainingTurns,
-        purchasedRemainingTurns: 0,
+        dailyRemainingTurns: this.dailyRemainingTurns ?? this.remainingTurns,
+        purchasedRemainingTurns: this.purchasedRemainingTurns,
         remainingChatTurns: this.remainingTurns,
         earliestLotExpiresAt: null,
         lastDailyResetAt: '2026-11-22T00:00:00.000Z',
@@ -485,6 +509,7 @@ describe('Rebecca Private Lounge Root Shell (AppComponent)', () => {
     fakeBff = new InMemoryLoungeBffFake();
     await TestBed.configureTestingModule({
       imports: [AppComponent],
+      deferBlockBehavior: DeferBlockBehavior.Playthrough,
       providers: [
         provideZonelessChangeDetection(),
         { provide: LoungeConfigPort, useValue: fakeBff },
@@ -544,6 +569,259 @@ describe('Rebecca Private Lounge Root Shell (AppComponent)', () => {
     expect(component.formattedVersion()).toBe('');
   });
 
+  it('auto-dismisses the clickable gallery unlock toast after duration and pauses on hover or focus', async () => {
+    await facade.submitLoginWithX();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    jest.useFakeTimers();
+    try {
+      facade.newlyUnlockedGalleryItem.set(fakeBff.galleryItems[1]);
+      fixture.detectChanges();
+
+      const toastEl = query<HTMLButtonElement>('#gallery-unlock-toast');
+      expect(toastEl.getAttribute('popover')).toBe('manual');
+      expect(fixture.nativeElement.querySelector('#btn-unlock-toast-gallery')).toBeNull();
+      expect(fixture.nativeElement.querySelector('#btn-dismiss-unlock-toast')).toBeNull();
+
+      // Pause on pointer hover prevents dismissal past full duration
+      jest.advanceTimersByTime(2000);
+      toastEl.dispatchEvent(new Event('pointerenter'));
+      fixture.detectChanges();
+      expect(component.isUnlockToastPaused()).toBe(true);
+
+      jest.advanceTimersByTime(LOUNGE_UNLOCK_TOAST_DURATION_MS + LOUNGE_UNLOCK_TOAST_EXIT_MS);
+      fixture.detectChanges();
+      expect(facade.newlyUnlockedGalleryItem()).not.toBeNull();
+      expect(component.isUnlockToastClosing()).toBe(false);
+
+      // Resume on pointer leave -> enters closing state after remaining ms, then clears
+      toastEl.dispatchEvent(new Event('pointerleave'));
+      fixture.detectChanges();
+      expect(component.isUnlockToastPaused()).toBe(false);
+
+      jest.advanceTimersByTime(LOUNGE_UNLOCK_TOAST_DURATION_MS - 2000);
+      fixture.detectChanges();
+      expect(component.isUnlockToastClosing()).toBe(true);
+      expect(toastEl.hasAttribute('data-closing')).toBe(true);
+
+      jest.advanceTimersByTime(LOUNGE_UNLOCK_TOAST_EXIT_MS);
+      fixture.detectChanges();
+      expect(facade.newlyUnlockedGalleryItem()).toBeNull();
+
+      // Keyboard focus also pauses dismissal until blur
+      facade.newlyUnlockedGalleryItem.set(fakeBff.galleryItems[1]);
+      fixture.detectChanges();
+      const refocusedToastEl = query<HTMLButtonElement>('#gallery-unlock-toast');
+      refocusedToastEl.focus();
+      refocusedToastEl.dispatchEvent(new FocusEvent('focus'));
+      fixture.detectChanges();
+      expect(component.isUnlockToastPaused()).toBe(true);
+
+      jest.advanceTimersByTime(LOUNGE_UNLOCK_TOAST_DURATION_MS + 500);
+      expect(facade.newlyUnlockedGalleryItem()).not.toBeNull();
+
+      refocusedToastEl.blur();
+      refocusedToastEl.dispatchEvent(new FocusEvent('blur'));
+      fixture.detectChanges();
+      expect(component.isUnlockToastPaused()).toBe(false);
+
+      jest.advanceTimersByTime(LOUNGE_UNLOCK_TOAST_DURATION_MS + LOUNGE_UNLOCK_TOAST_EXIT_MS);
+      fixture.detectChanges();
+      expect(facade.newlyUnlockedGalleryItem()).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('auto-dismisses the floating billing status toast, pauses on hover or focus, and supports manual close across tones', async () => {
+    await facade.submitLoginWithX();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    jest.useFakeTimers();
+    try {
+      facade.billingBannerNotice.set({
+        tone: 'info',
+        text: facade.t('billingPortalReturnedNotice'),
+      });
+      fixture.detectChanges();
+
+      const toastEl = query<HTMLDivElement>('#billing-status-banner');
+      const closeBtn = query<HTMLButtonElement>('#btn-dismiss-billing-banner');
+      expect(toastEl.getAttribute('popover')).toBe('manual');
+      expect(toastEl.getAttribute('role')).toBe('status');
+      expect(toastEl.classList.contains('tone-info')).toBe(true);
+      expect(closeBtn.getAttribute('popovertarget')).toBe('billing-status-banner');
+      expect(closeBtn.getAttribute('popovertargetaction')).toBe('hide');
+
+      // Pause on pointer hover prevents dismissal past full duration
+      jest.advanceTimersByTime(1500);
+      toastEl.dispatchEvent(new Event('pointerenter'));
+      fixture.detectChanges();
+      expect(component.isBillingToastPaused()).toBe(true);
+
+      jest.advanceTimersByTime(LOUNGE_BILLING_TOAST_DURATION_MS + LOUNGE_BILLING_TOAST_EXIT_MS);
+      fixture.detectChanges();
+      expect(facade.billingBannerNotice()).not.toBeNull();
+      expect(component.isBillingToastClosing()).toBe(false);
+
+      // Resume on pointer leave -> enters closing state after remaining ms, then clears
+      toastEl.dispatchEvent(new Event('pointerleave'));
+      fixture.detectChanges();
+      expect(component.isBillingToastPaused()).toBe(false);
+
+      jest.advanceTimersByTime(LOUNGE_BILLING_TOAST_DURATION_MS - 1500);
+      fixture.detectChanges();
+      expect(component.isBillingToastClosing()).toBe(true);
+      expect(toastEl.hasAttribute('data-closing')).toBe(true);
+
+      jest.advanceTimersByTime(LOUNGE_BILLING_TOAST_EXIT_MS);
+      fixture.detectChanges();
+      expect(facade.billingBannerNotice()).toBeNull();
+
+      // Keyboard focus inside toast pauses dismissal until focus leaves
+      facade.billingBannerNotice.set({
+        tone: 'warning',
+        text: facade.t('billingCheckoutAutoRefundNotice'),
+      });
+      fixture.detectChanges();
+      const warningToast = query<HTMLDivElement>('#billing-status-banner');
+      const warningCloseBtn = query<HTMLButtonElement>('#btn-dismiss-billing-banner');
+      expect(warningToast.classList.contains('tone-warning')).toBe(true);
+      warningCloseBtn.focus();
+      warningToast.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+      fixture.detectChanges();
+      expect(component.isBillingToastPaused()).toBe(true);
+
+      jest.advanceTimersByTime(LOUNGE_BILLING_TOAST_DURATION_MS + 500);
+      expect(facade.billingBannerNotice()).not.toBeNull();
+
+      warningCloseBtn.blur();
+      warningToast.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+      fixture.detectChanges();
+      expect(component.isBillingToastPaused()).toBe(false);
+
+      // Explicit close button dismisses toast immediately for success tone too
+      warningCloseBtn.click();
+      fixture.detectChanges();
+      expect(facade.billingBannerNotice()).toBeNull();
+
+      facade.billingBannerNotice.set({
+        tone: 'success',
+        text: facade.t('billingCheckoutSuccessNotice'),
+      });
+      fixture.detectChanges();
+      expect(query<HTMLDivElement>('#billing-status-banner').classList.contains('tone-success')).toBe(
+        true,
+      );
+      query<HTMLButtonElement>('#btn-dismiss-billing-banner').click();
+      fixture.detectChanges();
+      expect(facade.billingBannerNotice()).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('renders #lounge-error-toast in top layer across AUTH and authenticated views with pause and auto-dismiss', async () => {
+    const rateLimitMsg = 'アクセスが集中しています。少し時間をおいてから再度お試しください。';
+
+    // Visible on unauthenticated Entrance view (AUTH) and dismissible manually
+    facade.errorMessage.set(rateLimitMsg);
+    fixture.detectChanges();
+    const authToast = query<HTMLDivElement>('#lounge-error-toast');
+    const authCloseBtn = query<HTMLButtonElement>('#btn-dismiss-error');
+    expect(authToast.getAttribute('popover')).toBe('manual');
+    expect(authToast.getAttribute('role')).toBe('alert');
+    expect(authToast.classList.contains('lounge-status-toast')).toBe(true);
+    expect(authToast.classList.contains('tone-error')).toBe(true);
+    expect(authToast.textContent).toContain(rateLimitMsg);
+    authCloseBtn.click();
+    fixture.detectChanges();
+    expect(facade.errorMessage()).toBeNull();
+
+    await facade.submitLoginWithX();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    jest.useFakeTimers();
+    try {
+      facade.errorMessage.set(rateLimitMsg);
+      fixture.detectChanges();
+
+      const toastEl = query<HTMLDivElement>('#lounge-error-toast');
+      jest.advanceTimersByTime(1200);
+      toastEl.dispatchEvent(new Event('pointerenter'));
+      fixture.detectChanges();
+      expect(component.isErrorToastPaused()).toBe(true);
+
+      jest.advanceTimersByTime(LOUNGE_ERROR_TOAST_DURATION_MS + LOUNGE_ERROR_TOAST_EXIT_MS);
+      fixture.detectChanges();
+      expect(facade.errorMessage()).toBe(rateLimitMsg);
+      expect(component.isErrorToastClosing()).toBe(false);
+
+      toastEl.dispatchEvent(new Event('pointerleave'));
+      fixture.detectChanges();
+      expect(component.isErrorToastPaused()).toBe(false);
+
+      jest.advanceTimersByTime(LOUNGE_ERROR_TOAST_DURATION_MS - 1200);
+      fixture.detectChanges();
+      expect(component.isErrorToastClosing()).toBe(true);
+      expect(toastEl.hasAttribute('data-closing')).toBe(true);
+
+      jest.advanceTimersByTime(LOUNGE_ERROR_TOAST_EXIT_MS);
+      fixture.detectChanges();
+      expect(facade.errorMessage()).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('renders #options-saved-banner as a floating success toast in top layer and auto-dismisses', async () => {
+    await facade.submitLoginWithX();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    jest.useFakeTimers();
+    try {
+      facade.optionsSavedNotice.set('設定を保存しました。');
+      fixture.detectChanges();
+
+      const toastEl = query<HTMLDivElement>('#options-saved-banner');
+      const closeBtn = query<HTMLButtonElement>('#btn-dismiss-options-banner');
+      expect(toastEl.getAttribute('popover')).toBe('manual');
+      expect(toastEl.getAttribute('role')).toBe('status');
+      expect(toastEl.classList.contains('lounge-status-toast')).toBe(true);
+      expect(toastEl.classList.contains('tone-success')).toBe(true);
+      expect(closeBtn.getAttribute('popovertarget')).toBe('options-saved-banner');
+
+      closeBtn.focus();
+      toastEl.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+      fixture.detectChanges();
+      expect(component.isOptionsToastPaused()).toBe(true);
+
+      jest.advanceTimersByTime(LOUNGE_OPTIONS_TOAST_DURATION_MS + 500);
+      expect(facade.optionsSavedNotice()).toBe('設定を保存しました。');
+
+      closeBtn.blur();
+      toastEl.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+      fixture.detectChanges();
+      expect(component.isOptionsToastPaused()).toBe(false);
+
+      jest.advanceTimersByTime(LOUNGE_OPTIONS_TOAST_DURATION_MS + LOUNGE_OPTIONS_TOAST_EXIT_MS);
+      fixture.detectChanges();
+      expect(facade.optionsSavedNotice()).toBeNull();
+
+      facade.optionsSavedNotice.set('設定を保存しました。');
+      fixture.detectChanges();
+      query<HTMLButtonElement>('#btn-dismiss-options-banner').click();
+      fixture.detectChanges();
+      expect(facade.optionsSavedNotice()).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('guides sign-up through Consent -> X Link -> Language & Timezone Confirmation -> Start Chatting', async () => {
     await facade.setLanguage('ja');
     await fixture.whenStable();
@@ -554,6 +832,26 @@ describe('Rebecca Private Lounge Root Shell (AppComponent)', () => {
     fixture.detectChanges();
     expect(facade.authMode()).toBe('SIGNUP');
 
+    const signUpClauses = (fixture.nativeElement as HTMLElement).querySelectorAll(
+      '#disclaimer-scroll-box .disclaimer-clause',
+    );
+    expect(signUpClauses.length).toBe(6);
+    const disclaimerText = query<HTMLElement>('#disclaimer-scroll-box').textContent ?? '';
+    expect(disclaimerText).toContain('記憶の分離');
+    expect(disclaimerText).toContain('アメリカ合衆国');
+    const authLegalLinks = (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLAnchorElement>(
+      '.auth-legal-links a',
+    );
+    expect(authLegalLinks.length).toBe(3);
+    expect(Array.from(authLegalLinks).map((a) => a.getAttribute('href'))).toEqual([
+      'https://example.com/tos',
+      'https://example.com/privacy',
+      'https://example.com/legal',
+    ]);
+    for (const anchor of Array.from(authLegalLinks)) {
+      expect(anchor.getAttribute('rel')).toBe('noopener noreferrer');
+    }
+
     const checkbox = query<HTMLInputElement>('#checkbox-disclaimer-consent');
     const signUpBtn = query<HTMLButtonElement>('#btn-x-signup');
 
@@ -562,7 +860,7 @@ describe('Rebecca Private Lounge Root Shell (AppComponent)', () => {
 
     // Attempt submit before scrolling fails safely
     await facade.submitSignUpWithX();
-    expect(facade.errorMessage()).toBe(LOUNGE_TRANSLATIONS.ja.scrollRequiredError);
+    expect(facade.errorMessage()).toBe(LOUNGE_COPY_JA.scrollRequiredError);
     facade.setDisclaimerChecked(true);
     expect(facade.disclaimerChecked()).toBe(false);
 
@@ -573,11 +871,6 @@ describe('Rebecca Private Lounge Root Shell (AppComponent)', () => {
     entranceView.onDisclaimerScroll(new Event('scroll'));
     entranceView.onConsentChange(new Event('change'));
     entranceView.onNonEeaChange(new Event('change'));
-    const deleteModalComp = fixture.debugElement.query(
-      By.directive(DeleteAccountModalComponent),
-    ).componentInstance as DeleteAccountModalComponent;
-    deleteModalComp.onDeleteIrreversibleChange(new Event('change'));
-    deleteModalComp.onDeleteNoRefundChange(new Event('change'));
 
     // Auto-unlock non-overflowing disclaimer containers on window resize while on AUTH view
     const box = query<HTMLElement>('#disclaimer-scroll-box');
@@ -615,7 +908,8 @@ describe('Rebecca Private Lounge Root Shell (AppComponent)', () => {
     expect(facade.activeView()).toBe('ONBOARDING');
     const onboardingCard = query<HTMLElement>('#onboarding-preferences-card');
     expect(onboardingCard.textContent).toContain('オプション');
-    expect(onboardingCard.textContent).toContain('@example_user');
+    expect(onboardingCard.textContent).toContain('Example Member');
+    expect(onboardingCard.textContent).not.toContain('@example_user');
 
     // Selecting language/timezone during ONBOARDING updates signals without premature save
     component.onLanguageChange('en');
@@ -634,6 +928,7 @@ describe('Rebecca Private Lounge Root Shell (AppComponent)', () => {
     fixture.detectChanges();
 
     expect(facade.activeView()).toBe('CHAT');
+    expect(query<HTMLElement>('.topbar-title').textContent?.trim()).toBe('Rebecca Private Lounge');
     expect(fakeBff.lastRequestedLanguage).toBe('en');
     expect(fakeBff.lastRequestedTimezone).toBe('America/Los_Angeles');
     expect(query<HTMLElement>('#chat-message-stream').textContent).toContain('おっ、来たじゃん！');
@@ -784,8 +1079,10 @@ describe('Rebecca Private Lounge Root Shell (AppComponent)', () => {
     facade.timezone.set('Asia/Tokyo');
     facade.lang.set('ja');
 
-    // Zero text emotion badges in Chat
+    // Zero text emotion badges in Chat; own user bubbles omit redundant display-name headers
     expect(query<HTMLElement>('#chat-message-stream').textContent).not.toContain('SURPRISED');
+    expect(fixture.nativeElement.querySelector('.from-user .sender-name')).toBeNull();
+    expect(query<HTMLElement>('.from-user .message-time').textContent?.trim().length).toBeGreaterThan(0);
 
     // Lightbox uses native modal <dialog> and closes cleanly via Escape/cancel event
     component.openImagePreview('');
@@ -827,10 +1124,14 @@ describe('Rebecca Private Lounge Root Shell (AppComponent)', () => {
     expect(facade.messages().length).toBe(4);
     expect(component.unlockedGalleryCount()).toBe(2);
 
-    // Newly unlocked Bot artwork triggers both celebratory toast and inline badge
-    expect(query<HTMLElement>('#gallery-unlock-toast')).toBeTruthy();
+    // Newly unlocked Bot artwork triggers clickable celebratory toast and luminous inline badge
+    const unlockToast = query<HTMLButtonElement>('#gallery-unlock-toast');
+    expect(unlockToast).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('#btn-unlock-toast-gallery')).toBeNull();
+    expect(fixture.nativeElement.querySelector('#btn-dismiss-unlock-toast')).toBeNull();
+    expect(query<HTMLElement>('.chat-inline-image-btn.is-newly-unlocked')).toBeTruthy();
     expect(query<HTMLElement>('.inline-new-gallery-badge')).toBeTruthy();
-    query<HTMLButtonElement>('#btn-unlock-toast-gallery').click();
+    unlockToast.click();
     await fixture.whenStable();
     fixture.detectChanges();
     expect(facade.activeView()).toBe('GALLERY');
@@ -851,11 +1152,18 @@ describe('Rebecca Private Lounge Root Shell (AppComponent)', () => {
     fakeBff.shouldFailSend = true;
     await facade.sendMessage('エラー系テスト');
     expect(facade.errorMessage()).toBe(facade.t('errorGeneric'));
+    expect(facade.messages().length).toBe(4);
+    expect(facade.composerDraft()).toBe('エラー系テスト');
+    facade.composerDraft.set('');
     facade.dismissError();
     fakeBff.shouldFailSend = false;
 
-    // Companion Gallery shortcut -> visual-only gallery (zero rarity / titles)
-    query<HTMLButtonElement>('#btn-companion-gallery').click();
+    // Companion Gallery shortcut -> concise navGallery label & visual-only gallery (zero rarity / titles)
+    const companionGalleryBtn = query<HTMLButtonElement>('#btn-companion-gallery');
+    expect(
+      companionGalleryBtn.querySelector('.companion-gallery-label')?.textContent?.trim(),
+    ).toBe(facade.t('navGallery'));
+    companionGalleryBtn.click();
     await fixture.whenStable();
     fixture.detectChanges();
     expect(facade.activeView()).toBe('GALLERY');
@@ -957,6 +1265,7 @@ describe('Rebecca Private Lounge Root Shell (AppComponent)', () => {
     fixture.detectChanges();
     expect(facade.configLoadError()).toBe(facade.t('configLoadErrorBody'));
     expect(query<HTMLElement>('#lounge-config-error')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('.config-error-detail')).toBeNull();
     fakeBff.shouldFailConfig = false;
     await facade.retryInitializeLounge();
     expect(facade.configLoadError()).toBeNull();
@@ -975,11 +1284,53 @@ describe('Rebecca Private Lounge Root Shell (AppComponent)', () => {
     expect(facade.remainingTurnsPercent()).toBe(0);
     expect(query<HTMLTextAreaElement>('#chat-composer-input').disabled).toBe(true);
     expect(fixture.nativeElement.querySelector('.quota-exhausted-banner')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('.quota-breakdown-bonus')).toBeNull();
 
-    // Drawer focus trap asserts focus wraps cleanly between first and last visible focusable element
+    // Dual-bucket quota progress bar tracks dailyRemainingTurns / dailyTurnQuota and displays breakdown cleanly
+    fakeBff.dailyTurnQuota = 5;
+    fakeBff.dailyRemainingTurns = 3;
+    fakeBff.purchasedRemainingTurns = 20;
+    fakeBff.remainingTurns = 23;
+    await facade.submitLoginWithX();
+    fakeBff.dailyRemainingTurns = undefined;
+    fakeBff.purchasedRemainingTurns = 0;
+    facade.toggleSidebar(true);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(facade.remainingTurnsPercent()).toBe(60);
+    expect(query<HTMLElement>('#topbar-turns-value').textContent).toMatch(/23\s+回/);
+    expect(query<HTMLElement>('#topbar-turns-value').textContent).not.toContain('/');
+    expect(query<HTMLElement>('.quota-value').textContent).toMatch(/23\s+回/);
+    expect(query<HTMLElement>('.quota-breakdown').textContent).toContain('3 / 5');
+    expect(query<HTMLElement>('.quota-breakdown-bonus').textContent).toMatch(/\+20\s+回/);
+    facade.toggleSidebar(false);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Drawer focus trap & progressive blur shell assert focus/inert/modal states cleanly
+    const shellEl = query<HTMLElement>('.lounge-shell');
+    const canvasEl = query<HTMLElement>('.lounge-canvas');
+    const backdropEl = query<HTMLElement>('.drawer-backdrop');
+    const drawerEl = query<HTMLElement>('#lounge-sidebar-drawer');
+    expect(shellEl.classList.contains('is-drawer-open')).toBe(false);
+    expect(canvasEl.hasAttribute('inert')).toBe(false);
+    expect(backdropEl.classList.contains('is-open')).toBe(false);
+    expect(drawerEl.classList.contains('is-open')).toBe(false);
+    expect(drawerEl.hasAttribute('inert')).toBe(true);
+    expect(drawerEl.getAttribute('aria-hidden')).toBe('true');
+    expect(drawerEl.getAttribute('aria-modal')).toBeNull();
+
     query<HTMLButtonElement>('#btn-hamburger').click();
     await fixture.whenStable();
     fixture.detectChanges();
+    expect(shellEl.classList.contains('is-drawer-open')).toBe(true);
+    expect(canvasEl.hasAttribute('inert')).toBe(true);
+    expect(backdropEl.classList.contains('is-open')).toBe(true);
+    expect(drawerEl.classList.contains('is-open')).toBe(true);
+    expect(drawerEl.hasAttribute('inert')).toBe(false);
+    expect(drawerEl.getAttribute('aria-hidden')).toBeNull();
+    expect(drawerEl.getAttribute('aria-modal')).toBe('true');
 
     // Selected pre-checkout modal skips document Escape handler cleanly
     facade.selectedCheckoutProduct.set({
@@ -999,7 +1350,6 @@ describe('Rebecca Private Lounge Root Shell (AppComponent)', () => {
     expect(facade.isSidebarOpen()).toBe(true);
     facade.selectedCheckoutProduct.set(null);
 
-    const drawerEl = query<HTMLElement>('#lounge-sidebar-drawer');
     const hiddenProbeBtn = document.createElement('button');
     hiddenProbeBtn.hidden = true;
     drawerEl.appendChild(hiddenProbeBtn);
@@ -1029,6 +1379,13 @@ describe('Rebecca Private Lounge Root Shell (AppComponent)', () => {
     await fixture.whenStable();
     fixture.detectChanges();
     expect(facade.isSidebarOpen()).toBe(false);
+    expect(shellEl.classList.contains('is-drawer-open')).toBe(false);
+    expect(canvasEl.hasAttribute('inert')).toBe(false);
+    expect(backdropEl.classList.contains('is-open')).toBe(false);
+    expect(drawerEl.classList.contains('is-open')).toBe(false);
+    expect(drawerEl.hasAttribute('inert')).toBe(true);
+    expect(drawerEl.getAttribute('aria-hidden')).toBe('true');
+    expect(drawerEl.getAttribute('aria-modal')).toBeNull();
 
     // Guard & error paths for native <dialog> delete modal cancellation, sign-up, onboarding & logout
     await facade.confirmDeleteAccount(); // no-op when modal is closed
@@ -1161,6 +1518,8 @@ describe('Rebecca Private Lounge Root Shell (AppComponent)', () => {
     const deleteModal = fixture.debugElement.query(
       By.directive(DeleteAccountModalComponent),
     ).componentInstance as DeleteAccountModalComponent;
+    deleteModal.onDeleteIrreversibleChange(new Event('change'));
+    deleteModal.onDeleteNoRefundChange(new Event('change'));
     deleteModal.openSubscriptionFromDeleteModal();
     await fixture.whenStable();
     fixture.detectChanges();
@@ -1215,6 +1574,13 @@ describe('Rebecca Private Lounge Root Shell (AppComponent)', () => {
     expect(detectInitialLoungeLanguage({ languages: ['fr-FR'] })).toBe('en');
     expect(detectInitialLoungeLanguage({ languages: [], language: '' })).toBe('en');
 
+    expect(normalizeLoungeTimezoneId('Etc/GMT-9')).toBe('Asia/Tokyo');
+    expect(normalizeLoungeTimezoneId('Etc/UTC')).toBe('UTC');
+    expect(normalizeLoungeTimezoneId('Etc/GMT+12')).toBe('Etc/GMT+12');
+    expect(normalizeLoungeTimezoneId('Europe/Berlin')).toBe('Europe/Berlin');
+    expect(normalizeLoungeTimezoneId('   ')).toBe('');
+    expect(buildLoungeTimezoneOptions('Etc/GMT-9')).toEqual(LOUNGE_TIMEZONE_OPTIONS);
+
     const dateTimeFormatSpy = jest.spyOn(Intl, 'DateTimeFormat').mockImplementation((...args) => {
       const options = args[1];
       if (options?.timeZone === 'Invalid/Mock_Zone') {
@@ -1226,6 +1592,16 @@ describe('Rebecca Private Lounge Root Shell (AppComponent)', () => {
       } as unknown as Intl.DateTimeFormat;
     });
     try {
+      expect(detectInitialLoungeTimezone()).toBe('Asia/Tokyo');
+
+      dateTimeFormatSpy.mockImplementationOnce(() => ({
+        resolvedOptions: () => ({ timeZone: 'Etc/GMT-9' }),
+        format: () => '2026',
+      }) as unknown as Intl.DateTimeFormat);
+      dateTimeFormatSpy.mockImplementationOnce(() => ({
+        resolvedOptions: () => ({ timeZone: 'Etc/GMT-9' }),
+        format: () => '2026',
+      }) as unknown as Intl.DateTimeFormat);
       expect(detectInitialLoungeTimezone()).toBe('Asia/Tokyo');
 
       dateTimeFormatSpy.mockImplementationOnce(() => {
@@ -1297,7 +1673,7 @@ describe('Rebecca Private Lounge Root Shell (AppComponent)', () => {
 
     // Attempt premature submit fails safely
     await facade.submitDisclaimerReconsent();
-    expect(facade.errorMessage()).toBe(LOUNGE_TRANSLATIONS.ja.scrollRequiredError);
+    expect(facade.errorMessage()).toBe(LOUNGE_COPY_JA.scrollRequiredError);
 
     // Scroll to bottom, tick both consent & Phase 1 non-EEA checkboxes, surface BFF error cleanly, then unlock Chat
     Object.defineProperty(box, 'scrollTop', { value: 420, configurable: true });
@@ -1488,7 +1864,7 @@ describe('Rebecca Private Lounge Root Shell (AppComponent)', () => {
     expect(component.unlockedGalleryCount()).toBe(5);
     expect(component.totalGalleryCount()).toBe(18);
     expect(fixture.nativeElement.querySelectorAll('.gallery-tile.unlocked').length).toBe(5);
-    expect(fixture.nativeElement.querySelectorAll('.gallery-tile.locked').length).toBe(0);
+    expect(fixture.nativeElement.querySelectorAll('.gallery-tile.locked').length).toBe(7);
 
     const paginationEl = query<HTMLElement>('#gallery-pagination');
     const page2Btn = Array.from(paginationEl.querySelectorAll('button')).find(
@@ -1505,7 +1881,13 @@ describe('Rebecca Private Lounge Root Shell (AppComponent)', () => {
     expect(facade.galleryCurrentPage()).toBe(2);
     expect(facade.galleryItems().length).toBe(6);
     expect(fixture.nativeElement.querySelectorAll('.gallery-tile.unlocked').length).toBe(0);
-    expect(query<HTMLElement>('.gallery-grid').children.length).toBe(0);
+    const page2LockedTiles = fixture.nativeElement.querySelectorAll('.gallery-tile.locked');
+    expect(page2LockedTiles.length).toBe(6);
+    expect(query<HTMLElement>('.gallery-grid').children.length).toBe(6);
+    expect(page2LockedTiles[0].getAttribute('role')).toBe('img');
+    expect(page2LockedTiles[0].getAttribute('aria-label')).toBe(facade.t('galleryLockedAria'));
+    expect(page2LockedTiles[0].textContent).toContain(facade.t('galleryLockedLabel'));
+    expect(page2LockedTiles[0].textContent).toContain(facade.t('galleryLockedHint'));
     expect(component.unlockedGalleryCount()).toBe(5);
 
     // Out-of-page already-unlocked encounter while viewing Page 2 must NOT inflate count
@@ -1559,6 +1941,67 @@ describe('Rebecca Private Lounge Root Shell (AppComponent)', () => {
     expect(facade.galleryTotalItems()).toBe(1);
     expect(component.totalGalleryCount()).toBe(1);
     expect(component.unlockedGalleryCount()).toBe(1);
+
+    // Live unlock appends newly acquired item after existing unlocked items without locked slots
+    await facade.logout();
+    fakeBff.galleryItems = [
+      {
+        id: 'uid_test_001_bot_img_01',
+        uid: 'uid_test_001',
+        assetId: 'bot_img_01',
+        imageUrl: 'assets/gallery_morning.webp',
+        unlocked: true,
+        unlockedAt: '2026-11-22T12:02:00.000Z',
+        sourceSessionId: 'uid_test_001',
+      },
+    ];
+    await facade.submitLoginWithX();
+    await facade.sendMessage('既存1件の後ろに獲得順で追加');
+    expect(facade.galleryItems().map((item) => item.assetId)).toEqual(['bot_img_01', 'bot_img_02']);
+    expect(facade.galleryTotalItems()).toBe(2);
+    expect(component.unlockedGalleryCount()).toBe(2);
+
+    // Live unlock while Page 1 holds virtual locked slots replaces the first locked slot in acquisition order
+    await facade.logout();
+    fakeBff.galleryItems = [
+      {
+        id: 'uid_test_001_bot_img_01',
+        uid: 'uid_test_001',
+        assetId: 'bot_img_01',
+        imageUrl: 'assets/gallery_morning.webp',
+        unlocked: true,
+        unlockedAt: '2026-11-22T12:02:00.000Z',
+        sourceSessionId: 'uid_test_001',
+      },
+      {
+        id: 'uid_test_001_locked_2',
+        uid: 'uid_test_001',
+        assetId: 'locked_2',
+        imageUrl: '',
+        unlocked: false,
+      },
+      {
+        id: 'uid_test_001_locked_3',
+        uid: 'uid_test_001',
+        assetId: 'locked_3',
+        imageUrl: '',
+        unlocked: false,
+      },
+    ];
+    await facade.submitLoginWithX();
+    expect(facade.galleryItems().length).toBe(3);
+    expect(facade.galleryTotalItems()).toBe(3);
+    expect(component.unlockedGalleryCount()).toBe(1);
+    await facade.sendMessage('未解放枠を1つ解放');
+    expect(facade.galleryItems().map((item) => item.assetId)).toEqual([
+      'bot_img_01',
+      'bot_img_02',
+      'locked_3',
+    ]);
+    expect(facade.galleryItems().filter((item) => item.unlocked).length).toBe(2);
+    expect(facade.galleryItems().filter((item) => !item.unlocked).length).toBe(1);
+    expect(facade.galleryTotalItems()).toBe(3);
+    expect(component.unlockedGalleryCount()).toBe(2);
   });
 
   it('lazy-loads older Chat turns upward without a sort toggle, anchors scroll position, and toggles Jump-to-latest', async () => {
@@ -1668,6 +2111,210 @@ describe('Rebecca Private Lounge Root Shell (AppComponent)', () => {
     expect(facade.galleryTotalPages()).toBe(1);
     expect(facade.galleryTotalItems()).toBe(0);
     expect(facade.galleryUnlockedCount()).toBe(0);
+  });
+
+  it('hides history-beginning banner for single-page histories, shows optimistic bubble + thinking indicator, and rolls back failed sends', async () => {
+    // Boundary check 1: 2 messages -> neither #chat-history-beginning nor #chat-empty-state is shown
+    await facade.submitLoginWithX();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(facade.messages().length).toBe(2);
+    expect(facade.hasMoreMessages()).toBe(false);
+    expect(fixture.nativeElement.querySelector('#chat-history-beginning')).toBeNull();
+    expect(fixture.nativeElement.querySelector('#chat-empty-state')).toBeNull();
+
+    // Boundary check 2: exact single-page limit (20 messages, hasMore = false) still hides #chat-history-beginning
+    facade.messages.set(
+      Array.from({ length: 20 }, (_, idx) => ({
+        id: `msg_boundary_${idx + 1}`,
+        sessionId: 'uid_test_001',
+        uid: 'uid_test_001',
+        role: idx % 2 === 0 ? ('ASSISTANT' as const) : ('USER' as const),
+        content: `Message ${idx + 1}`,
+        emotion: 'NEUTRAL' as const,
+        createdAt: new Date(Date.parse('2026-11-22T10:00:00.000Z') + idx * 60_000).toISOString(),
+      })),
+    );
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('#chat-history-beginning')).toBeNull();
+
+    // Reset to 2 messages for deferred optimistic send verification
+    await facade.logout();
+    await facade.submitLoginWithX();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    let resolveSend!: (value: LoungeSendMessageResponseDto) => void;
+    const deferredPromise = new Promise<LoungeSendMessageResponseDto>((resolve) => {
+      resolveSend = resolve;
+    });
+    const sendSpy = jest.spyOn(fakeBff, 'sendMessage').mockReturnValueOnce(deferredPromise);
+
+    facade.composerDraft.set('今夜も楽しみにしてるよ');
+    const pendingSend = facade.sendMessage(facade.composerDraft());
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Immediately clears composer, renders optimistic user bubble, and shows animated thinking indicator
+    expect(facade.composerDraft()).toBe('');
+    expect(facade.isSendingMessage()).toBe(true);
+    expect(facade.messages().length).toBe(3);
+    expect(query<HTMLElement>('#chat-message-stream').textContent).toContain('今夜も楽しみにしてるよ');
+    const thinkingEl = query<HTMLElement>('#chat-thinking-indicator');
+    expect(thinkingEl).toBeTruthy();
+    expect(thinkingEl.querySelectorAll('.typing-dots span').length).toBe(3);
+
+    // Resolve authoritative response -> replaces optimistic message cleanly without duplication
+    const serverReply: LoungeSendMessageResponseDto = {
+      session: {
+        ...fakeBff.session,
+        messageCount: 4,
+      },
+      userMessage: {
+        id: 'msg_server_u_1',
+        sessionId: fakeBff.session.id,
+        uid: fakeBff.user.uid,
+        role: 'USER',
+        content: '今夜も楽しみにしてるよ',
+        emotion: 'NEUTRAL',
+        createdAt: '2026-11-22T12:15:00.000Z',
+      },
+      assistantMessage: {
+        id: 'msg_server_a_1',
+        sessionId: fakeBff.session.id,
+        uid: fakeBff.user.uid,
+        role: 'ASSISTANT',
+        content: 'おっ、待ってたわよ！',
+        emotion: 'HAPPY',
+        createdAt: '2026-11-22T12:15:02.000Z',
+      },
+      remainingChatTurns: 4,
+    };
+    resolveSend(serverReply);
+    await pendingSend;
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(facade.isSendingMessage()).toBe(false);
+    expect(fixture.nativeElement.querySelector('#chat-thinking-indicator')).toBeNull();
+    expect(facade.messages().length).toBe(4);
+    expect(facade.messages().some((m) => m.id.startsWith('optimistic_user_'))).toBe(false);
+    expect(facade.messages()[2].id).toBe('msg_server_u_1');
+    expect(facade.messages()[3].id).toBe('msg_server_a_1');
+    sendSpy.mockRestore();
+
+    // Failed send rolls back optimistic bubble, restores original text to composer, and sets error banner
+    let rejectSend!: (reason: unknown) => void;
+    const failedPromise = new Promise<LoungeSendMessageResponseDto>((_resolve, reject) => {
+      rejectSend = reject;
+    });
+    const failSpy = jest.spyOn(fakeBff, 'sendMessage').mockReturnValueOnce(failedPromise);
+
+    facade.composerDraft.set('送信失敗時に戻すべきテキスト');
+    const pendingFail = facade.sendMessage(facade.composerDraft());
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(facade.messages().length).toBe(5);
+    expect(facade.composerDraft()).toBe('');
+
+    rejectSend(new Error('Network timeout'));
+    await pendingFail;
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(facade.isSendingMessage()).toBe(false);
+    expect(facade.messages().length).toBe(4);
+    expect(facade.messages().some((m) => m.id.startsWith('optimistic_user_'))).toBe(false);
+    expect(facade.composerDraft()).toBe('送信失敗時に戻すべきテキスト');
+    expect(facade.errorMessage()).toBe(facade.t('errorGeneric'));
+    expect(fixture.nativeElement.querySelector('#chat-thinking-indicator')).toBeNull();
+    failSpy.mockRestore();
+  });
+
+  it('synchronously clears #chat-composer-input on submit, ignores stale in-flight IME input events, and restores on failure', async () => {
+    await facade.submitLoginWithX();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const textarea = query<HTMLTextAreaElement>('#chat-composer-input');
+    const form = query<HTMLFormElement>('form.composer-bar');
+
+    let resolveSend!: (value: LoungeSendMessageResponseDto) => void;
+    const deferredSend = new Promise<LoungeSendMessageResponseDto>((resolve) => {
+      resolveSend = resolve;
+    });
+    const sendSpy = jest.spyOn(fakeBff, 'sendMessage').mockReturnValueOnce(deferredSend);
+
+    textarea.value = 'レベッカの誕生日は？';
+    textarea.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(facade.composerDraft()).toBe('レベッカの誕生日は？');
+
+    form.dispatchEvent(new Event('submit'));
+    // Must clear DOM textarea immediately before Angular change detection or iOS blur/IME commit fires
+    expect(textarea.value).toBe('');
+    expect(facade.composerDraft()).toBe('');
+    expect(facade.isSendingMessage()).toBe(true);
+
+    // Simulate a late WebKit/Safari compositionend or blur input event carrying stale text mid-flight
+    textarea.value = 'レベッカの誕生日は？';
+    textarea.dispatchEvent(new Event('input'));
+    expect(facade.composerDraft()).toBe('');
+    expect(textarea.value).toBe('');
+
+    resolveSend({
+      session: { ...fakeBff.session, messageCount: 4 },
+      userMessage: {
+        id: 'msg_ime_u_1',
+        sessionId: fakeBff.session.id,
+        uid: fakeBff.user.uid,
+        role: 'USER',
+        content: 'レベッカの誕生日は？',
+        emotion: 'NEUTRAL',
+        createdAt: '2026-12-06T14:49:00.000Z',
+      },
+      assistantMessage: {
+        id: 'msg_ime_a_1',
+        sessionId: fakeBff.session.id,
+        uid: fakeBff.user.uid,
+        role: 'ASSISTANT',
+        content: '4月24日よ。',
+        emotion: 'HAPPY',
+        createdAt: '2026-12-06T14:49:02.000Z',
+      },
+      remainingChatTurns: 4,
+    });
+    await flushMicrotasks();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(facade.composerDraft()).toBe('');
+    expect(textarea.value).toBe('');
+    expect(query<HTMLButtonElement>('#btn-send-message').disabled).toBe(true);
+    sendSpy.mockRestore();
+
+    // Verify failure rollback restores both signal and textarea DOM value
+    let rejectFail!: (reason: unknown) => void;
+    const failedSend = new Promise<LoungeSendMessageResponseDto>((_resolve, reject) => {
+      rejectFail = reject;
+    });
+    const failSpy = jest.spyOn(fakeBff, 'sendMessage').mockReturnValueOnce(failedSend);
+
+    textarea.value = '送信失敗時の復元確認';
+    textarea.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    form.dispatchEvent(new Event('submit'));
+    expect(textarea.value).toBe('');
+
+    rejectFail(new Error('Network error'));
+    await flushMicrotasks();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(facade.composerDraft()).toBe('送信失敗時の復元確認');
+    expect(textarea.value).toBe('送信失敗時の復元確認');
+    failSpy.mockRestore();
   });
 });
 

@@ -38,23 +38,41 @@
     >
       @for (item of facade.galleryItems(); track item.id) {
         @if (item.unlocked && item.imageUrl) {
-          <button
+          @if (!isImageBroken(item.imageUrl)) {
+            <button
+              [id]="'gallery-card-' + item.id"
+              type="button"
+              class="gallery-tile unlocked"
+              [attr.aria-label]="facade.t('viewFullImageAria')"
+              (click)="imagePreviewRequested.emit({ imageUrl: item.imageUrl, event: $event })"
+            >
+              <img
+                class="gallery-tile-img"
+                [src]="item.imageUrl"
+                [alt]="facade.personaDisplayName()"
+                loading="lazy"
+                (error)="onGalleryImageError(item.imageUrl)"
+              />
+              <span class="gallery-zoom-badge" aria-hidden="true">
+                <span class="material-icons">zoom_in</span>
+              </span>
+            </button>
+          }
+        } @else {
+          <div
             [id]="'gallery-card-' + item.id"
-            type="button"
-            class="gallery-tile unlocked"
-            [attr.aria-label]="facade.t('viewFullImageAria')"
-            (click)="imagePreviewRequested.emit({ imageUrl: item.imageUrl, event: $event })"
+            class="gallery-tile locked"
+            role="img"
+            [attr.aria-label]="facade.t('galleryLockedAria')"
           >
-            <img
-              class="gallery-tile-img"
-              [src]="item.imageUrl"
-              [alt]="facade.personaDisplayName()"
-              loading="lazy"
-            />
-            <span class="gallery-zoom-badge" aria-hidden="true">
-              <span class="material-icons">zoom_in</span>
-            </span>
-          </button>
+            <div class="gallery-locked-inner" aria-hidden="true">
+              <span class="gallery-locked-emblem">
+                <span class="material-icons">lock_outline</span>
+              </span>
+              <span class="gallery-locked-label">{{ facade.t('galleryLockedLabel') }}</span>
+              <span class="gallery-locked-hint">{{ facade.t('galleryLockedHint') }}</span>
+            </div>
+          </div>
         }
       }
     </div>

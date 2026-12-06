@@ -1,13 +1,6 @@
 import type { LoungeLanguage } from '@rebecca/types';
-import type { LoungeLocaleCopy } from './lounge-i18n.types';
-import { LOUNGE_COPY_DE } from './dictionaries/de';
 import { LOUNGE_COPY_EN } from './dictionaries/en';
-import { LOUNGE_COPY_ES } from './dictionaries/es';
-import { LOUNGE_COPY_JA } from './dictionaries/ja';
-import { LOUNGE_COPY_PT } from './dictionaries/pt';
-import { LOUNGE_COPY_TH } from './dictionaries/th';
-import { LOUNGE_COPY_VI } from './dictionaries/vi';
-import { LOUNGE_COPY_ZH_HK } from './dictionaries/zh-hk';
+import type { LoungeLocaleCopy } from './lounge-i18n.types';
 
 export type { LoungeLocaleCopy, LoungeSelectOption } from './lounge-i18n.types';
 export {
@@ -17,18 +10,50 @@ export {
   detectInitialLoungeLanguage,
   detectInitialLoungeTimezone,
   formatLoungeCopy,
+  normalizeLoungeTimezoneId,
 } from './lounge-locale.utils';
 
 /**
- * Full 8-language dictionary covering UI controls, legal disclaimers, options, and error messages.
+ * Synchronous English fallback copy bundled eagerly so the shell never flashes raw keys before
+ * the visitor's detected locale chunk resolves.
  */
-export const LOUNGE_TRANSLATIONS: Record<LoungeLanguage, LoungeLocaleCopy> = {
-  ja: LOUNGE_COPY_JA,
-  en: LOUNGE_COPY_EN,
-  de: LOUNGE_COPY_DE,
-  pt: LOUNGE_COPY_PT,
-  es: LOUNGE_COPY_ES,
-  'zh-HK': LOUNGE_COPY_ZH_HK,
-  vi: LOUNGE_COPY_VI,
-  th: LOUNGE_COPY_TH,
-};
+export const LOUNGE_FALLBACK_COPY: LoungeLocaleCopy = LOUNGE_COPY_EN;
+
+/**
+ * Dynamically imports the localized dictionary chunk for the requested language so inactive
+ * translations and long multi-language legal texts stay out of the initial bootstrap bundle.
+ */
+export async function loadLoungeDictionary(lang: LoungeLanguage): Promise<LoungeLocaleCopy> {
+  switch (lang) {
+    case 'ja': {
+      const mod = await import('./dictionaries/ja');
+      return mod.LOUNGE_COPY_JA;
+    }
+    case 'de': {
+      const mod = await import('./dictionaries/de');
+      return mod.LOUNGE_COPY_DE;
+    }
+    case 'pt': {
+      const mod = await import('./dictionaries/pt');
+      return mod.LOUNGE_COPY_PT;
+    }
+    case 'es': {
+      const mod = await import('./dictionaries/es');
+      return mod.LOUNGE_COPY_ES;
+    }
+    case 'zh-HK': {
+      const mod = await import('./dictionaries/zh-hk');
+      return mod.LOUNGE_COPY_ZH_HK;
+    }
+    case 'vi': {
+      const mod = await import('./dictionaries/vi');
+      return mod.LOUNGE_COPY_VI;
+    }
+    case 'th': {
+      const mod = await import('./dictionaries/th');
+      return mod.LOUNGE_COPY_TH;
+    }
+    case 'en':
+      return LOUNGE_COPY_EN;
+  }
+}

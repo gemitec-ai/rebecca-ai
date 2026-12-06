@@ -68,6 +68,7 @@ describe('PreCheckoutModalComponent', () => {
           provide: LoungeAuthPort,
           useValue: {
             getCurrentSession: jest.fn(async () => null),
+            exchangeXOAuth2Code: jest.fn(async () => ({ customToken: 'custom-token' })),
             loginWithX: jest.fn(),
             signUpWithX: jest.fn(),
             logout: jest.fn(async () => undefined),
@@ -93,6 +94,7 @@ describe('PreCheckoutModalComponent', () => {
             verifyCheckout: jest.fn(),
             createPortal: jest.fn(),
             getSubscriptionDetail: jest.fn(),
+            resumeSubscription: jest.fn(),
             withdrawEu: jest.fn(),
             listOrders: jest.fn(),
             getOrderReceipt: jest.fn(),
@@ -182,5 +184,19 @@ describe('PreCheckoutModalComponent', () => {
     expect(facade.navigateExternalUrl).toHaveBeenCalledWith(
       'https://checkout.stripe.com/c/pay/cs_1',
     );
+  });
+
+  it('renders inline alert banner inside dialog when facade errorMessage is set', async () => {
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('#precheckout-error-banner')).toBeNull();
+
+    facade.errorMessage.set('Temporary checkout error');
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const banner = root.querySelector('#precheckout-error-banner');
+    expect(banner).not.toBeNull();
+    expect(banner?.getAttribute('role')).toBe('alert');
+    expect(banner?.textContent).toContain('Temporary checkout error');
   });
 });
