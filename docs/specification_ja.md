@@ -18,7 +18,7 @@
 - **定期バッチ処理**: Cloud Scheduler
 - **LLMエンジン**: 
   - メイン会話・記憶統合・キーワード推論: Gemini 3.5 Flash Lite（Thinking Level: `MEDIUM`, Temperature: `1.20`, Top-P: `0.95`）
-  - Web検索グラウンディング (Google Search Grounding): Gemini 2.5 Flash (`GEMINI_SEARCH_MODEL`)
+  - Web検索グラウンディング (Google Search Grounding): Gemini 3.5 Flash-Lite (`GEMINI_SEARCH_MODEL`)
   - ニュース投稿構造化: Gemini 3.5 Flash Lite
   - 画像認識 (Vision): Gemini 3.5 Flash Lite
   - 言語判定・安全性監査 (LLM-as-a-Judge): Gemini 3.1 Flash Lite
@@ -87,7 +87,7 @@ Bot実行基盤 (`bot-backend`) は、Cloud SchedulerやBFFトリガーから呼
   - X（Twitter）の公開SNS制約（130文字制限、過度な防衛バリア等）を課さず、親愛と包容力に満ちた1対1の対話を行うためのコンテキスト。
   - 対話履歴（Contents）の往復ペア単位での認識と、RAGエピソード記憶の自然な統合、テンポの良い返答目安（100〜180文字）を規定。
 - **汎用Web検索グラウンディング（`search_web`）**:
-  - ユーザーから質問や調査を依頼された場合、または客観的事実や最新情報の確認が必要な場合に自動でGoogle Search Groundingツール（`search_web`）を呼び出し、正確な事実を確認した上でスマートに返答する。グラウンディング検索には検索専用モデル（`GEMINI_SEARCH_MODEL` / `gemini-2.5-flash`）を使用し、クォータ制約やモデル特性に応じた高精度な情報収集を行う。
+  - ユーザーから質問や調査を依頼された場合、または客観的事実や最新情報の確認が必要な場合に自動でGoogle Search Groundingツール（`search_web`）を呼び出し、正確な事実を確認した上でスマートに返答する。グラウンディング検索には検索モデル（`GEMINI_SEARCH_MODEL` / `gemini-3.5-flash-lite`）を使用し、クォータ制約やモデル特性に応じた高精度な情報収集を行う。
 
 ## 3. 機能一覧 (Feature List)
 1. **自動リプライ機能 (Mention Polling & Reply Worker)**
@@ -386,7 +386,7 @@ Private Lounge の永続化データはすべて専用の `lounge_*` 10コレク
 3. **非PII HMAC による再登録対策**: `lounge_trial_grants` には X ユーザー ID のバージョン付き HMAC-SHA256 ハッシュのみを 3年間（`retainUntil`）保存し、PII を保持せずに退会・再登録時の `WELCOME_BONUS_20`・`TRIAL_TICKET_100` 二重取得およびチャージバック履歴者の不正利用を遮断する。
 
 ### 8.3 Stripe SAQ-A 課金・Geo通貨固定・Phase 1 地域制限・Webhook 仕様
-- **カード情報非保持（SAQ-A）**: 決済およびサブスクリプション解約・カード変更は Stripe Checkout / Stripe Customer Portal へ完全委譲する（リダイレクト先は `isAllowedStripeRedirectUrl` で検証し、`NODE_ENV !== 'production'` 環境では本番キー `sk_live_` / `rk_live_` / `pk_live_` で起動時フェイルファスト）。
+- **カード情報非保持（SAQ-A）**: 決済およびサブスクリプション解約・カード変更は Stripe Checkout / Stripe Customer Portal へ完全委譲する（リダイレクト先は `isAllowedStripeRedirectUrl` で検証し、`NODE_ENV !== 'production'` 環境では本番キー `sk_live_` / `rk_live_` / `pk_live_` で起動時フェイルファスト）。解約予約中（`CANCELING`）のサブスクリプションは `POST /api/v1/lounge/billing/subscription/resume` により即時請求ゼロ（`¥0`）で解約予約を取り消し、`currentPeriodEnd` から自動更新を再開できる。
 - **サーバー側Geo通貨固定と Phase 1 EEA 制限**: CDN/LB の Geo-IP ヘッダ（`x-client-country` -> `cf-ipcountry` -> `x-appengine-country`）から日本居住は `JPY`、その他は `USD` として初回購入時に通貨ロックする。ローカルエミュレータ以外（`ALLOW_GEO_FALLBACK_COUNTRY !== 'true'`）で Geo ヘッダ欠落時は `403 GEO_UNAVAILABLE` でフェイルクローズする。EEA/UK/CH 居住者は `LOUNGE_PHASE2_EEA_ENABLED=true` まで `signup` / `login` / `sendMessage` / `createCheckout` すべてで `GEO_BLOCKED`（HTTP `403`）を返し、同意UIでも第4チェックボックス（`agreedToNonEeaEligibility`）を必須化する。
 - **商品カタログ**:
   - `TRIAL_TICKET_100`: `¥200`（税込）/ `$1.50` — 100回分（有効期限 180日、1 Xアカウント 1回限り）
@@ -395,7 +395,8 @@ Private Lounge の永続化データはすべて専用の `lounge_*` 10コレク
 - **Webhook ＆ 購入前確認**: `/api/v1/lounge/webhooks/stripe` は生リクエストボディに対して `stripe-signature` を検証する。フロントエンドはネイティブ `<dialog>` による `PreCheckoutModalComponent` にて `/api/v1/lounge/config` が返す動的 `legalUrls`（`/tos`・`/privacy`・`/legal`）の事前確認を必須化する。
 
 ### 8.4 Gemini 3 Flash-Lite・自律ツール呼び出し・ドリーミング・退会処理
-- 応答生成には `gemini-3.1-flash-lite`（出力上限 `450` トークン、入力 `1500` 文字制限）を使用し、`@rebecca/tools`（`runToolDialogueLoop`）による自律的な ReAct Web検索呼び出し（日次上限 `FREE: 2` 回 / `PAID_OR_STANDARD: 3` 回）、応答後 LLM JSON 感情分類、`gemini-embedding-2` プライベート RAG 検索、および 3段階 LLM 画像マッチング（推論→ベクトル検索→判定）を実行する。決定論的合成テキスト（`LocalEmulatorLoungeAiAdapter`）は `isLocalEmulatorMode` のみに制限する。
+- 応答生成には `gemini-3.5-flash-lite`（出力上限 `800` トークン、入力 `1500` 文字制限）を使用し、Function Calling（`search_web`）と構造化 JSON `responseSchema` の併用（検索不要ターンは 1 回完結、検索時は `LOUNGE_GEMINI_SEARCH_MODEL` 既定 `gemini-3.5-flash-lite` でグラウンディング、日次上限 `FREE: 2` 回 / `PAID_OR_STANDARD: 3` 回）、応答後の LLM JSON 感情分類と 3段階 LLM 画像マッチング（推論→ベクトル検索→並列判定）の並列実行、および `gemini-embedding-2` プライベート RAG 検索を実行する。決定論的合成テキスト（`LocalEmulatorLoungeAiAdapter`）は `isLocalEmulatorMode` のみに制限する。
 - グローバル日次サーキットブレーカーは既定で `LOUNGE_GLOBAL_DAILY_SIGNUP_CAP=2000`、`LOUNGE_GLOBAL_DAILY_TURN_CAP=50000`。
 - コンテクスト圧縮（ドリーミング）は対話中の世界観維持のため非同期の夜間バッチ（`/api/v1/lounge/batch`）で実行する。
+- **イラストアセット削除時のカスケード浄化**: 管理ダッシュボードでのアセット削除は Firestore `images/{assetId}` を GCS 実体より先に削除し、Cloud Functions トリガー `onImageAssetDeleted`（`onDocumentDeleted('images/{assetId}')`）が該当 `lounge_gallery` ドキュメントをチャンク単位で物理削除するとともに、`lounge_messages` からはアシスタントの発言テキスト・ターン数・クォータ履歴を保持したまま `imageAssetId` / `imageUrl` のみを `FieldValue.delete()` で冪等除去する。ギャラリー件数・解放集計は動的 `count()` クエリにより自動整合し、返信・解放トランザクション内の `images/{assetId}`（`status === 'SUCCESS'`）生存確認による TOCTOU 防御およびフロントエンドの破損画像非表示フォールバックを備える。
 - 2段階退会ではローカルデータ消去前に Stripe サブスク解約・Customer 削除および Firebase Auth ユーザー削除を実行し、Stripe 側削除失敗時は `502 STRIPE_CANCELLATION_FAILED` を返却してローカルデータの不整合削除を防止する。

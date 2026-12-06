@@ -636,7 +636,6 @@ Document ID = Firebase Auth `uid`. Unique index invariant: `xUserId` is 1:1 (dup
 | `language` | `LoungeLanguage` | Selected UI & AI reply language (`ja \| en \| de \| pt \| es \| zh-HK \| vi \| th`). |
 | `timezone` | `string` | User's IANA timezone identifier (e.g. `Asia/Tokyo`) for day/night time-of-day awareness and local midnight quota resets. |
 | `onboardingCompleted` | `boolean` | `false` on X sign-up until the user confirms Language & Timezone on `ONBOARDING` (`true`). Resumes onboarding automatically on re-entry if incomplete. |
-| `allowServiceImprovementAnalytics` | `boolean` | Opt-out toggle permitting service-improvement analytics outside Phase 2 EEA Paid Tier (`true` by default for non-EEA users). |
 | `countryCode` | `string \| undefined` | Server-derived ISO 3166-1 alpha-2 country code from Geo-IP / Stripe Checkout. |
 | `isEeaResident` | `boolean \| undefined` | Server-side EEA/UK/Switzerland flag for Phase 2 regulatory gating. |
 | `preferredCurrency` | `'JPY' \| 'USD' \| undefined` | Server-locked billing currency (`JPY` for `JP`, `USD` otherwise; independent of UI `language`). |
@@ -719,12 +718,12 @@ Document ID = Memory UUID. Composite index: `uid ASC, updatedAt DESC`; Vector in
 | `category` | `'EPISODE' \| 'PREFERENCE' \| 'PROMISE' \| 'NICKNAME'` | Private memory taxonomy category. |
 | `summary` | `string` | Consolidated private memory summary (never exported to Public X). |
 | `embedding` | `VectorValue` (`number[]`, Vector 768) | Dense vector embedding (`FieldValue.vector`) for semantic cosine similarity search. |
-| `salienceScore` | `number` | Retrieval importance weight (`0.0 - 1.0`). |
 | `createdAt` | `Timestamp` (ISO 8601) | Creation timestamp. |
-| `updatedAt` | `Timestamp` (ISO 8601) | Last salience/summary update timestamp. |
+| `updatedAt` | `Timestamp` (ISO 8601) | Last summary update timestamp. |
 
 #### `lounge_gallery` (`COLLECTIONS.LOUNGE_GALLERY`)
-Document ID = `<uid>_<assetId>`. Composite index: `uid ASC, unlocked DESC`.
+Document ID = `<uid>_<assetId>`. Composite indexes: `uid ASC, unlocked ASC, unlockedAt ASC` and `uid ASC, unlocked ASC`.
+- **Deleted Asset Cascade (`onImageAssetDeleted`)**: Whenever `images/{assetId}` is deleted from Firestore (with Dashboard deleting Firestore before GCS), Cloud Functions Eventarc trigger `onImageAssetDeleted` idempotently batch-deletes all `lounge_gallery` documents matching `assetId` and removes `imageAssetId`/`imageUrl` via `FieldValue.delete()` on matching `lounge_messages` documents (preserving assistant text replies, `messageCount`, and quota history). Both `LoungeSessionRepository.appendMessagePair` and `LoungeGalleryRepository.unlockGalleryItem` also verify `images/{assetId}` (`status === 'SUCCESS'`) inside their write transactions to prevent TOCTOU leaks.
 
 | Field Name | Type | Description |
 | :--- | :--- | :--- |
@@ -811,7 +810,7 @@ Document ID = `HMAC-SHA256(secret[keyVersion], xUserId)`. Non-PII anti-fraud reg
    - `lounge_sessions`: `uid` ASC + `updatedAt` DESC (enables paginated owner session listings).
    - `lounge_messages`: `uid` ASC + `createdAt` DESC (enables owner-scoped paginated chat & working-memory retrieval).
    - `lounge_rag_memories`: `uid` ASC + `updatedAt` DESC (enables ordered private RAG memory lookup).
-   - `lounge_gallery`: `uid` ASC + `unlocked` DESC (enables unlocked-first paginated illustration gallery).
+   - `lounge_gallery`: `uid` ASC + `unlocked` ASC + `unlockedAt` ASC and `uid` ASC + `unlocked` ASC (enables chronological acquisition-order unlocked-first paginated illustration gallery).
    - `lounge_credit_lots`: `uid` ASC + `status` ASC + `expiresAt` ASC (enables FIFO active credit lot deduction and lazy expiry scans).
    - `lounge_credit_lots`: `uid` ASC + `stripePaymentIntentId` ASC (enables scoped order-to-lot joins without unscoped queries) and single-field `stripePaymentIntentId` (enables charge/dispute lookup by PaymentIntent).
    - `lounge_quota_ledger`: `uid` ASC + `createdAt` DESC (enables ordered audit history per user).
@@ -842,5 +841,5 @@ service cloud.firestore {
   - `rebecca-ai-gal` (Cloud Run Bot Backend): Reads/writes via Firebase Admin SDK with Least-Privilege Service Account.
   - `rebecca-dashboard-bff` (Cloud Run Dashboard BFF): Authenticates users via Firebase Auth ID tokens, verifies `admin_users` collection for RBAC permissions, and issues Firestore operations through Admin SDK.
   - `rebecca-lounge-bff` (Cloud Run Private Lounge BFF): Authenticates end users via X-linked Firebase Auth ID tokens, reads/writes strictly against isolated `lounge_*` collections, and accesses Public X context solely through read-only `IPublicXMemoryReadPort`.
-  - Cloud Functions (Eventarc / Auth triggers): Process background events (`onConversationLogCreated`, `beforeUserCreated`, `beforeUserSignedIn`).
+  - Cloud Functions (Eventarc / Auth triggers): Process background events (`onConversationLogCreated`, `onImageAssetDeleted`, `beforeUserCreated`, `beforeUserSignedIn`).
 - **Flat Architecture**: The database employs a 100% flat root-level collection architecture with zero nested subcollections, simplifying security rule evaluation and global index querying.

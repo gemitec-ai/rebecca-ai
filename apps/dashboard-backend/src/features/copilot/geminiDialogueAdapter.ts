@@ -142,8 +142,7 @@ export const createCopilotDialogueClient = (options: {
       const stepConfig =
         geminiTools.length > 0
           ? {
-              systemInstruction,
-              temperature: 0.7,
+              ...synthesisConfig,
               tools: geminiTools,
             }
           : synthesisConfig;

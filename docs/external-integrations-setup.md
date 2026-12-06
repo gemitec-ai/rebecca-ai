@@ -125,7 +125,7 @@ Rebecca utilizes multimodal LLMs and embeddings via `@google/genai`.
    GEMINI_JUDGE_MODEL=gemini-3.1-flash-lite
    GEMINI_EMBEDDING_MODEL=gemini-embedding-2
    GEMINI_VISION_MODEL=gemini-3.5-flash-lite
-   GEMINI_SEARCH_MODEL=gemini-2.5-flash
+   GEMINI_SEARCH_MODEL=gemini-3.5-flash-lite
    ```
 
 ---

@@ -18,7 +18,7 @@ This system is built with a highly scalable, fully serverless architecture that 
 - **Scheduled Batch Processing**: Cloud Scheduler
 - **LLM Engine**: 
   - Main Conversation, Memory Consolidation, Inference: `gemini-3.5-flash-lite` (Thinking Level: `MEDIUM`, Temperature: `1.20`, Top-P: `0.95`)
-  - Web Search Grounding (Google Search Grounding): `gemini-2.5-flash` (`GEMINI_SEARCH_MODEL`)
+  - Web Search Grounding (Google Search Grounding): `gemini-3.5-flash-lite` (`GEMINI_SEARCH_MODEL`)
   - News Post Structuring: `gemini-3.5-flash-lite`
   - Image Recognition (Vision): `gemini-3.5-flash-lite`
   - Language Detection & Safety Audit (LLM-as-a-Judge): `gemini-3.1-flash-lite`
@@ -83,7 +83,7 @@ Rebecca is officially specified as an Autonomous Personal AI (Flagship Model **U
   - Context for private interaction with Master unconstrained by Twitter/public SNS barriers (130-char limit, defensive disclaimers).
   - Prioritizes turn-pair awareness in conversational history (Contents), seamless integration of RAG episodic memories, and an engaging conversational pacing guideline (100 to 180 characters).
 - **Generic Web Search Grounding (`search_web`)**:
-  - Automatically triggers Google Search Grounding tool (`search_web`) when asked questions, requested to look up information, or when verifying objective facts, providing grounded and informed Gyaru responses. Web search grounding uses a dedicated model (`GEMINI_SEARCH_MODEL` / `gemini-2.5-flash`) for optimal search grounding support and quota management.
+  - Automatically triggers Google Search Grounding tool (`search_web`) when asked questions, requested to look up information, or when verifying objective facts, providing grounded and informed Gyaru responses. Web search grounding uses a configurable model (`GEMINI_SEARCH_MODEL` / `gemini-3.5-flash-lite`) for optimal search grounding support and quota management.
 
 ## 3. Feature List
 1. **Automated Reply (Mention Polling & Reply Worker)**
@@ -381,7 +381,7 @@ All Private Lounge persistence resides exclusively inside ten dedicated `lounge_
 3. **Zero-PII Trial & Dispute Continuity**: `lounge_trial_grants` records versioned HMAC-SHA256 hashes of X user IDs (`LOUNGE_TRIAL_HMAC_KEYS`) with a `3`-year `retainUntil` TTL, blocking duplicate `WELCOME_BONUS_20` / `TRIAL_TICKET_100` grants after withdrawal/re-signup and flagging chargeback disputes across re-registrations.
 
 ### 8.3 Stripe SAQ-A Billing, Geo-Currency Locking & Webhooks
-- **Zero Cardholder Data Storage**: Checkout and recurring self-service delegate strictly to Stripe Checkout and Stripe Customer Portal (`isAllowedStripeRedirectUrl` host verification; live Stripe keys fail closed outside `NODE_ENV=production`).
+- **Zero Cardholder Data Storage**: Checkout and recurring self-service delegate strictly to Stripe Checkout and Stripe Customer Portal (`isAllowedStripeRedirectUrl` host verification; live Stripe keys fail closed outside `NODE_ENV=production`). Cancel-scheduled (`CANCELING`) subscriptions can be resumed cleanly via `POST /api/v1/lounge/billing/subscription/resume` (clears `cancel_at_period_end` / `cancel_at` on Stripe with zero immediate charge, restoring auto-renewal on `currentPeriodEnd`).
 - **Server-Locked Geo Currency & Phase 1 EEA Gate**: Resolved from CDN/LB Geo-IP headers (`x-client-country` -> `cf-ipcountry` -> `x-appengine-country`; `JP` -> `JPY`, otherwise `USD`) and locked at first purchase. Missing edge Geo headers outside local emulator mode (`ALLOW_GEO_FALLBACK_COUNTRY !== 'true'`) fail closed with HTTP `403 GEO_UNAVAILABLE`. EEA/UK/CH residents remain gated (`GEO_BLOCKED` HTTP `403`) across `signup`, `login`, `sendMessage`, and `createCheckout` until `LOUNGE_PHASE2_EEA_ENABLED=true`, reinforced by the mandatory 4th `agreedToNonEeaEligibility` onboarding/re-consent checkbox.
 - **Product Catalog**:
   - `TRIAL_TICKET_100`: `¥200` (tax-inclusive) / `$1.50` — `100` turns (`180` days), one-time per X account.
@@ -390,7 +390,8 @@ All Private Lounge persistence resides exclusively inside ten dedicated `lounge_
 - **Webhook & Pre-Checkout Disclosure**: `/api/v1/lounge/webhooks/stripe` verifies `stripe-signature` over raw request bodies. Frontend `PreCheckoutModalComponent` (native `<dialog>`) requires acknowledgment linking to dynamic `legalUrls` (`/tos`, `/privacy`, `/legal` supplied by `/api/v1/lounge/config`) prior to Checkout launch.
 
 ### 8.4 Gemini 3 Flash-Lite, Autonomous Tool Loop, Dreaming & Withdrawal
-- Conversations use `gemini-3.1-flash-lite` (capped at `450` output tokens, `1500` input characters) with autonomous ReAct `search_web` tool calling (`@rebecca/tools` `runToolDialogueLoop` + daily grounding caps of `2` Free / `3` Paid or Standard), post-reply structured JSON LLM emotion classification, `gemini-embedding-2` private RAG retrieval, and 3-stage LLM gallery illustration matching (`infer` -> vector search -> `judge`). Deterministic synthetic text (`LocalEmulatorLoungeAiAdapter`) is restricted strictly to `isLocalEmulatorMode`.
+- Conversations use `gemini-3.5-flash-lite` (capped at `800` output tokens, `1500` input characters) with combined Function Calling (`search_web`) + structured JSON `responseSchema` (single-call completion on non-search turns; grounded search via `LOUNGE_GEMINI_SEARCH_MODEL` defaulting to `gemini-3.5-flash-lite`, daily grounding caps of `2` Free / `3` Paid or Standard), parallelized post-reply structured JSON LLM emotion classification and 3-stage LLM gallery illustration matching (`infer` -> vector search -> parallel `judge`), and `gemini-embedding-2` private RAG retrieval. Deterministic synthetic text (`LocalEmulatorLoungeAiAdapter`) is restricted strictly to `isLocalEmulatorMode`.
 - Global daily circuit breakers default to `LOUNGE_GLOBAL_DAILY_SIGNUP_CAP=2000` and `LOUNGE_GLOBAL_DAILY_TURN_CAP=50000`.
 - Memory summarization runs asynchronously via nightly `/api/v1/lounge/batch` (`/batch/lounge-dreaming`) rather than mid-chat UI interruption.
+- **Illustration Asset Deletion Cascade**: Dashboard asset deletion deletes Firestore `images/{assetId}` before GCS blobs, triggering Cloud Functions `onImageAssetDeleted` (`onDocumentDeleted('images/{assetId}')`) to idempotently batch-delete matching `lounge_gallery` unlocks and scrub `imageAssetId`/`imageUrl` fields (`FieldValue.delete()`) from `lounge_messages` while preserving assistant text replies and turn counts. Gallery/account counts reconcile automatically via dynamic Firestore `count()` queries, write transactions guard against in-flight TOCTOU races by verifying `images/{assetId}` (`status === 'SUCCESS'`), and Lounge frontend hides broken image frames during async propagation lag.
 - 2-step withdrawal cancels Stripe subscriptions and removes the Stripe customer before wiping user/session/memory data and deleting the Firebase Auth user (`502 STRIPE_CANCELLATION_FAILED` aborts local deletion on upstream failure).
