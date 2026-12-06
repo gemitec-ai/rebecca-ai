@@ -68,11 +68,12 @@ export interface LoungeAuthMiddlewareOptions {
 export function createLoungeAuthMiddleware(
   options: LoungeAuthMiddlewareOptions,
 ): (req: LoungeAuthenticatedRequest, res: Response, next: NextFunction) => Promise<void> {
+  const isAllowedLocalEnv = options.nodeEnv === 'development' || options.nodeEnv === 'test';
   const hasEmulatorOrTestEnv =
     Boolean(options.authEmulatorHost?.trim()) || options.nodeEnv === 'test';
   const allowLocalBypass =
     options.noAuth === true &&
-    options.nodeEnv !== 'production' &&
+    isAllowedLocalEnv &&
     !options.isCloudRun &&
     hasEmulatorOrTestEnv;
 

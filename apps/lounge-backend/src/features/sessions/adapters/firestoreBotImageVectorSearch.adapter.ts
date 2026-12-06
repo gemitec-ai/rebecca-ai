@@ -18,7 +18,7 @@ export class FirestoreBotImageVectorSearchAdapter implements IBotImageAssetSearc
     private readonly firestore: Firestore,
     private readonly collections: Pick<DbCollections, 'images'>,
     private readonly embeddingPort: ILoungeEmbeddingPort,
-    private readonly similarityThreshold: number = 0.45,
+    private readonly similarityThreshold: number = 0.55,
     private readonly isEmulator: boolean = false,
   ) {}
 

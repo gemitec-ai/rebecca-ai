@@ -442,7 +442,7 @@ export class FirestoreLoungeBillingRepository implements ILoungeBillingRepositor
         params.now,
         {
           currentPeriodEnd: params.snapshot.currentPeriodEndIso,
-          cancelAtPeriodEnd: params.snapshot.cancelAtPeriodEnd,
+          cancelAtPeriodEnd: targetStatus === 'CANCELING',
           ...(params.snapshot.scheduleId ? { stripeScheduleId: params.snapshot.scheduleId } : {}),
         },
       );

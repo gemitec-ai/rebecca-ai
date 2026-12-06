@@ -7,13 +7,16 @@ import {
   type LoungeUpdatePreferencesRequestDto,
   type LoungeUser,
 } from '@rebecca/types';
-import { requireActiveLoungeUser } from '../../../domain/loungeAccessPolicy';
+import { requireActiveGeoEligibleUser } from '../../../domain/loungeAccessPolicy';
 import { toPublicLoungeUser } from '../../../domain/loungeUser.domain';
+import type {
+  LoungeGeoCompliancePolicy,
+  ResolvedClientGeo,
+} from '../../../utils/clientGeo';
 import {
   LoungeAuthError,
   LoungeHttpError,
   LoungeNotFoundError,
-  LoungeValidationError,
 } from '../../../utils/errors';
 import { loungeLogger } from '../../../utils/logger';
 import type { ILoungeAuthRepository } from '../../auth/repositories/loungeAuth.repository';
@@ -32,18 +35,23 @@ import {
  */
 export interface ILoungeAccountUseCase {
   /** Retrieves sidebar account profile, subscription summary, and unlocked gallery totals. */
-  getAccountSummary(uid: string): Promise<LoungeAccountSummaryDto>;
-  /** Updates user locale, onboarding status, or analytics opt-out preferences. */
+  getAccountSummary(
+    uid: string,
+    clientGeo?: ResolvedClientGeo,
+  ): Promise<LoungeAccountSummaryDto>;
+  /** Updates user locale and onboarding status. */
   updatePreferences(
     uid: string,
     request: LoungeUpdatePreferencesRequestDto,
     traceHeader?: string,
+    clientGeo?: ResolvedClientGeo,
   ): Promise<LoungeUser>;
   /** Records scroll-verified acceptance of the required disclaimer version. */
   updateDisclaimerConsent(
     uid: string,
     request: LoungeUpdateDisclaimerConsentRequestDto,
     traceHeader?: string,
+    clientGeo?: ResolvedClientGeo,
   ): Promise<LoungeUser>;
   /** Cancels external Stripe billing fail-closed and permanently wipes Private Lounge data. */
   deleteAccount(
@@ -68,16 +76,29 @@ export class LoungeAccountUseCase implements ILoungeAccountUseCase {
     private readonly personaBranding?: LoungePersonaBranding,
     private readonly disclaimerVersion: number = CURRENT_LOUNGE_DISCLAIMER_VERSION,
     private readonly phase2EeaEnabled: boolean = false,
+    private readonly geoPolicy: LoungeGeoCompliancePolicy = {
+      phase2EeaEnabled,
+      allowDefaultGeoFallback: true,
+    },
   ) {}
 
   /**
    * Builds the authenticated user's Sidebar/Account summary payload.
    *
    * @throws LoungeAuthError When the user profile does not exist or is suspended.
+   * @throws LoungeForbiddenError When Phase 1 Geo-IP blocks EEA/UK/CH or Geo-IP is unavailable.
    * @throws LoungeNotFoundError When the subscription record is missing.
    */
-  public async getAccountSummary(uid: string): Promise<LoungeAccountSummaryDto> {
-    const user = await requireActiveLoungeUser(this.authRepository, uid);
+  public async getAccountSummary(
+    uid: string,
+    clientGeo?: ResolvedClientGeo,
+  ): Promise<LoungeAccountSummaryDto> {
+    const user = await requireActiveGeoEligibleUser(
+      this.authRepository,
+      uid,
+      clientGeo,
+      this.geoPolicy,
+    );
 
     const subscription = await this.accountRepository.getSubscriptionByUid(uid);
     if (!subscription) {
@@ -96,31 +117,26 @@ export class LoungeAccountUseCase implements ILoungeAccountUseCase {
   }
 
   /**
-   * Updates language, IANA timezone, onboarding completion, and/or service analytics preferences
-   * for an active Private Lounge user. Rejects enabling service-improvement analytics for EEA/UK/CH residents.
+   * Updates language, IANA timezone, and/or onboarding completion preferences
+   * for an active Private Lounge user.
    *
    * @throws LoungeAuthError When user profile does not exist (`401`) or is suspended (`403`).
-   * @throws LoungeValidationError When preference validation fails or an EEA resident attempts analytics opt-in (`400`).
+   * @throws LoungeValidationError When preference validation fails (`400`).
    */
   public async updatePreferences(
     uid: string,
     request: LoungeUpdatePreferencesRequestDto,
     traceHeader?: string,
+    clientGeo?: ResolvedClientGeo,
   ): Promise<LoungeUser> {
     const sanitized = parseAndValidatePreferencesRequest(request);
-    const user = await requireActiveLoungeUser(this.authRepository, uid);
-    if (user.isEeaResident === true && sanitized.allowServiceImprovementAnalytics === true) {
-      throw new LoungeValidationError(
-        'Service improvement analytics opt-in is not available for EEA/UK/Switzerland residents',
-      );
-    }
+    await requireActiveGeoEligibleUser(this.authRepository, uid, clientGeo, this.geoPolicy);
 
     const updated = await this.authRepository.updateUserPreferences(
       uid,
       sanitized.language,
       sanitized.timezone,
       sanitized.completeOnboarding,
-      sanitized.allowServiceImprovementAnalytics,
     );
     loungeLogger.info('Updated Private Lounge user preferences', { uid }, traceHeader);
     return toPublicLoungeUser(updated);
@@ -137,11 +153,12 @@ export class LoungeAccountUseCase implements ILoungeAccountUseCase {
     uid: string,
     request: LoungeUpdateDisclaimerConsentRequestDto,
     traceHeader?: string,
+    clientGeo?: ResolvedClientGeo,
   ): Promise<LoungeUser> {
     const parsed = parseAndValidateReconsentRequest(request, this.disclaimerVersion, {
       requireNonEeaEligibility: !this.phase2EeaEnabled,
     });
-    await requireActiveLoungeUser(this.authRepository, uid);
+    await requireActiveGeoEligibleUser(this.authRepository, uid, clientGeo, this.geoPolicy);
     const updated = await this.authRepository.updateUserDisclaimerConsent(
       uid,
       parsed.disclaimerConsent,

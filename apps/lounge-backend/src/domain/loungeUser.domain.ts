@@ -17,7 +17,6 @@ export function toPublicLoungeUser(doc: LoungeUserDoc): LoungeUser {
     language: doc.language,
     timezone: doc.timezone,
     onboardingCompleted: doc.onboardingCompleted,
-    allowServiceImprovementAnalytics: doc.allowServiceImprovementAnalytics,
     ...(doc.countryCode !== undefined ? { countryCode: doc.countryCode } : {}),
     ...(doc.isEeaResident !== undefined ? { isEeaResident: doc.isEeaResident } : {}),
     ...(doc.preferredCurrency !== undefined ? { preferredCurrency: doc.preferredCurrency } : {}),

@@ -138,6 +138,24 @@ export class LocalTestStripeGatewayAdapter implements ILoungeStripeGatewayPort {
     return found;
   }
 
+  public async resumeCancelingSubscription(
+    subscriptionId: string,
+  ): Promise<LoungeStripeSubscriptionSnapshot> {
+    const found = this.subscriptions.get(subscriptionId);
+    if (!found) {
+      throw new LoungeNotFoundError(`Synthetic Subscription "${subscriptionId}" not found`);
+    }
+    if (found.status === 'canceled' || found.status === 'incomplete_expired') {
+      return found;
+    }
+    const resumed: LoungeStripeSubscriptionSnapshot = {
+      ...found,
+      cancelAtPeriodEnd: false,
+    };
+    this.subscriptions.set(subscriptionId, resumed);
+    return resumed;
+  }
+
   public async listCharges(params: {
     readonly customerId: string;
     readonly limit: number;

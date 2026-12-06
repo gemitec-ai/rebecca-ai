@@ -26,7 +26,9 @@ export interface LoungeBatchAuthOptions {
 export function createLoungeBatchAuthMiddleware(
   options: LoungeBatchAuthOptions,
 ): (req: Request, res: Response, next: NextFunction) => Promise<void> {
-  const isProdOrCloudRun = options.nodeEnv === 'production' || Boolean(options.isCloudRun);
+  const isLocalNonCloudEnv =
+    !options.isCloudRun && (options.nodeEnv === 'development' || options.nodeEnv === 'test');
+  const isProdOrCloudRun = !isLocalNonCloudEnv;
   const oidcClient = options.oidcClient ?? new OAuth2Client();
   const expectedAudience = options.expectedAudience?.trim();
   const allowedServiceAccountEmails = (options.expectedServiceAccountEmail ?? '')

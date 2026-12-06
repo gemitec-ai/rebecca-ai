@@ -8,6 +8,7 @@ import type {
   LoungeCreatePortalResponseDto,
   LoungeEuWithdrawalRequestDto,
   LoungeEuWithdrawalResponseDto,
+  LoungeResumeSubscriptionResponseDto,
   LoungeSubscriptionDetailResponseDto,
   LoungeVerifyCheckoutResponseDto,
 } from '@rebecca/types';
@@ -77,6 +78,18 @@ export interface ILoungeBillingUseCase {
     uid: string,
     options?: { readonly portalReturn?: boolean; readonly clientGeo?: ResolvedClientGeo },
   ): Promise<LoungeSubscriptionDetailResponseDto>;
+  /**
+   * Clears scheduled end-of-period cancellation on an active `CANCELING` subscription with zero
+   * immediate charge so normal recurring billing resumes at `currentPeriodEnd`.
+   *
+   * @throws LoungeForbiddenError When caller geo fails Phase 1/2 policy (`GEO_BLOCKED` / `GEO_UNAVAILABLE`).
+   * @throws LoungeConflictError When subscription already ended (`SUBSCRIPTION_ALREADY_CANCELED`), is past due, or billing is disabled.
+   */
+  resumeSubscription(
+    uid: string,
+    clientGeo: ResolvedClientGeo,
+    traceHeader?: string,
+  ): Promise<LoungeResumeSubscriptionResponseDto>;
   /**
    * Executes statutory Phase 2 EEA 14-day withdrawal with atomic pre-refund reservation and rollback protection.
    *
@@ -186,6 +199,14 @@ export class LoungeBillingUseCase implements ILoungeBillingUseCase {
     options?: { readonly portalReturn?: boolean; readonly clientGeo?: ResolvedClientGeo },
   ): Promise<LoungeSubscriptionDetailResponseDto> {
     return this.catalogUseCase.getSubscriptionDetail(uid, options);
+  }
+
+  public resumeSubscription(
+    uid: string,
+    clientGeo: ResolvedClientGeo,
+    traceHeader?: string,
+  ): Promise<LoungeResumeSubscriptionResponseDto> {
+    return this.checkoutUseCase.resumeSubscription(uid, clientGeo, traceHeader);
   }
 
   public withdrawEuContract(

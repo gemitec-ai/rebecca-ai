@@ -162,7 +162,6 @@ function buildFakeDeps(
           language: 'ja',
           timezone: 'Asia/Tokyo',
           onboardingCompleted: true,
-          allowServiceImprovementAnalytics: true,
           coreProfile: { interests: ['Midnight Coffee', 'Retro Games'] },
           disclaimerConsent: createValidConsent(1),
           createdAt: '2026-11-22T12:00:05.000Z',
@@ -226,7 +225,6 @@ function buildFakeDeps(
       category: 'EPISODE',
       summary: 'Prefers hand-drip dark roast coffee late at night',
       embedding: [0.1, 0.2, 0.3],
-      salienceScore: 0.91,
       createdAt: '2026-11-22T12:00:00.000Z',
       updatedAt: '2026-11-22T12:02:00.000Z',
     },
@@ -288,7 +286,6 @@ function buildFakeDeps(
         language: input.language ?? 'ja',
         timezone: input.timezone ?? 'Asia/Tokyo',
         onboardingCompleted: input.onboardingCompleted,
-        allowServiceImprovementAnalytics: true,
         disclaimerConsent: input.disclaimerConsent,
         createdAt: '2026-11-22T12:00:05.000Z',
         updatedAt: '2026-11-22T12:00:05.000Z',
@@ -701,6 +698,7 @@ function buildFakeDeps(
       personaBranding,
       requiredDisclaimerVersion,
       phase2EeaEnabled,
+      geoPolicy,
     ),
     sessionUseCase: new LoungeSessionUseCase(
       sessionRepository,
@@ -716,7 +714,7 @@ function buildFakeDeps(
       overrides.globalDailyTurnCap ?? 50000,
       geoPolicy,
     ),
-    galleryUseCase: new LoungeGalleryUseCase(galleryRepository, authRepository),
+    galleryUseCase: new LoungeGalleryUseCase(galleryRepository, authRepository, geoPolicy),
     allowedOrigins: ['http://localhost:4300'],
     appVersion: 'v1.45.2',
     disclaimerVersion: requiredDisclaimerVersion,
@@ -801,6 +799,15 @@ describe('Rebecca Private Lounge BFF Architecture', () => {
     const unauthStaging = await request(stagingNoEmulator).get('/api/v1/lounge/account');
     expect(unauthStaging.status).toBe(401);
 
+    const stagingWithEmulatorHost = createLoungeApp({
+      ...deps,
+      noAuth: true,
+      nodeEnv: 'staging',
+      authEmulatorHost: '127.0.0.1:9099',
+    });
+    const unauthStagingEmu = await request(stagingWithEmulatorHost).get('/api/v1/lounge/account');
+    expect(unauthStagingEmu.status).toBe(401);
+
     const malformedRes = await request(prodApp)
       .get('/api/v1/lounge/account')
       .set('Authorization', 'Basic abc');
@@ -867,7 +874,6 @@ describe('Rebecca Private Lounge BFF Architecture', () => {
         language: 'ja',
         timezone: 'Asia/Tokyo',
         onboardingCompleted: true,
-        allowServiceImprovementAnalytics: true,
         disclaimerConsent: createValidConsent(),
         createdAt: '2026-11-22T12:00:00.000Z',
         updatedAt: '2026-11-22T12:00:00.000Z',
@@ -987,7 +993,6 @@ describe('Rebecca Private Lounge BFF Architecture', () => {
           language: 'ja',
           timezone: 'Asia/Tokyo',
           onboardingCompleted: true,
-          allowServiceImprovementAnalytics: true,
           coreProfile: { secret: ['should not leak'] },
           disclaimerConsent: createValidConsent(),
           createdAt: '2026-11-22T12:00:05.000Z',
@@ -1105,7 +1110,6 @@ describe('Rebecca Private Lounge BFF Architecture', () => {
           language: 'ja',
           timezone: 'Asia/Tokyo',
           onboardingCompleted: true,
-          allowServiceImprovementAnalytics: true,
           disclaimerConsent: createValidConsent(),
           createdAt: '2026-11-22T12:00:05.000Z',
           updatedAt: '2026-11-22T12:00:05.000Z',
@@ -1508,7 +1512,6 @@ describe('Rebecca Private Lounge BFF Architecture', () => {
         language: 'ja',
         timezone: 'Asia/Tokyo',
         onboardingCompleted: true,
-        allowServiceImprovementAnalytics: true,
         disclaimerConsent: createValidConsent(),
         createdAt: '2026-11-22T12:00:05.000Z',
         updatedAt: '2026-11-22T12:00:05.000Z',
@@ -1666,7 +1669,6 @@ describe('Rebecca Private Lounge BFF Architecture', () => {
           language: 'ja',
           timezone: 'Asia/Tokyo',
           onboardingCompleted: true,
-          allowServiceImprovementAnalytics: true,
           disclaimerConsent: createValidConsent(),
           createdAt: '2026-11-22T12:00:05.000Z',
           updatedAt: '2026-11-22T12:00:05.000Z',
@@ -1803,6 +1805,8 @@ describe('Rebecca Private Lounge BFF Architecture', () => {
       STRIPE_PRICE_CHARGE_USD: 'price_prod_charge_usd',
       STRIPE_PRICE_STANDARD_USD: 'price_prod_standard_usd',
       GEMINI_API_KEY: 'prod-gemini-key',
+      LOUNGE_X_OAUTH2_CLIENT_ID: 'prod-x-oauth2-cid',
+      LOUNGE_X_OAUTH2_CLIENT_SECRET: 'prod-x-oauth2-csecret',
     };
     const prodConfig = loadLoungeRuntimeConfig(fullProdEnv);
     const prodDeps = createProductionLoungeDependencies({}, { config: prodConfig });
@@ -1816,6 +1820,12 @@ describe('Rebecca Private Lounge BFF Architecture', () => {
     expect(() =>
       createProductionLoungeDependencies({}, { config: { ...prodConfig, stripeSecretKey: undefined } }),
     ).toThrow(/STRIPE_SECRET_KEY is required/);
+    expect(() =>
+      createProductionLoungeDependencies(
+        {},
+        { config: { ...prodConfig, xOAuth2ClientId: undefined, xOAuth2ClientSecret: undefined } },
+      ),
+    ).toThrow(/LOUNGE_X_OAUTH2_CLIENT_ID and LOUNGE_X_OAUTH2_CLIENT_SECRET are required/);
 
     const firestore = new Firestore({ projectId: 'demo-rebecca-lounge' });
     const collections = getCollections(firestore);
@@ -1909,35 +1919,86 @@ describe('Rebecca Private Lounge BFF Architecture', () => {
       ).status,
     ).toBe(403);
 
-    // EEA resident cannot opt in to service-improvement analytics via PATCH /account/preferences
-    const eeaPrefFake = buildFakeDeps({
-      user: {
-        uid: 'uid_test_001',
-        xUserId: '100001',
-        xHandle: '@user_001',
-        displayName: 'EEA User',
-        avatarUrl: 'assets/gemitec_icon.svg',
-        status: 'ACTIVE',
-        language: 'en',
-        timezone: 'Europe/Berlin',
-        onboardingCompleted: true,
-        isEeaResident: true,
-        allowServiceImprovementAnalytics: false,
-        disclaimerConsent: createValidConsent(),
-        createdAt: '2026-11-22T12:00:05.000Z',
-        updatedAt: '2026-11-22T12:00:05.000Z',
-        lastLoginAt: '2026-11-22T12:00:05.000Z',
-      },
-      phase2EeaEnabled: true,
-    });
+    // Account summary, preferences, re-consent, and Gallery enforce Phase 1 geo restriction; withdrawal/logout stay accessible
     expect(
       (
-        await request(createLoungeApp(eeaPrefFake.deps))
+        await request(strictChatApp)
+          .get('/api/v1/lounge/account')
+          .set('Authorization', 'Bearer valid-token')
+          .set('x-client-country', 'DE')
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await request(strictChatApp)
           .patch('/api/v1/lounge/account/preferences')
           .set('Authorization', 'Bearer valid-token')
-          .send({ allowServiceImprovementAnalytics: true })
+          .set('x-client-country', 'DE')
+          .send({ language: 'en' })
       ).status,
-    ).toBe(400);
+    ).toBe(403);
+    expect(
+      (
+        await request(strictChatApp)
+          .post('/api/v1/lounge/account/consent')
+          .set('Authorization', 'Bearer valid-token')
+          .set('x-client-country', 'DE')
+          .send({ disclaimerConsent: createValidConsent(1) })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await request(strictChatApp)
+          .get('/api/v1/lounge/gallery')
+          .set('Authorization', 'Bearer valid-token')
+          .set('x-client-country', 'DE')
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await request(strictChatApp)
+          .post('/api/v1/lounge/auth/logout')
+          .set('Authorization', 'Bearer valid-token')
+          .set('x-client-country', 'DE')
+      ).status,
+    ).toBe(204);
+    expect(
+      (
+        await request(strictChatApp)
+          .delete('/api/v1/lounge/account')
+          .set('Authorization', 'Bearer valid-token')
+          .set('x-client-country', 'DE')
+          .send({
+            confirmedIrreversibleDeletion: true,
+            confirmedNoRefundForRemainingTurns: true,
+          })
+      ).status,
+    ).toBe(204);
+
+    // Strict 1:1 uid <-> xUserId invariant rejects mismatched token claims on login and session routes (403)
+    const mismatchApp = createLoungeApp(buildFakeDeps({ tokenXUserId: '999999' }).deps);
+    expect(
+      (
+        await request(mismatchApp)
+          .post('/api/v1/lounge/auth/login')
+          .send({ idToken: 'valid-token' })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await request(mismatchApp)
+          .get('/api/v1/lounge/session')
+          .set('Authorization', 'Bearer valid-token')
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await request(mismatchApp)
+          .post('/api/v1/lounge/session/messages')
+          .set('Authorization', 'Bearer valid-token')
+          .send({ content: 'hello' })
+      ).status,
+    ).toBe(403);
 
     // Post-commit unlockGalleryItem & incrementDailySearchCount failures are fault-isolated (no turn compensation)
     const postCommitFake = buildFakeDeps({
@@ -2023,7 +2084,6 @@ describe('Rebecca Private Lounge BFF Architecture', () => {
         language: 'ja',
         timezone: 'Asia/Tokyo',
         onboardingCompleted: true,
-        allowServiceImprovementAnalytics: false,
         isEeaResident: false,
         disclaimerConsent: createValidConsent(),
         createdAt: '2026-01-01T00:00:00.000Z',
@@ -2090,6 +2150,29 @@ describe('Rebecca Private Lounge BFF Architecture', () => {
         { phase2EeaEnabled: false, allowDefaultGeoFallback: false },
       );
       expect(verified.uid).toBe('uid_policy_001');
+    });
+
+    it('separates Auth Emulator exposure from Firestore-only hybrid emulator mode', () => {
+      const firestoreOnlyConfig = loadLoungeRuntimeConfig({
+        NODE_ENV: 'development',
+        GCP_PROJECT_ID: 'demo-rebecca-lounge',
+        FIRESTORE_EMULATOR_HOST: '127.0.0.1:8080',
+        FIREBASE_WEB_API_KEY: 'web-api-key',
+        FIREBASE_WEB_APP_ID: '1:12345:web:abcdef',
+        STRIPE_SECRET_KEY: 'sk_test_dummy',
+        GEMINI_API_KEY: 'gemini-test-key',
+      });
+      const hybridDeps = createProductionLoungeDependencies({}, { config: firestoreOnlyConfig });
+      expect(hybridDeps.useEmulators).toBe(false);
+
+      const dualEmulatorConfig = loadLoungeRuntimeConfig({
+        NODE_ENV: 'development',
+        GCP_PROJECT_ID: 'demo-rebecca-lounge',
+        FIRESTORE_EMULATOR_HOST: '127.0.0.1:8080',
+        FIREBASE_AUTH_EMULATOR_HOST: '127.0.0.1:9099',
+      });
+      const authEmuDeps = createProductionLoungeDependencies({}, { config: dualEmulatorConfig });
+      expect(authEmuDeps.useEmulators).toBe(true);
     });
   });
 });

@@ -24,4 +24,11 @@ export interface IFirebaseIdentityClient {
    * @throws Error When Firebase Auth user deletion fails.
    */
   deleteUser(uid: string): Promise<void>;
+
+  /**
+   * Mints a signed Firebase Custom Token for `uid` with optional developer claims.
+   *
+   * @throws Error When IAM signing permissions or Admin SDK credentials fail.
+   */
+  createCustomToken(uid: string, developerClaims?: Readonly<Record<string, unknown>>): Promise<string>;
 }

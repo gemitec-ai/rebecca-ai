@@ -35,6 +35,7 @@ export const PURCHASABLE_PRODUCT_IDS: readonly Exclude<LoungeProductId, 'WELCOME
 /** Narrow billing configuration contract injected from validated application composition. */
 export interface LoungeBillingUseCaseConfig {
   readonly loungePublicOrigin: string;
+  readonly disclaimerVersion?: number;
   readonly phase2EeaEnabled: boolean;
   readonly allowDefaultGeoFallback: boolean;
   readonly trialHmacKeyring: TrialHmacKeyring;

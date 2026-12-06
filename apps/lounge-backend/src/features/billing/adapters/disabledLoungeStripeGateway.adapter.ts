@@ -41,6 +41,10 @@ export class DisabledLoungeStripeGatewayAdapter implements ILoungeStripeGatewayP
     return this.throwComingSoon();
   }
 
+  public async resumeCancelingSubscription(): Promise<LoungeStripeSubscriptionSnapshot> {
+    return this.throwComingSoon();
+  }
+
   public async listCharges(): Promise<{
     readonly charges: LoungeStripeChargeRecord[];
     readonly hasMore: boolean;

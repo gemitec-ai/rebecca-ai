@@ -1,9 +1,11 @@
 import {
+  CURRENT_LOUNGE_DISCLAIMER_VERSION,
   toPublicLoungeSubscription,
   type LoungeCreateCheckoutRequestDto,
   type LoungeCreateCheckoutResponseDto,
   type LoungeCreatePortalRequestDto,
   type LoungeCreatePortalResponseDto,
+  type LoungeResumeSubscriptionResponseDto,
   type LoungeSubscriptionDoc,
   type LoungeVerifyCheckoutResponseDto,
 } from '@rebecca/types';
@@ -14,10 +16,11 @@ import {
 import {
   LoungeAuthError,
   LoungeConflictError,
+  LoungeDisclaimerReconsentRequiredError,
   LoungeNotFoundError,
   LoungeValidationError,
 } from '../../../utils/errors';
-import { loungeLogger } from '../../../utils/logger';
+import { loungeLogger, toSingleLineLog } from '../../../utils/logger';
 import {
   PURCHASABLE_PRODUCT_IDS,
   SESSION_ID_PATTERN,
@@ -69,6 +72,15 @@ export class LoungeBillingCheckoutUseCase {
       },
       user.isEeaResident,
     );
+
+    const requiredDisclaimerVersion =
+      this.config.disclaimerVersion ?? CURRENT_LOUNGE_DISCLAIMER_VERSION;
+    if (user.disclaimerConsent.disclaimerVersion < requiredDisclaimerVersion) {
+      throw new LoungeDisclaimerReconsentRequiredError(
+        requiredDisclaimerVersion,
+        user.disclaimerConsent.disclaimerVersion,
+      );
+    }
 
     const isEeaResident = Boolean(user.isEeaResident || clientGeo.isEeaResident);
     const countryCode = user.countryCode ?? clientGeo.countryCode;
@@ -224,27 +236,143 @@ export class LoungeBillingCheckoutUseCase {
     request: LoungeCreatePortalRequestDto,
   ): Promise<LoungeCreatePortalResponseDto> {
     const validated = parseAndValidatePortalRequest(request);
-    const { sub } = await requireActiveUserAndSubscription(this.billingRepository, uid);
+    const { user, sub } = await requireActiveUserAndSubscription(this.billingRepository, uid);
 
     if (!sub.stripeCustomerId?.startsWith('cus_')) {
       throw new LoungeNotFoundError('No Stripe customer record exists yet for this account');
     }
-    if (
-      validated.flow === 'subscription_cancel' &&
-      (!sub.stripeSubscriptionId ||
-        (sub.status !== 'ACTIVE' && sub.status !== 'PAST_DUE'))
-    ) {
-      throw new LoungeConflictError('No active or past-due subscription eligible for cancellation');
+    if (validated.flow === 'subscription_cancel') {
+      if (sub.cancelAtPeriodEnd || sub.status === 'CANCELING') {
+        throw new LoungeConflictError('Subscription is already scheduled for cancellation', {
+          code: 'SUBSCRIPTION_ALREADY_CANCELING',
+        });
+      }
+      if (!sub.stripeSubscriptionId || (sub.status !== 'ACTIVE' && sub.status !== 'PAST_DUE')) {
+        throw new LoungeConflictError('No active or past-due subscription eligible for cancellation');
+      }
     }
 
-    const created = await this.stripeGateway.createPortalSession({
-      customerId: sub.stripeCustomerId,
-      returnUrl: `${this.config.loungePublicOrigin}/?portal_return=1`,
-      flow: validated.flow,
-      subscriptionId: sub.stripeSubscriptionId,
-      configurationId: this.config.stripePortalConfigurationId,
+    try {
+      const created = await this.stripeGateway.createPortalSession({
+        customerId: sub.stripeCustomerId,
+        returnUrl: `${this.config.loungePublicOrigin}/?portal_return=1`,
+        flow: validated.flow,
+        subscriptionId: sub.stripeSubscriptionId,
+        configurationId: this.config.stripePortalConfigurationId,
+      });
+      return { portalUrl: created.url };
+    } catch (err) {
+      if (
+        validated.flow === 'subscription_cancel' &&
+        sub.stripeSubscriptionId &&
+        err instanceof LoungeConflictError &&
+        err.code === 'SUBSCRIPTION_ALREADY_CANCELING'
+      ) {
+        try {
+          const snapshot = await this.stripeGateway.retrieveSubscription(sub.stripeSubscriptionId);
+          await this.billingRepository.applyStripeSubscriptionSnapshot({
+            uid,
+            snapshot,
+            userTimezone: user.timezone,
+            now: new Date(),
+          });
+        } catch (syncErr) {
+          const safeReason = toSingleLineLog(
+            syncErr instanceof Error ? syncErr.message : String(syncErr),
+          );
+          loungeLogger.warn('Best-effort subscription cancel sync after portal conflict failed', {
+            uid,
+            reason: safeReason,
+          });
+        }
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * Clears scheduled end-of-period cancellation on an active `CANCELING` subscription so normal
+   * recurring billing resumes at the next period boundary with zero immediate charge
+   * (`POST /billing/subscription/resume`).
+   */
+  public async resumeSubscription(
+    uid: string,
+    clientGeo: ResolvedClientGeo,
+    traceHeader?: string,
+  ): Promise<LoungeResumeSubscriptionResponseDto> {
+    const { user, sub } = await requireActiveUserAndSubscription(this.billingRepository, uid);
+    assertGeoEligibleForPhase(
+      clientGeo,
+      {
+        phase2EeaEnabled: this.config.phase2EeaEnabled,
+        allowDefaultGeoFallback: this.config.allowDefaultGeoFallback,
+      },
+      user.isEeaResident,
+    );
+
+    const requiredDisclaimerVersion =
+      this.config.disclaimerVersion ?? CURRENT_LOUNGE_DISCLAIMER_VERSION;
+    if (user.disclaimerConsent.disclaimerVersion < requiredDisclaimerVersion) {
+      throw new LoungeDisclaimerReconsentRequiredError(
+        requiredDisclaimerVersion,
+        user.disclaimerConsent.disclaimerVersion,
+      );
+    }
+
+    if (this.stripeGateway.isConfigured === false) {
+      throw new LoungeConflictError('This plan or ticket is currently in preparation', {
+        code: 'COMING_SOON',
+      });
+    }
+    if (!sub.stripeSubscriptionId || sub.status === 'NONE' || sub.status === 'CANCELED') {
+      throw new LoungeConflictError('Subscription has already ended; please subscribe again', {
+        code: 'SUBSCRIPTION_ALREADY_CANCELED',
+      });
+    }
+    if (sub.status === 'PAST_DUE') {
+      throw new LoungeConflictError(
+        'Please update your payment method before resuming your subscription',
+        { code: 'SUBSCRIPTION_PAST_DUE' },
+      );
+    }
+    if (sub.status === 'ACTIVE' && !sub.cancelAtPeriodEnd) {
+      return {
+        subscription: toPublicLoungeSubscription(sub),
+        resumed: false,
+      };
+    }
+
+    const snapshot = await this.stripeGateway.resumeCancelingSubscription(sub.stripeSubscriptionId);
+    await this.billingRepository.applyStripeSubscriptionSnapshot({
+      uid,
+      snapshot,
+      userTimezone: user.timezone,
+      now: new Date(),
     });
-    return { portalUrl: created.url };
+    const synced = await this.billingRepository.syncLazySubscriptionState(uid, user.timezone);
+    if (
+      snapshot.status === 'canceled' ||
+      snapshot.status === 'incomplete_expired' ||
+      synced.subscription.status === 'CANCELED'
+    ) {
+      throw new LoungeConflictError('Subscription has already ended; please subscribe again', {
+        code: 'SUBSCRIPTION_ALREADY_CANCELED',
+      });
+    }
+
+    loungeLogger.info(
+      'Resumed cancel-scheduled Private Lounge Stripe subscription',
+      {
+        uid,
+        subscriptionId: sub.stripeSubscriptionId,
+        currentPeriodEnd: synced.subscription.currentPeriodEnd,
+      },
+      traceHeader,
+    );
+    return {
+      subscription: toPublicLoungeSubscription(synced.subscription),
+      resumed: true,
+    };
   }
 
   /** Shared idempotent fulfillment logic for Checkout Verify and `checkout.session.completed` webhook. */

@@ -132,6 +132,22 @@ export class LoungeBillingController {
     }
   }
 
+  /** Handles `POST /api/v1/lounge/billing/subscription/resume`. */
+  public async resumeSubscription(req: LoungeAuthenticatedRequest, res: Response): Promise<void> {
+    const traceHeader = extractTraceHeader(req);
+    try {
+      const { uid } = requireLoungeIdentity(req);
+      const geo = resolveClientGeo(req.headers as Readonly<Record<string, unknown>>, {
+        trustedGeoHeader: this.trustedGeoHeader,
+        defaultCountryCode: this.defaultGeoCountryCode,
+      });
+      const result = await this.billingUseCase.resumeSubscription(uid, geo, traceHeader);
+      res.status(200).json(result);
+    } catch (err) {
+      handleLoungeControllerError(res, err, 'POST /billing/subscription/resume', traceHeader);
+    }
+  }
+
   /** Handles `POST /api/v1/lounge/billing/eu-withdrawal`. */
   public async withdrawEu(req: LoungeAuthenticatedRequest, res: Response): Promise<void> {
     const traceHeader = extractTraceHeader(req);

@@ -12,39 +12,84 @@ export function createFirebaseIdentityClient(
   projectId: string,
   tenantId?: string,
   appName = 'lounge-bff-auth',
+  serviceAccountId?: string,
 ): IFirebaseIdentityClient {
   let app: App;
   const existing = getApps().find((candidate) => candidate.name === appName);
   if (existing) {
     app = existing;
   } else {
+    const appOptions: { projectId?: string; serviceAccountId?: string } = {};
+    if (projectId) {
+      appOptions.projectId = projectId;
+    }
+    if (serviceAccountId) {
+      appOptions.serviceAccountId = serviceAccountId;
+    }
     app =
-      getApps().length > 0 && !projectId
+      getApps().length > 0 && !projectId && !serviceAccountId
         ? getApp()
-        : initializeApp(projectId ? { projectId } : undefined, appName);
+        : initializeApp(Object.keys(appOptions).length > 0 ? appOptions : undefined, appName);
   }
   const baseAuth: Auth = getAuth(app);
   return tenantId ? baseAuth.tenantManager().authForTenant(tenantId) : baseAuth;
 }
+
+const SAFE_X_USER_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+const FALLBACK_AVATAR_PATH = 'assets/gemitec_icon.svg';
 
 function readStringClaim(record: Readonly<Record<string, unknown>>, key: string): string | undefined {
   const value = record[key];
   return typeof value === 'string' && value.trim().length > 0 ? value.trim() : undefined;
 }
 
+function sanitizeHttpsAvatarUrl(raw: string | undefined): string {
+  if (!raw) {
+    return FALLBACK_AVATAR_PATH;
+  }
+  if (raw === FALLBACK_AVATAR_PATH) {
+    return FALLBACK_AVATAR_PATH;
+  }
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+  } catch {
+    // Reject non-URL / non-HTTPS picture claims safely to default crest.
+  }
+  return FALLBACK_AVATAR_PATH;
+}
+
 function extractTwitterProviderId(decoded: DecodedIdToken): string | undefined {
   const firebaseMeta = decoded.firebase as
-    | { readonly identities?: Readonly<Record<string, unknown>> }
+    | {
+        readonly identities?: Readonly<Record<string, unknown>>;
+        readonly sign_in_provider?: unknown;
+      }
     | undefined;
   const identities = firebaseMeta?.identities;
   if (identities && Array.isArray(identities['twitter.com'])) {
     const first = identities['twitter.com'][0];
-    if (typeof first === 'string' && first.trim().length > 0) {
-      return first.trim();
+    if (typeof first === 'string') {
+      const trimmed = first.trim();
+      if (trimmed.length > 0 && SAFE_X_USER_ID_PATTERN.test(trimmed)) {
+        return trimmed;
+      }
     }
   }
-  const claims = decoded as Readonly<Record<string, unknown>>;
-  return readStringClaim(claims, 'xUserId');
+  if (firebaseMeta?.sign_in_provider === 'custom') {
+    const claims = decoded as Readonly<Record<string, unknown>>;
+    const customXUserId = readStringClaim(claims, 'xUserId');
+    if (
+      customXUserId &&
+      SAFE_X_USER_ID_PATTERN.test(customXUserId) &&
+      decoded.uid === `x_${customXUserId}`
+    ) {
+      return customXUserId;
+    }
+  }
+  return undefined;
 }
 
 function normalizeHandle(raw: string | undefined, fallbackUid: string): string {
@@ -91,7 +136,7 @@ export class FirebaseLoungeAuthVerifier implements ILoungeAuthVerifierPort {
       readStringClaim(claims, 'name') ??
       readStringClaim(claims, 'xHandle') ??
       `Member ${decoded.uid.slice(0, 6)}`;
-    const avatarUrl = readStringClaim(claims, 'picture') ?? 'assets/gemitec_icon.svg';
+    const avatarUrl = sanitizeHttpsAvatarUrl(readStringClaim(claims, 'picture'));
 
     return {
       uid: decoded.uid,

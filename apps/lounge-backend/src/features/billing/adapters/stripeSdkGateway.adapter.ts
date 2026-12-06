@@ -1,6 +1,10 @@
 import Stripe from 'stripe';
 import type { LoungeCurrency, LoungePortalFlow } from '@rebecca/types';
-import { LoungeAuthError, LoungeNotFoundError } from '../../../utils/errors';
+import {
+  LoungeAuthError,
+  LoungeConflictError,
+  LoungeNotFoundError,
+} from '../../../utils/errors';
 import type {
   CreateLoungeStripeCheckoutInput,
   ILoungeStripeGatewayPort,
@@ -80,10 +84,33 @@ function isStripeResourceMissing(err: unknown): boolean {
   return code === 'resource_missing' || statusCode === 404;
 }
 
+function isStripeAlreadyCancelingError(err: unknown): boolean {
+  if (typeof err !== 'object' || err === null) {
+    return false;
+  }
+  const statusCode = (err as { readonly statusCode?: unknown }).statusCode;
+  const type = (err as { readonly type?: unknown }).type;
+  const message = (err as { readonly message?: unknown }).message;
+  return (
+    (statusCode === 400 || type === 'StripeInvalidRequestError') &&
+    typeof message === 'string' &&
+    /already set to be canceled|already canceled/i.test(message)
+  );
+}
+
 function mapStripeSubscription(sub: Stripe.Subscription): LoungeStripeSubscriptionSnapshot {
   const periodEndUnix = sub.items.data[0]?.current_period_end;
+  const hasScheduledCancelAt =
+    typeof sub.cancel_at === 'number' && Number.isFinite(sub.cancel_at) && sub.cancel_at > 0;
+  const effectivePeriodEndUnix =
+    hasScheduledCancelAt &&
+    typeof periodEndUnix === 'number' &&
+    Number.isFinite(periodEndUnix) &&
+    periodEndUnix > 0
+      ? Math.min(periodEndUnix, sub.cancel_at as number)
+      : periodEndUnix;
   const currentPeriodEndIso = requireUnixTimestampIso(
-    periodEndUnix,
+    effectivePeriodEndUnix,
     'subscription.items.data[0].current_period_end',
   );
   if (!Object.prototype.hasOwnProperty.call(STRIPE_SUBSCRIPTION_STATUS_MAP, sub.status)) {
@@ -101,12 +128,13 @@ function mapStripeSubscription(sub: Stripe.Subscription): LoungeStripeSubscripti
     throw new Error(`Stripe subscription "${sub.id}" is missing customer identifier`);
   }
   const currency = optionalSupportedCurrency(sub.currency, 'subscription.currency');
+  const isTerminalCanceled = sub.status === 'canceled' || sub.status === 'incomplete_expired';
 
   return {
     id: sub.id,
     customerId,
     status: STRIPE_SUBSCRIPTION_STATUS_MAP[sub.status],
-    cancelAtPeriodEnd: Boolean(sub.cancel_at_period_end),
+    cancelAtPeriodEnd: !isTerminalCanceled && Boolean(sub.cancel_at_period_end || hasScheduledCancelAt),
     currentPeriodEndIso,
     ...(latestInvoiceId ? { latestInvoiceId } : {}),
     ...(scheduleId ? { scheduleId } : {}),
@@ -211,6 +239,7 @@ export class StripeSdkGatewayAdapter implements ILoungeStripeGatewayPort {
         submit: { message: submitMessage },
       },
       automatic_tax: { enabled: false },
+      managed_payments: { enabled: false },
       ...(input.allowPromotionCodes ? { allow_promotion_codes: true } : {}),
       ...(input.mode === 'subscription'
         ? { subscription_data: { metadata } }
@@ -339,8 +368,18 @@ export class StripeSdkGatewayAdapter implements ILoungeStripeGatewayPort {
           : {}),
     };
 
-    const created = await this.stripe.billingPortal.sessions.create(portalParams);
-    return { url: created.url };
+    try {
+      const created = await this.stripe.billingPortal.sessions.create(portalParams);
+      return { url: created.url };
+    } catch (err) {
+      if (params.flow === 'subscription_cancel' && isStripeAlreadyCancelingError(err)) {
+        throw new LoungeConflictError('Subscription is already scheduled for cancellation', {
+          code: 'SUBSCRIPTION_ALREADY_CANCELING',
+          cause: err,
+        });
+      }
+      throw err;
+    }
   }
 
   public async retrieveSubscription(
@@ -351,6 +390,43 @@ export class StripeSdkGatewayAdapter implements ILoungeStripeGatewayPort {
         expand: ['schedule', 'latest_invoice'],
       });
       return mapStripeSubscription(sub);
+    } catch (err) {
+      if (isStripeResourceMissing(err)) {
+        throw new LoungeNotFoundError(`Stripe subscription "${subscriptionId}" was not found`, {
+          cause: err,
+        });
+      }
+      throw err;
+    }
+  }
+
+  public async resumeCancelingSubscription(
+    subscriptionId: string,
+  ): Promise<LoungeStripeSubscriptionSnapshot> {
+    try {
+      const current = await this.stripe.subscriptions.retrieve(subscriptionId, {
+        expand: ['schedule', 'latest_invoice'],
+      });
+      if (current.status === 'canceled' || current.status === 'incomplete_expired') {
+        return mapStripeSubscription(current);
+      }
+
+      let updated: Stripe.Subscription = current;
+      // Clear cancel_at_period_end and cancel_at in separate update calls because Stripe rejects
+      // specifying both mutually-exclusive fields in a single subscriptions.update request.
+      if (updated.cancel_at_period_end) {
+        updated = await this.stripe.subscriptions.update(subscriptionId, {
+          cancel_at_period_end: false,
+          expand: ['schedule', 'latest_invoice'],
+        });
+      }
+      if (typeof updated.cancel_at === 'number' && Number.isFinite(updated.cancel_at) && updated.cancel_at > 0) {
+        updated = await this.stripe.subscriptions.update(subscriptionId, {
+          cancel_at: '',
+          expand: ['schedule', 'latest_invoice'],
+        });
+      }
+      return mapStripeSubscription(updated);
     } catch (err) {
       if (isStripeResourceMissing(err)) {
         throw new LoungeNotFoundError(`Stripe subscription "${subscriptionId}" was not found`, {

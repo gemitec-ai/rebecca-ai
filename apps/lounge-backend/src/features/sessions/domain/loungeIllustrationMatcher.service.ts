@@ -66,17 +66,20 @@ export class LoungeIllustrationMatcherService implements ILoungeIllustrationMatc
       recentAssetIds,
       3,
     );
-    for (const candidate of candidates) {
-      const isRelevant = await this.imageMatcher.verifyImageRelevance({
-        candidateCaption: candidate.caption,
-        replyText: request.replyText,
-        thought: request.thought,
-        onTokenUsage: request.onTokenUsage,
-      });
-      if (isRelevant) {
-        return candidate;
-      }
+    if (candidates.length === 0) {
+      return null;
     }
-    return null;
+    const relevanceResults = await Promise.all(
+      candidates.map((candidate) =>
+        this.imageMatcher.verifyImageRelevance({
+          candidateCaption: candidate.caption,
+          replyText: request.replyText,
+          thought: request.thought,
+          onTokenUsage: request.onTokenUsage,
+        }),
+      ),
+    );
+    const firstApprovedIndex = relevanceResults.findIndex(Boolean);
+    return firstApprovedIndex >= 0 ? candidates[firstApprovedIndex] : null;
   }
 }

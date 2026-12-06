@@ -43,7 +43,6 @@ export interface CreateLoungeUserWithConsentInput {
   readonly avatarUrl: string;
   readonly disclaimerConsent: LoungeUserDisclaimerConsent;
   readonly onboardingCompleted: boolean;
-  readonly allowServiceImprovementAnalytics: boolean;
   readonly language?: LoungeLanguage;
   readonly timezone?: string;
   readonly countryCode?: string;
@@ -78,7 +77,7 @@ export interface ILoungeAuthRepository {
    */
   recordLoginTimestamp(uid: string, timestampIso: string): Promise<void>;
   /**
-   * Updates user locale, onboarding status, or service-analytics consent transactionally.
+   * Updates user locale and onboarding status transactionally.
    *
    * @throws LoungeNotFoundError When user document does not exist (`404`).
    */
@@ -87,7 +86,6 @@ export interface ILoungeAuthRepository {
     language?: LoungeLanguage,
     timezone?: string,
     onboardingCompleted?: boolean,
-    allowServiceImprovementAnalytics?: boolean,
   ): Promise<LoungeUserDoc>;
   /**
    * Records accepted legal disclaimer version transactionally.
@@ -235,7 +233,6 @@ export class LoungeAuthRepository implements ILoungeAuthRepository {
         language,
         timezone,
         onboardingCompleted: input.onboardingCompleted,
-        allowServiceImprovementAnalytics: input.allowServiceImprovementAnalytics,
         ...(input.countryCode !== undefined ? { countryCode: input.countryCode } : {}),
         ...(input.isEeaResident !== undefined ? { isEeaResident: input.isEeaResident } : {}),
         ...(input.preferredCurrency !== undefined
@@ -345,13 +342,12 @@ export class LoungeAuthRepository implements ILoungeAuthRepository {
     });
   }
 
-  /** Persists updated language, IANA timezone, onboarding completion, or analytics opt-out on `lounge_users`. */
+  /** Persists updated language, IANA timezone, or onboarding completion on `lounge_users`. */
   public async updateUserPreferences(
     uid: string,
     language?: LoungeLanguage,
     timezone?: string,
     onboardingCompleted?: boolean,
-    allowServiceImprovementAnalytics?: boolean,
   ): Promise<LoungeUserDoc> {
     assertLoungeRecordOwnedByUid({ uid }, uid, COLLECTIONS.LOUNGE_USERS);
     const ref = this.collections.loungeUsers.doc(uid);
@@ -366,9 +362,6 @@ export class LoungeAuthRepository implements ILoungeAuthRepository {
         ...(language !== undefined ? { language } : {}),
         ...(timezone !== undefined ? { timezone } : {}),
         ...(onboardingCompleted !== undefined ? { onboardingCompleted } : {}),
-        ...(allowServiceImprovementAnalytics !== undefined
-          ? { allowServiceImprovementAnalytics }
-          : {}),
         updatedAt: new Date().toISOString(),
       };
       tx.set(ref, updated);

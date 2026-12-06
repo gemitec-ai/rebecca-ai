@@ -9,7 +9,7 @@ import { parseSupportedLoungeLanguage, parseValidIanaTimezone } from '../../../u
 
 /**
  * Validates and whitelists user preference update payloads (`language`, `timezone`,
- * `completeOnboarding`, and `allowServiceImprovementAnalytics`).
+ * and `completeOnboarding`).
  *
  * @throws LoungeValidationError When payload is non-object, empty, or contains invalid values.
  */
@@ -37,23 +37,13 @@ export function parseAndValidatePreferencesRequest(
     result.completeOnboarding = candidate['completeOnboarding'];
   }
 
-  if (candidate['allowServiceImprovementAnalytics'] !== undefined) {
-    if (typeof candidate['allowServiceImprovementAnalytics'] !== 'boolean') {
-      throw new LoungeValidationError(
-        'Field "allowServiceImprovementAnalytics" must be a boolean',
-      );
-    }
-    result.allowServiceImprovementAnalytics = candidate['allowServiceImprovementAnalytics'];
-  }
-
   if (
     result.language === undefined &&
     result.timezone === undefined &&
-    result.completeOnboarding === undefined &&
-    result.allowServiceImprovementAnalytics === undefined
+    result.completeOnboarding === undefined
   ) {
     throw new LoungeValidationError(
-      'At least one preference field ("language", "timezone", "completeOnboarding", or "allowServiceImprovementAnalytics") must be provided',
+      'At least one preference field ("language", "timezone", or "completeOnboarding") must be provided',
     );
   }
 

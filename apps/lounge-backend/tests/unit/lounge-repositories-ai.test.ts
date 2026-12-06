@@ -441,6 +441,7 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
         verifyIdToken: jest.fn(),
         revokeRefreshTokens: jest.fn(),
         deleteUser: jest.fn(),
+        createCustomToken: jest.fn(),
       };
       const verifier = new FirebaseLoungeAuthVerifier(mockAuth, false);
       mockAuth.verifyIdToken.mockResolvedValueOnce({
@@ -463,6 +464,42 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
       // Missing X provider identity throws 403 in non-emulator mode
       mockAuth.verifyIdToken.mockResolvedValueOnce({ uid: 'u_no_x', firebase: { identities: {} } });
       await expect(verifier.verifyBearerToken('tok-2')).rejects.toMatchObject({ statusCode: 403 });
+
+      // Valid custom-token X OAuth 2.0 identity enforces uid === "x_" + xUserId and sanitizes non-HTTPS picture
+      mockAuth.verifyIdToken.mockResolvedValueOnce({
+        uid: 'x_2068292355',
+        xUserId: '2068292355',
+        xHandle: '@example_user',
+        name: 'Example User',
+        picture: 'http://insecure.example.com/avatar.jpg',
+        firebase: { sign_in_provider: 'custom' },
+      });
+      const verifiedCustom = await verifier.verifyBearerToken('tok-custom-ok');
+      expect(verifiedCustom).toEqual({
+        uid: 'x_2068292355',
+        xUserId: '2068292355',
+        xHandle: '@example_user',
+        displayName: 'Example User',
+        avatarUrl: 'assets/gemitec_icon.svg',
+      });
+
+      // Rejects custom claims when uid does not match "x_" + xUserId or sign_in_provider !== 'custom'
+      mockAuth.verifyIdToken.mockResolvedValueOnce({
+        uid: 'x_different_uid',
+        xUserId: '2068292355',
+        firebase: { sign_in_provider: 'custom' },
+      });
+      await expect(verifier.verifyBearerToken('tok-custom-mismatch')).rejects.toMatchObject({
+        statusCode: 403,
+      });
+      mockAuth.verifyIdToken.mockResolvedValueOnce({
+        uid: 'x_2068292355',
+        xUserId: '2068292355',
+        firebase: { sign_in_provider: 'google.com' },
+      });
+      await expect(verifier.verifyBearerToken('tok-wrong-provider')).rejects.toMatchObject({
+        statusCode: 403,
+      });
 
       // Signature failure throws 401
       mockAuth.verifyIdToken.mockRejectedValueOnce(new Error('expired'));
@@ -605,7 +642,6 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
         avatarUrl: 'assets/gemitec_icon.svg',
         disclaimerConsent: createConsent(1),
         onboardingCompleted: false,
-        allowServiceImprovementAnalytics: true,
         preferredCurrency: 'JPY',
       });
       expect(created.uid).toBe('uid_repo_1');
@@ -627,7 +663,6 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
           avatarUrl: 'assets/gemitec_icon.svg',
           disclaimerConsent: createConsent(1),
           onboardingCompleted: false,
-          allowServiceImprovementAnalytics: true,
         }),
       ).rejects.toMatchObject({ statusCode: 409 });
 
@@ -637,9 +672,9 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
         'en',
         'UTC',
         true,
-        false,
       );
-      expect(updatedPrefs.allowServiceImprovementAnalytics).toBe(false);
+      expect(updatedPrefs.language).toBe('en');
+      expect(updatedPrefs.onboardingCompleted).toBe(true);
       await authRepo.updateUserDisclaimerConsent('uid_repo_1', createConsent(2));
       await authRepo.updateUserStatus('uid_repo_1', 'ACTIVE');
 
@@ -771,7 +806,6 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
         language: 'ja',
         timezone: 'Asia/Tokyo',
         onboardingCompleted: true,
-        allowServiceImprovementAnalytics: true,
         disclaimerConsent: createConsent(1),
         createdAt: '2026-11-24T00:00:00.000Z',
         updatedAt: '2026-11-24T00:00:00.000Z',
@@ -850,7 +884,6 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
         category: 'EPISODE',
         summary: 'Loves pour-over coffee',
         embedding: [1, 0, 0],
-        salienceScore: 0.9,
         episodicEntries: [{ role: 'user', content: 'I love coffee', timestamp: '2026-11-24T00:01:00.000Z' }],
       });
 
@@ -867,7 +900,6 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
         category: 'PREFERENCE',
         summary: 'Matcha over espresso',
         embedding: [0, 1, 0],
-        salienceScore: 0.8,
         episodicEntries: [],
       });
       const fallbackHits = await emuRepo.searchPrivateRagMemoriesByVector('uid_emu_rag', [0, 1, 0], 3);
@@ -1040,8 +1072,8 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
       const geminiAdapter = new GeminiLoungeAiAdapter(
         {
           apiKey: 'test-gemini-key',
-          chatModel: 'gemini-3.1-flash-lite',
-          searchModel: 'gemini-3.1-flash-lite',
+          chatModel: 'gemini-3.5-flash-lite',
+          searchModel: 'gemini-3.5-flash-lite',
           embeddingModel: 'gemini-embedding-2',
           maxOutputTokens: 450,
           activePersonaId: 'rebecca',
@@ -1101,11 +1133,11 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
       expect(reply.replyText).toBe('東京は18℃で晴れみたいだよ！');
       expect(reply.tokenUsage.totalTokens).toBe(70);
 
-      // Verify ReAct tool round separated tools from responseSchema
+      // Verify ReAct tool round combines tools with structured responseSchema for single-turn completion
       const toolRoundCallConfig = generateContent.mock.calls[3][0].config;
       expect(toolRoundCallConfig.tools).toBeDefined();
-      expect(toolRoundCallConfig.responseSchema).toBeUndefined();
-      expect(toolRoundCallConfig.responseMimeType).toBeUndefined();
+      expect(toolRoundCallConfig.responseSchema).toBeDefined();
+      expect(toolRoundCallConfig.responseMimeType).toBe('application/json');
       const synthesisCallConfig = generateContent.mock.calls[5][0].config;
       expect(synthesisCallConfig.responseMimeType).toBe('application/json');
       expect(synthesisCallConfig.responseSchema).toBeDefined();
@@ -1143,7 +1175,6 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
         language: 'ja',
         timezone: 'Asia/Tokyo',
         onboardingCompleted: true,
-        allowServiceImprovementAnalytics: true,
         coreProfile: { interests: [] },
         episodicBuffer: [
           { role: 'user', content: 'I started learning piano!', timestamp: '2026-11-24T00:00:00.000Z' },
@@ -1302,6 +1333,13 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
         imageUrl: 'assets/a1.webp',
         unlocked: false,
       });
+      await prodCols.loungeGallery.doc('uid_g_a0').set({
+        id: 'uid_g_a0',
+        uid: 'uid_g',
+        assetId: 'a0',
+        imageUrl: 'assets/a0.webp',
+        unlocked: false,
+      });
       await prodCols.loungeGallery.doc('uid_g_a2').set({
         id: 'uid_g_a2',
         uid: 'uid_g',
@@ -1320,8 +1358,40 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
         unlockedAt: '2026-11-24T00:00:00.000Z',
         sourceSessionId: 'uid_g',
       });
+      // Doc ID `uid_g_z0` sorts after `uid_g_a3` lexicographically, proving `unlockedAt` ASC controls order.
+      await prodCols.loungeGallery.doc('uid_g_z0').set({
+        id: 'uid_g_z0',
+        uid: 'uid_g',
+        assetId: 'z0',
+        imageUrl: 'assets/z0.webp',
+        unlocked: true,
+        unlockedAt: '2026-11-20T00:00:00.000Z',
+        sourceSessionId: 'uid_g',
+      });
       const sortedGallery = await galleryRepo.listGalleryByUid('uid_g', { page: 1, limit: 10 });
-      expect(sortedGallery.data.map((item) => item.assetId)).toEqual(['a3', 'a2', 'a1']);
+      expect(sortedGallery.data.map((item) => item.assetId)).toEqual(['z0', 'a2', 'a3', 'a0', 'a1']);
+
+      // Verify offset pagination spanning unlocked -> locked boundary and locked-only tail page
+      const sortedOffsetPage1 = await galleryRepo.listGalleryByUid('uid_g', { page: 1, limit: 4 });
+      expect(sortedOffsetPage1.data.map((item) => item.assetId)).toEqual(['z0', 'a2', 'a3', 'a0']);
+      expect(sortedOffsetPage1.meta.hasMore).toBe(true);
+      const sortedOffsetPage2 = await galleryRepo.listGalleryByUid('uid_g', { page: 2, limit: 4 });
+      expect(sortedOffsetPage2.data.map((item) => item.assetId)).toEqual(['a1']);
+      expect(sortedOffsetPage2.meta.hasMore).toBe(false);
+
+      // Verify cursor pagination across unlocked -> locked boundary and starting from a locked cursor
+      const cursorBoundary = await galleryRepo.listGalleryByUid('uid_g', {
+        limit: 2,
+        cursor: 'uid_g_a2',
+      });
+      expect(cursorBoundary.data.map((item) => item.assetId)).toEqual(['a3', 'a0']);
+      expect(cursorBoundary.meta.hasMore).toBe(true);
+      const cursorFromLocked = await galleryRepo.listGalleryByUid('uid_g', {
+        limit: 2,
+        cursor: cursorBoundary.meta.nextCursor ?? undefined,
+      });
+      expect(cursorFromLocked.data.map((item) => item.assetId)).toEqual(['a1']);
+      expect(cursorFromLocked.meta.hasMore).toBe(false);
 
       const xRagMap = new Map<string, Record<string, unknown>>();
       xRagMap.set('xrag_1', {
@@ -1414,8 +1484,8 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
       const geminiNoTool = new GeminiLoungeAiAdapter(
         {
           apiKey: 'test-gemini',
-          chatModel: 'gemini-3.1-flash-lite',
-          searchModel: 'gemini-3.1-flash-lite',
+          chatModel: 'gemini-3.5-flash-lite',
+          searchModel: 'gemini-3.5-flash-lite',
           embeddingModel: 'gemini-embedding-2',
           maxOutputTokens: 450,
           activePersonaId: 'rebecca',
@@ -1473,7 +1543,6 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
               category: 'PREFERENCE',
               summary: 'Prefers Earl Grey tea',
               embedding: [1, 0, 0],
-              salienceScore: 0.9,
               createdAt: '2026-11-24T00:00:00.000Z',
               updatedAt: '2026-11-24T00:00:00.000Z',
             },
@@ -1586,6 +1655,7 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
       };
       const authRepo = new LoungeAuthRepository(firestore, cols, keyring, authMock);
       const galleryRepo = new LoungeGalleryRepository(firestore, cols);
+      const sessionRepo = new LoungeSessionRepository(firestore, cols);
 
       // recordLoginTimestamp rejects SUSPENDED account & preserves concurrent fields
       await authRepo.createUserWithConsent({
@@ -1596,7 +1666,6 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
         avatarUrl: 'assets/gemitec_icon.svg',
         disclaimerConsent: createConsent(1),
         onboardingCompleted: true,
-        allowServiceImprovementAnalytics: true,
       });
       await authRepo.updateUserStatus('uid_b_1', 'SUSPENDED');
       await expect(
@@ -1611,11 +1680,19 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
         await galleryRepo.unlockGalleryItem('uid_missing', 'img_s', 'assets/s.webp', 'uid_missing'),
       ).toBeNull();
 
-      // Gallery cursor pagination and AssetStatus.SUCCESS allowlist
+      // Gallery cursor pagination, AssetStatus.SUCCESS allowlist, and write-time TOCTOU guards
       await authRepo.updateUserStatus('uid_b_1', 'ACTIVE');
-      await cols.images.doc('img_ok').set({
-        url: 'assets/ok.webp',
-        caption: 'ok',
+      await cols.images.doc('img_1').set({
+        url: 'assets/1.webp',
+        caption: 'ok 1',
+        status: AssetStatus.SUCCESS,
+        embedding: [1, 0, 0],
+        lastUsedAt: null,
+        useCount: 0,
+      });
+      await cols.images.doc('img_2').set({
+        url: 'assets/2.webp',
+        caption: 'ok 2',
         status: AssetStatus.SUCCESS,
         embedding: [1, 0, 0],
         lastUsedAt: null,
@@ -1629,17 +1706,127 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
         lastUsedAt: null,
         useCount: 0,
       });
+
+      // TOCTOU guard: unlocking a deleted or non-SUCCESS asset must return null without persisting
+      expect(
+        await galleryRepo.unlockGalleryItem('uid_b_1', 'img_deleted', 'assets/del.webp', 'uid_b_1'),
+      ).toBeNull();
+      expect(
+        await galleryRepo.unlockGalleryItem(
+          'uid_b_1',
+          'img_unknown_status',
+          'assets/unknown.webp',
+          'uid_b_1',
+        ),
+      ).toBeNull();
+
+      // TOCTOU guard: appendMessagePair strips image attachment if asset was concurrently deleted
+      const strippedTurn = await sessionRepo.appendMessagePair({
+        uid: 'uid_b_1',
+        sessionId: 'uid_b_1',
+        userContent: 'Show me a deleted pic',
+        userEmotion: 'NEUTRAL',
+        assistantContent: 'Here is my text reply anyway',
+        assistantEmotion: 'HAPPY',
+        assistantTokenUsage: { promptTokens: 10, candidatesTokens: 5, totalTokens: 15 },
+        imageAssetId: 'img_deleted',
+        imageUrl: 'assets/del.webp',
+      });
+      expect(strippedTurn.assistantMessage.content).toBe('Here is my text reply anyway');
+      expect(strippedTurn.assistantMessage.imageAssetId).toBeUndefined();
+      expect(strippedTurn.assistantMessage.imageUrl).toBeUndefined();
+
+      // Valid SUCCESS asset is attached cleanly on appendMessagePair
+      const attachedTurn = await sessionRepo.appendMessagePair({
+        uid: 'uid_b_1',
+        sessionId: 'uid_b_1',
+        userContent: 'Show me an active pic',
+        userEmotion: 'NEUTRAL',
+        assistantContent: 'Here you go!',
+        assistantEmotion: 'HAPPY',
+        assistantTokenUsage: { promptTokens: 10, candidatesTokens: 5, totalTokens: 15 },
+        imageAssetId: 'img_1',
+        imageUrl: 'assets/1.webp',
+      });
+      expect(attachedTurn.assistantMessage.imageAssetId).toBe('img_1');
+      expect(attachedTurn.assistantMessage.imageUrl).toBe('assets/1.webp');
+
       await galleryRepo.unlockGalleryItem('uid_b_1', 'img_1', 'assets/1.webp', 'uid_b_1');
       await galleryRepo.unlockGalleryItem('uid_b_1', 'img_2', 'assets/2.webp', 'uid_b_1');
       const gPage1 = await galleryRepo.listGalleryByUid('uid_b_1', { limit: 1 });
       expect(gPage1.meta.hasMore).toBe(true);
       expect(gPage1.summary.totalCount).toBe(2);
+      expect(gPage1.data[0].assetId).toBe('img_1');
       const gPage2 = await galleryRepo.listGalleryByUid('uid_b_1', {
         limit: 1,
         cursor: gPage1.meta.nextCursor ?? undefined,
       });
       expect(gPage2.data).toHaveLength(1);
+      expect(gPage2.data[0].assetId).toBe('img_2');
       expect(gPage2.data[0].id).not.toBe(gPage1.data[0].id);
+
+      // Locked catalog placeholder synthesis when readyCatalogCount > unlockedCount
+      for (const id of ['img_ok_3', 'img_ok_4', 'img_ok_5']) {
+        await cols.images.doc(id).set({
+          url: `assets/${id}.webp`,
+          caption: id,
+          status: AssetStatus.SUCCESS,
+          embedding: [1, 0, 0],
+          lastUsedAt: null,
+          useCount: 0,
+        });
+      }
+      const catalogPage1 = await galleryRepo.listGalleryByUid('uid_b_1', { page: 1, limit: 3 });
+      expect(catalogPage1.summary).toEqual({ unlockedCount: 2, totalCount: 5 });
+      expect(catalogPage1.meta).toEqual({
+        totalItems: 5,
+        totalPages: 2,
+        currentPage: 1,
+        limit: 3,
+        nextCursor: null,
+        hasMore: true,
+      });
+      expect(catalogPage1.data.filter((item) => item.unlocked)).toHaveLength(2);
+      expect(catalogPage1.data[2]).toEqual({
+        id: 'uid_b_1_locked_3',
+        uid: 'uid_b_1',
+        assetId: 'locked_3',
+        imageUrl: '',
+        unlocked: false,
+      });
+
+      const catalogPage2 = await galleryRepo.listGalleryByUid('uid_b_1', { page: 2, limit: 3 });
+      expect(catalogPage2.meta).toEqual({
+        totalItems: 5,
+        totalPages: 2,
+        currentPage: 2,
+        limit: 3,
+        nextCursor: null,
+        hasMore: false,
+      });
+      expect(catalogPage2.data).toEqual([
+        {
+          id: 'uid_b_1_locked_4',
+          uid: 'uid_b_1',
+          assetId: 'locked_4',
+          imageUrl: '',
+          unlocked: false,
+        },
+        {
+          id: 'uid_b_1_locked_5',
+          uid: 'uid_b_1',
+          assetId: 'locked_5',
+          imageUrl: '',
+          unlocked: false,
+        },
+      ]);
+
+      const clampedCatalogPage = await galleryRepo.listGalleryByUid('uid_b_1', {
+        page: 99,
+        limit: 3,
+      });
+      expect(clampedCatalogPage.meta.currentPage).toBe(2);
+      expect(clampedCatalogPage.data).toHaveLength(2);
 
       // Dreaming cursor scan skips already-dreamed users (>pageSize) and merges concurrent buffer appends
       for (const id of ['u_01_done', 'u_02_done', 'u_03_pending']) {
@@ -1653,7 +1840,6 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
           language: 'ja',
           timezone: 'Asia/Tokyo',
           onboardingCompleted: true,
-          allowServiceImprovementAnalytics: true,
           coreProfile: { attributes: [] },
           episodicBuffer: [
             { role: 'user', content: `Turn for ${id}`, timestamp: '2026-11-24T01:00:00.000Z' },
@@ -1817,7 +2003,6 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
                 category: 'EPISODE',
                 summary: '   ',
                 embedding: [0.1, 0.2],
-                salienceScore: 0.5,
                 createdAt: '2026-01-01T00:00:00.000Z',
                 updatedAt: '2026-01-01T00:00:00.000Z',
               },
@@ -1828,7 +2013,6 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
                 category: 'EPISODE',
                 summary: 'Likes latte',
                 embedding: [0.1, 0.2],
-                salienceScore: 0.8,
                 createdAt: '2026-01-01T00:00:05.000Z',
                 updatedAt: '2026-01-01T00:00:05.000Z',
               },
@@ -1858,6 +2042,17 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
       });
 
       expect(composedEn.systemInstruction).toContain('[Recent Public X Posts (Chronological Reference)]');
+      expect(composedEn.systemInstruction).toContain(
+        '[1-on-1 Conversational Dynamics & Natural Turn-Taking]',
+      );
+      expect(
+        composedEn.systemInstruction.indexOf('[1-on-1 Conversational Dynamics & Natural Turn-Taking]'),
+      ).toBeGreaterThan(composedEn.systemInstruction.indexOf('[Dynamic Few-Shot Persona Anchors]'));
+      expect(
+        composedEn.systemInstruction.indexOf('[MANDATORY OUTPUT LANGUAGE LOCK (HIGHEST PRIORITY)]'),
+      ).toBeGreaterThan(
+        composedEn.systemInstruction.indexOf('[1-on-1 Conversational Dynamics & Natural Turn-Taking]'),
+      );
       expect(composedEn.initialTurns).toHaveLength(2);
       expect(composedEn.initialTurns[1]?.role).toBe('assistant');
       expect(embedderMock).not.toHaveBeenCalled();
@@ -1891,8 +2086,12 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
         embedQuery: embedderMock,
       });
       expect(composedJa.systemInstruction).toContain('プライベートラウンジ');
+      expect(composedJa.systemInstruction).toContain('【1対1 対話ダイナミクス・自然なキャッチボール原則】');
+      expect(
+        composedJa.systemInstruction.indexOf('【1対1 対話ダイナミクス・自然なキャッチボール原則】'),
+      ).toBeGreaterThan(composedJa.systemInstruction.indexOf('動的Few-Shotペルソナアンカー'));
       expect(composedJa.systemInstruction.indexOf('【出力言語固定・口調ポリシー（最優先）】')).toBeGreaterThan(
-        composedJa.systemInstruction.indexOf('動的Few-Shotペルソナアンカー'),
+        composedJa.systemInstruction.indexOf('【1対1 対話ダイナミクス・自然なキャッチボール原則】'),
       );
       expect(embedderMock).toHaveBeenCalledTimes(1);
 

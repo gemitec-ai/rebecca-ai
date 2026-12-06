@@ -49,6 +49,39 @@ paths:
               schema:
                 $ref: '#/components/schemas/LoungeRuntimeConfigDto'
 
+  /auth/x/exchange:
+    post:
+      summary: Exchange an X OAuth 2.0 PKCE authorization code for a Firebase Custom Token
+      security: []
+      description: |
+        Validates the authorization code, RFC 7636 PKCE verifier, and allowlisted callback redirect URI,
+        resolves read-only X user identity (`GET /2/users/me`), and mints a short-lived Firebase Custom Token.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoungeXOAuth2ExchangeRequestDto'
+      responses:
+        '200':
+          description: Verified X identity exchanged for Firebase Custom Token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoungeXOAuth2ExchangeResponseDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          description: Rate limit exceeded for X OAuth 2.0 authorization code exchange
+        '502':
+          description: Upstream X OAuth 2.0 token or profile lookup failure
+        '503':
+          description: X OAuth 2.0 flow is not configured on the server
+
   /auth/signup:
     post:
       summary: Register a Private Lounge user via X OAuth after scroll-verified disclaimer consent (1 account per X account)
@@ -380,6 +413,25 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
 
+  /billing/subscription/resume:
+    post:
+      summary: Clear scheduled end-of-period cancellation so recurring billing resumes at next renewal date (zero immediate charge)
+      responses:
+        '200':
+          description: Synchronized subscription state after clearing scheduled cancellation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoungeResumeSubscriptionResponseDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
   /billing/eu-withdrawal:
     post:
       summary: Execute Phase 2 EEA statutory 14-day electronic contract withdrawal
@@ -639,6 +691,11 @@ components:
         contactEmail:
           type: string
           nullable: true
+        xOAuth2ClientId:
+          type: string
+        xOAuth2AuthorizeEndpoint:
+          type: string
+          format: uri
     LoungeUserDisclaimerConsent:
       type: object
       required:
@@ -898,6 +955,26 @@ components:
         idToken:
           type: string
         xOAuthCode:
+          type: string
+    LoungeXOAuth2ExchangeRequestDto:
+      type: object
+      required: [code, codeVerifier, redirectUri]
+      properties:
+        code:
+          type: string
+          maxLength: 512
+        codeVerifier:
+          type: string
+          minLength: 43
+          maxLength: 128
+        redirectUri:
+          type: string
+          format: uri
+    LoungeXOAuth2ExchangeResponseDto:
+      type: object
+      required: [customToken]
+      properties:
+        customToken:
           type: string
     LoungeAuthSessionDto:
       type: object
@@ -1187,6 +1264,14 @@ components:
             expiresAt:
               type: string
               format: date-time
+    LoungeResumeSubscriptionResponseDto:
+      type: object
+      required: [subscription, resumed]
+      properties:
+        subscription:
+          $ref: '#/components/schemas/LoungeSubscription'
+        resumed:
+          type: boolean
     LoungeEuWithdrawalRequestDto:
       type: object
       required: [targetType, targetId, confirmedWithdrawal]

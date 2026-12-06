@@ -124,6 +124,13 @@ export interface ILoungeStripeGatewayPort extends IStripeCustomerWithdrawalClean
    * @throws LoungeNotFoundError When the Stripe Subscription does not exist.
    */
   retrieveSubscription(subscriptionId: string): Promise<LoungeStripeSubscriptionSnapshot>;
+  /**
+   * Clears scheduled end-of-period cancellation (`cancel_at_period_end` / `cancel_at`) on an active
+   * Stripe Subscription without creating any immediate charge.
+   *
+   * @throws LoungeNotFoundError When the Stripe Subscription does not exist.
+   */
+  resumeCancelingSubscription(subscriptionId: string): Promise<LoungeStripeSubscriptionSnapshot>;
   /** Lists paginated Stripe Charges belonging to `customerId`. */
   listCharges(params: {
     readonly customerId: string;

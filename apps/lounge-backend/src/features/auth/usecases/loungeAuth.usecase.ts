@@ -3,6 +3,8 @@ import {
   type LoungeAuthSessionDto,
   type LoungeLoginRequestDto,
   type LoungeSignUpRequestDto,
+  type LoungeXOAuth2ExchangeRequestDto,
+  type LoungeXOAuth2ExchangeResponseDto,
 } from '@rebecca/types';
 import { assertActiveLoungeUserStatus } from '../../../domain/loungeAccessPolicy';
 import { toPublicLoungeUser } from '../../../domain/loungeUser.domain';
@@ -18,10 +20,12 @@ import {
   LoungeValidationError,
 } from '../../../utils/errors';
 import { loungeLogger } from '../../../utils/logger';
+import type { IFirebaseIdentityClient } from '../ports/firebaseIdentity.port';
 import type {
   ILoungeAuthVerifierPort,
   LoungeVerifiedIdentity,
 } from '../ports/loungeAuthVerifier.port';
+import type { ILoungeXOAuth2Port } from '../ports/loungeXOAuth2.port';
 import type { ILoungeAuthRepository } from '../repositories/loungeAuth.repository';
 import {
   parseAndValidateLoginRequest,
@@ -50,6 +54,18 @@ export interface ILoungeAuthUseCase {
    * @throws LoungeValidationError When `uid` is empty or whitespace.
    */
   logout(uid: string, traceHeader?: string): Promise<void>;
+  /**
+   * Exchanges an X OAuth 2.0 PKCE authorization code for a Firebase Custom Token carrying
+   * verified X identity claims.
+   *
+   * @throws LoungeHttpError When X OAuth 2.0 is unconfigured (`503`) or upstream X APIs fail (`502`).
+   * @throws LoungeAuthError When X rejects the authorization code (`401`).
+   */
+  exchangeXOAuth2Code(
+    request: LoungeXOAuth2ExchangeRequestDto,
+    clientGeo?: ResolvedClientGeo,
+    traceHeader?: string,
+  ): Promise<LoungeXOAuth2ExchangeResponseDto>;
 }
 
 /**
@@ -69,6 +85,8 @@ export class LoungeAuthUseCase implements ILoungeAuthUseCase {
       phase2EeaEnabled: false,
       allowDefaultGeoFallback: true,
     },
+    private readonly xOAuth2Port?: ILoungeXOAuth2Port,
+    private readonly firebaseIdentityClient?: IFirebaseIdentityClient,
   ) {}
 
   /**
@@ -115,7 +133,6 @@ export class LoungeAuthUseCase implements ILoungeAuthUseCase {
         onboardingCompleted: false,
         language: sanitized.language,
         timezone: sanitized.timezone,
-        allowServiceImprovementAnalytics: !isEeaResident,
         ...(clientGeo
           ? {
               countryCode: clientGeo.countryCode,
@@ -166,6 +183,9 @@ export class LoungeAuthUseCase implements ILoungeAuthUseCase {
     if (!user) {
       throw new LoungeAuthError(401, 'Private Lounge user not registered');
     }
+    if (user.xUserId !== identity.xUserId) {
+      throw new LoungeAuthError(403, 'Authenticated X identity does not match registered account');
+    }
     assertGeoEligibleForPhase(clientGeo, this.geoPolicy, user.isEeaResident);
     assertActiveLoungeUserStatus(user);
 
@@ -196,6 +216,43 @@ export class LoungeAuthUseCase implements ILoungeAuthUseCase {
     }
     await this.authRepository.revokeSession(uid);
     loungeLogger.info('Revoked Private Lounge session credentials', { uid }, traceHeader);
+  }
+
+  /**
+   * Exchanges a validated X OAuth 2.0 PKCE code against X's read-only user lookup and mints
+   * a deterministic Firebase Custom Token (`uid = "x_" + xUserId`) with X identity claims.
+   *
+   * @throws LoungeHttpError When X OAuth 2.0 credentials or custom-token signer are unconfigured (`503`).
+   */
+  public async exchangeXOAuth2Code(
+    request: LoungeXOAuth2ExchangeRequestDto,
+    clientGeo?: ResolvedClientGeo,
+    traceHeader?: string,
+  ): Promise<LoungeXOAuth2ExchangeResponseDto> {
+    assertGeoEligibleForPhase(clientGeo, this.geoPolicy);
+    if (!this.xOAuth2Port || !this.firebaseIdentityClient) {
+      throw new LoungeHttpError(503, 'X OAuth 2.0 is not configured');
+    }
+    const profile = await this.xOAuth2Port.exchangeCodeForProfile(request);
+    const uid = `x_${profile.xUserId}`;
+    const claims = {
+      xUserId: profile.xUserId,
+      xHandle: `@${profile.username}`,
+      name: profile.name,
+      picture: profile.avatarUrl,
+    };
+
+    let customToken: string;
+    try {
+      customToken = await this.firebaseIdentityClient.createCustomToken(uid, claims);
+    } catch (err) {
+      throw new LoungeHttpError(500, 'Failed to mint authentication session token', {
+        cause: err,
+      });
+    }
+
+    loungeLogger.info('Exchanged X OAuth 2.0 code for Firebase custom token', { uid }, traceHeader);
+    return { customToken };
   }
 
   private async verifyIdentityToken(idToken: string): Promise<LoungeVerifiedIdentity> {

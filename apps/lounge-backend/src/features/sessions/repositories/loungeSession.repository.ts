@@ -7,6 +7,7 @@ import {
   type DbCollections,
 } from '@rebecca/db';
 import {
+  AssetStatus,
   toPublicLoungeMessage,
   type ConversationLogEntry,
   type LoungeEmotionState,
@@ -123,7 +124,6 @@ export interface ILoungeSessionRepository {
     readonly category: LoungeMemoryCategory;
     readonly summary: string;
     readonly embedding: readonly number[];
-    readonly salienceScore: number;
     readonly episodicEntries: ReadonlyArray<ConversationLogEntry>;
   }): Promise<void>;
   /** Permanently deletes session metadata, messages, and RAG memories owned by `uid`. */
@@ -139,7 +139,7 @@ export class LoungeSessionRepository implements ILoungeSessionRepository {
     private readonly firestore: Firestore,
     private readonly collections: Pick<
       DbCollections,
-      'loungeUsers' | 'loungeSessions' | 'loungeMessages' | 'loungeRagMemories'
+      'loungeUsers' | 'loungeSessions' | 'loungeMessages' | 'loungeRagMemories' | 'images'
     >,
     private readonly isEmulator: boolean = false,
   ) {}
@@ -366,59 +366,78 @@ export class LoungeSessionRepository implements ILoungeSessionRepository {
     };
 
     const trimmedThought = input.assistantThought?.trim();
-    const assistantMessage: LoungeMessageDoc = {
-      id: `msg_${nowMs + 1}_a_${crypto.randomUUID().slice(0, 8)}`,
-      sessionId: input.sessionId,
-      uid: input.uid,
-      role: 'ASSISTANT',
-      content: input.assistantContent,
-      ...(trimmedThought ? { thought: trimmedThought } : {}),
-      emotion: input.assistantEmotion,
-      ...(input.imageAssetId ? { imageAssetId: input.imageAssetId } : {}),
-      ...(input.imageUrl ? { imageUrl: input.imageUrl } : {}),
-      tokenUsage: input.assistantTokenUsage,
-      createdAt: assistantCreatedAt,
-    };
+    const assistantMessageId = `msg_${nowMs + 1}_a_${crypto.randomUUID().slice(0, 8)}`;
 
-    const session = await this.firestore.runTransaction(async (tx: Transaction) => {
-      const [userSnap, snap] = await Promise.all([tx.get(scoped.userDoc()), tx.get(sessionRef)]);
-      const userDoc = userSnap.data();
-      if (!userSnap.exists || !userDoc || userDoc.status !== 'ACTIVE') {
-        throw new LoungeAuthError(403, 'Private Lounge account is not active');
-      }
+    const { session, assistantMessage } = await this.firestore.runTransaction(
+      async (tx: Transaction) => {
+        const [userSnap, snap, imageSnap] = await Promise.all([
+          tx.get(scoped.userDoc()),
+          tx.get(sessionRef),
+          input.imageAssetId
+            ? tx.get(this.collections.images.doc(input.imageAssetId))
+            : Promise.resolve(null),
+        ]);
+        const userDoc = userSnap.data();
+        if (!userSnap.exists || !userDoc || userDoc.status !== 'ACTIVE') {
+          throw new LoungeAuthError(403, 'Private Lounge account is not active');
+        }
 
-      const existing = snap.data();
-      const baseSession: LoungeSessionDoc =
-        snap.exists && existing
-          ? scoped.assertOwned(existing, COLLECTIONS.LOUNGE_SESSIONS)
-          : {
-              id: input.uid,
-              uid: input.uid,
-              title: 'Private Lounge',
-              messageCount: 0,
-              currentEmotion: 'NEUTRAL',
-              publicXMemorySyncedAt: input.publicXMemorySyncedAt ?? userCreatedAt,
-              lastMessagePreview: '',
-              createdAt: userCreatedAt,
-              updatedAt: userCreatedAt,
-            };
+        const isAssetReady = Boolean(
+          input.imageAssetId &&
+            imageSnap?.exists &&
+            imageSnap.data()?.status === AssetStatus.SUCCESS,
+        );
 
-      const nextSession: LoungeSessionDoc = {
-        ...baseSession,
-        messageCount: baseSession.messageCount + 2,
-        currentEmotion: input.assistantEmotion,
-        lastMessagePreview: input.assistantContent.slice(0, 120),
-        ...(input.publicXMemorySyncedAt
-          ? { publicXMemorySyncedAt: input.publicXMemorySyncedAt }
-          : {}),
-        updatedAt: assistantCreatedAt,
-      };
+        const committedAssistantMessage: LoungeMessageDoc = {
+          id: assistantMessageId,
+          sessionId: input.sessionId,
+          uid: input.uid,
+          role: 'ASSISTANT',
+          content: input.assistantContent,
+          ...(trimmedThought ? { thought: trimmedThought } : {}),
+          emotion: input.assistantEmotion,
+          ...(isAssetReady && input.imageAssetId ? { imageAssetId: input.imageAssetId } : {}),
+          ...(isAssetReady && input.imageUrl ? { imageUrl: input.imageUrl } : {}),
+          tokenUsage: input.assistantTokenUsage,
+          createdAt: assistantCreatedAt,
+        };
 
-      tx.set(sessionRef, nextSession);
-      tx.set(this.collections.loungeMessages.doc(userMessage.id), userMessage);
-      tx.set(this.collections.loungeMessages.doc(assistantMessage.id), assistantMessage);
-      return nextSession;
-    });
+        const existing = snap.data();
+        const baseSession: LoungeSessionDoc =
+          snap.exists && existing
+            ? scoped.assertOwned(existing, COLLECTIONS.LOUNGE_SESSIONS)
+            : {
+                id: input.uid,
+                uid: input.uid,
+                title: 'Private Lounge',
+                messageCount: 0,
+                currentEmotion: 'NEUTRAL',
+                publicXMemorySyncedAt: input.publicXMemorySyncedAt ?? userCreatedAt,
+                lastMessagePreview: '',
+                createdAt: userCreatedAt,
+                updatedAt: userCreatedAt,
+              };
+
+        const nextSession: LoungeSessionDoc = {
+          ...baseSession,
+          messageCount: baseSession.messageCount + 2,
+          currentEmotion: input.assistantEmotion,
+          lastMessagePreview: input.assistantContent.slice(0, 120),
+          ...(input.publicXMemorySyncedAt
+            ? { publicXMemorySyncedAt: input.publicXMemorySyncedAt }
+            : {}),
+          updatedAt: assistantCreatedAt,
+        };
+
+        tx.set(sessionRef, nextSession);
+        tx.set(this.collections.loungeMessages.doc(userMessage.id), userMessage);
+        tx.set(
+          this.collections.loungeMessages.doc(committedAssistantMessage.id),
+          committedAssistantMessage,
+        );
+        return { session: nextSession, assistantMessage: committedAssistantMessage };
+      },
+    );
 
     return {
       session,
@@ -437,7 +456,6 @@ export class LoungeSessionRepository implements ILoungeSessionRepository {
     readonly category: LoungeMemoryCategory;
     readonly summary: string;
     readonly embedding: readonly number[];
-    readonly salienceScore: number;
     readonly episodicEntries: ReadonlyArray<ConversationLogEntry>;
   }): Promise<void> {
     assertLoungeRecordOwnedByUid({ uid: input.uid }, input.uid, COLLECTIONS.LOUNGE_RAG_MEMORIES);
@@ -452,7 +470,6 @@ export class LoungeSessionRepository implements ILoungeSessionRepository {
         category: input.category,
         summary: input.summary.trim(),
         embedding: [...input.embedding],
-        salienceScore: input.salienceScore,
         createdAt: nowIso,
         updatedAt: nowIso,
       };

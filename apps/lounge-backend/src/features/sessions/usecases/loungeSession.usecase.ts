@@ -15,6 +15,7 @@ import {
   type ResolvedClientGeo,
 } from '../../../utils/clientGeo';
 import {
+  LoungeAuthError,
   LoungeDisclaimerReconsentRequiredError,
   LoungeQuotaExhaustedError,
   normalizePaginationQuery,
@@ -147,12 +148,15 @@ export class LoungeSessionUseCase implements ILoungeSessionUseCase {
       clientGeo,
       this.geoPolicy,
     );
+    if (user.xUserId !== xUserId) {
+      throw new LoungeAuthError(403, 'Authenticated X identity does not match registered account');
+    }
     const existing = await this.sessionRepository.findSessionByUid(uid);
     if (existing) {
       return existing;
     }
     const snapshot = await this.publicXMemoryPort.readPublicXMemorySnapshot(
-      xUserId,
+      user.xUserId,
       [],
       user.timezone,
     );
@@ -224,6 +228,9 @@ export class LoungeSessionUseCase implements ILoungeSessionUseCase {
         clientGeo,
         this.geoPolicy,
       );
+      if (user.xUserId !== xUserId) {
+        throw new LoungeAuthError(403, 'Authenticated X identity does not match registered account');
+      }
 
       if (user.disclaimerConsent.disclaimerVersion < this.requiredDisclaimerVersion) {
         throw new LoungeDisclaimerReconsentRequiredError(
@@ -258,7 +265,11 @@ export class LoungeSessionUseCase implements ILoungeSessionUseCase {
 
       const [privateRagMemories, publicXMemory] = await Promise.all([
         this.sessionRepository.searchPrivateRagMemoriesByVector(uid, queryEmbedding, 4),
-        this.publicXMemoryPort.readPublicXMemorySnapshot(xUserId, queryEmbedding, user.timezone),
+        this.publicXMemoryPort.readPublicXMemorySnapshot(
+          user.xUserId,
+          queryEmbedding,
+          user.timezone,
+        ),
       ]);
 
       const session =
@@ -312,20 +323,21 @@ export class LoungeSessionUseCase implements ILoungeSessionUseCase {
         totalTokenUsage.totalTokens += usage.totalTokens;
       };
 
-      const assistantEmotion = await this.emotionClassifier.classifyEmotion({
-        userPrompt: content,
-        thought: pipelineResult.thought,
-        replyText: pipelineResult.replyText,
-        onTokenUsage: addTokenUsage,
-      });
-
-      const matchedImage = await this.illustrationMatcher.matchIllustration({
-        userPrompt: content,
-        thought: pipelineResult.thought,
-        replyText: pipelineResult.replyText,
-        recentMessages,
-        onTokenUsage: addTokenUsage,
-      });
+      const [assistantEmotion, matchedImage] = await Promise.all([
+        this.emotionClassifier.classifyEmotion({
+          userPrompt: content,
+          thought: pipelineResult.thought,
+          replyText: pipelineResult.replyText,
+          onTokenUsage: addTokenUsage,
+        }),
+        this.illustrationMatcher.matchIllustration({
+          userPrompt: content,
+          thought: pipelineResult.thought,
+          replyText: pipelineResult.replyText,
+          recentMessages,
+          onTokenUsage: addTokenUsage,
+        }),
+      ]);
 
       const persisted = await this.sessionRepository.appendMessagePair({
         uid,
@@ -341,83 +353,88 @@ export class LoungeSessionUseCase implements ILoungeSessionUseCase {
         publicXMemorySyncedAt: publicXMemory?.syncedAt,
       });
 
-      // Turn is permanently committed in Firestore; post-commit enrichment must never refund or fail the request.
+      // Turn is permanently committed in Firestore; post-commit enrichments run in parallel and never fail the request.
       turnCommitted = true;
       reservationReceipt = null;
 
-      const unlockedGalleryItem = matchedImage
-        ? ((await this.galleryRepository
-            .unlockGalleryItem(uid, matchedImage.assetId, matchedImage.imageUrl, session.id)
-            .catch((galleryErr) => {
+      const persistedImageAssetId = persisted.assistantMessage.imageAssetId;
+      const persistedImageUrl = persisted.assistantMessage.imageUrl;
+      const turnSummary = `User: ${content.slice(0, 300)}\nAssistant: ${pipelineResult.replyText.slice(0, 300)}`;
+      const turnTimestamp = persisted.assistantMessage.createdAt;
+
+      const [unlockedGalleryItem, refreshedSub] = await Promise.all([
+        persistedImageAssetId && persistedImageUrl
+          ? this.galleryRepository
+              .unlockGalleryItem(uid, persistedImageAssetId, persistedImageUrl, session.id)
+              .catch((galleryErr) => {
+                loungeLogger.warn(
+                  'Gallery unlock failed cleanly after reply commit',
+                  {
+                    uid,
+                    assetId: persistedImageAssetId,
+                    reason: toSingleLineLog(
+                      galleryErr instanceof Error ? galleryErr.message : String(galleryErr),
+                    ),
+                  },
+                  traceHeader,
+                );
+                return null;
+              })
+              .then((item) => item ?? undefined)
+          : Promise.resolve(undefined),
+        pipelineResult.usedWebSearch
+          ? this.accountRepository
+              .incrementDailySearchCount(uid)
+              .catch((searchErr) => {
+                loungeLogger.warn(
+                  'Daily search count increment failed cleanly after reply commit',
+                  {
+                    uid,
+                    reason: toSingleLineLog(
+                      searchErr instanceof Error ? searchErr.message : String(searchErr),
+                    ),
+                  },
+                  traceHeader,
+                );
+                return null;
+              })
+          : Promise.resolve(null),
+        (async () => {
+          const computedTurnEmbedding = await this.embeddingPort
+            .embedQuery(turnSummary)
+            .catch(() => []);
+          const turnEmbedding =
+            computedTurnEmbedding.length > 0 ? computedTurnEmbedding : queryEmbedding;
+          await this.sessionRepository
+            .indexPrivateTurnMemory({
+              uid,
+              sessionId: session.id,
+              category: 'EPISODE',
+              summary: turnSummary,
+              embedding: turnEmbedding,
+              episodicEntries: createTurnPair(
+                content,
+                pipelineResult.replyText,
+                pipelineResult.thought,
+                turnTimestamp,
+              ),
+            })
+            .catch((indexErr) => {
               loungeLogger.warn(
-                'Gallery unlock failed cleanly after reply commit',
+                'Private RAG turn indexing failed after reply commit',
                 {
                   uid,
-                  assetId: matchedImage.assetId,
                   reason: toSingleLineLog(
-                    galleryErr instanceof Error ? galleryErr.message : String(galleryErr),
+                    indexErr instanceof Error ? indexErr.message : String(indexErr),
                   ),
                 },
                 traceHeader,
               );
-              return null;
-            })) ?? undefined)
-        : undefined;
+            });
+        })(),
+      ]);
 
-      let latestSubscription = activeSub;
-      if (pipelineResult.usedWebSearch) {
-        const refreshedSub = await this.accountRepository
-          .incrementDailySearchCount(uid)
-          .catch((searchErr) => {
-            loungeLogger.warn(
-              'Daily search count increment failed cleanly after reply commit',
-              {
-                uid,
-                reason: toSingleLineLog(
-                  searchErr instanceof Error ? searchErr.message : String(searchErr),
-                ),
-              },
-              traceHeader,
-            );
-            return null;
-          });
-        if (refreshedSub) {
-          latestSubscription = refreshedSub;
-        }
-      }
-
-      const turnSummary = `User: ${content.slice(0, 300)}\nAssistant: ${pipelineResult.replyText.slice(0, 300)}`;
-      const turnTimestamp = persisted.assistantMessage.createdAt;
-      const computedTurnEmbedding = await this.embeddingPort.embedQuery(turnSummary).catch(() => []);
-      const turnEmbedding =
-        computedTurnEmbedding.length > 0 ? computedTurnEmbedding : queryEmbedding;
-      await this.sessionRepository
-        .indexPrivateTurnMemory({
-          uid,
-          sessionId: session.id,
-          category: 'EPISODE',
-          summary: turnSummary,
-          embedding: turnEmbedding,
-          salienceScore: matchedImage ? 0.85 : 0.65,
-          episodicEntries: createTurnPair(
-            content,
-            pipelineResult.replyText,
-            pipelineResult.thought,
-            turnTimestamp,
-          ),
-        })
-        .catch((indexErr) => {
-          loungeLogger.warn(
-            'Private RAG turn indexing failed after reply commit',
-            {
-              uid,
-              reason: toSingleLineLog(
-                indexErr instanceof Error ? indexErr.message : String(indexErr),
-              ),
-            },
-            traceHeader,
-          );
-        });
+      const latestSubscription = refreshedSub ?? activeSub;
 
       return {
         session: persisted.session,

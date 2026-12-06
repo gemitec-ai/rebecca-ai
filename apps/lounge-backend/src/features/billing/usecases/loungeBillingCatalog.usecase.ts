@@ -6,6 +6,7 @@ import {
   type LoungeBillingProductDto,
   type LoungeBillingReceiptResponseDto,
   type LoungeSubscriptionDetailResponseDto,
+  type LoungeSubscriptionDoc,
 } from '@rebecca/types';
 import type { ResolvedClientGeo } from '../../../utils/clientGeo';
 import { LoungeNotFoundError, LoungeValidationError } from '../../../utils/errors';
@@ -37,13 +38,63 @@ export class LoungeBillingCatalogUseCase {
     private readonly config: LoungeBillingUseCaseConfig,
   ) {}
 
+  private async syncSubscriptionFromStripeIfNeeded(
+    uid: string,
+    userTimezone: string,
+    existingSub: LoungeSubscriptionDoc,
+    forcePortalReturn: boolean,
+  ): Promise<boolean> {
+    const shouldSync =
+      Boolean(existingSub.stripeSubscriptionId) &&
+      this.stripeGateway.isConfigured !== false &&
+      (forcePortalReturn ||
+        existingSub.status === 'ACTIVE' ||
+        existingSub.status === 'CANCELING' ||
+        existingSub.status === 'PAST_DUE');
+
+    if (!shouldSync || !existingSub.stripeSubscriptionId) {
+      return false;
+    }
+
+    try {
+      const snapshot = await this.stripeGateway.retrieveSubscription(
+        existingSub.stripeSubscriptionId,
+      );
+      await this.billingRepository.applyStripeSubscriptionSnapshot({
+        uid,
+        snapshot,
+        userTimezone,
+        now: new Date(),
+      });
+      return true;
+    } catch (err) {
+      const safeReason = toSingleLineLog(err instanceof Error ? err.message : String(err));
+      loungeLogger.warn('Stripe subscription sync failed cleanly (using Firestore state)', {
+        reason: safeReason,
+      });
+      return false;
+    }
+  }
+
   /** Returns server-locked multi-currency catalog and purchase eligibility (`GET /billing/catalog`). */
   public async getCatalog(
     uid: string,
     clientGeo: ResolvedClientGeo,
   ): Promise<LoungeBillingCatalogDto> {
     assertTrustedBillingGeo(this.config.allowDefaultGeoFallback, clientGeo);
-    const { user, sub } = await requireActiveUserAndSubscription(this.billingRepository, uid);
+    const { user, sub: existingSub } = await requireActiveUserAndSubscription(
+      this.billingRepository,
+      uid,
+    );
+    const didSync = await this.syncSubscriptionFromStripeIfNeeded(
+      uid,
+      user.timezone,
+      existingSub,
+      false,
+    );
+    const sub = didSync
+      ? (await this.billingRepository.syncLazySubscriptionState(uid, user.timezone)).subscription
+      : existingSub;
     const { currency, currencyLocked } = resolveBillingCurrency(
       user.preferredCurrency,
       sub.billingCurrency,
@@ -118,24 +169,12 @@ export class LoungeBillingCatalogUseCase {
       uid,
     );
 
-    if (options.portalReturn && existingSub.stripeSubscriptionId) {
-      try {
-        const snapshot = await this.stripeGateway.retrieveSubscription(
-          existingSub.stripeSubscriptionId,
-        );
-        await this.billingRepository.applyStripeSubscriptionSnapshot({
-          uid,
-          snapshot,
-          userTimezone: user.timezone,
-          now: new Date(),
-        });
-      } catch (err) {
-        const safeReason = toSingleLineLog(err instanceof Error ? err.message : String(err));
-        loungeLogger.warn('Single-shot portal_return Stripe sync failed cleanly (using Firestore state)', {
-          reason: safeReason,
-        });
-      }
-    }
+    await this.syncSubscriptionFromStripeIfNeeded(
+      uid,
+      user.timezone,
+      existingSub,
+      Boolean(options.portalReturn),
+    );
 
     const synced = await this.billingRepository.syncLazySubscriptionState(uid, user.timezone);
     const publicSub = toPublicLoungeSubscription(synced.subscription);

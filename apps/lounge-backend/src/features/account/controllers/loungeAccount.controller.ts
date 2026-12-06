@@ -4,6 +4,11 @@ import {
   type LoungeAuthenticatedRequest,
 } from '../../../middleware/loungeAuth';
 import {
+  DEFAULT_TRUSTED_GEO_HEADER,
+  resolveClientGeo,
+  type TrustedGeoHeaderName,
+} from '../../../utils/clientGeo';
+import {
   extractTraceHeader,
   handleLoungeControllerError,
 } from '../../../utils/errors';
@@ -18,14 +23,22 @@ import {
  * HTTP controller handling `/api/v1/lounge/account` endpoints.
  */
 export class LoungeAccountController {
-  constructor(private readonly accountUseCase: ILoungeAccountUseCase) {}
+  constructor(
+    private readonly accountUseCase: ILoungeAccountUseCase,
+    private readonly defaultGeoCountryCode: string = 'JP',
+    private readonly trustedGeoHeader: TrustedGeoHeaderName = DEFAULT_TRUSTED_GEO_HEADER,
+  ) {}
 
   /** Handles `GET /api/v1/lounge/account`. */
   public async getSummary(req: LoungeAuthenticatedRequest, res: Response): Promise<void> {
     const traceHeader = extractTraceHeader(req);
     try {
       const { uid } = requireLoungeIdentity(req);
-      const summary = await this.accountUseCase.getAccountSummary(uid);
+      const clientGeo = resolveClientGeo(req.headers as Readonly<Record<string, unknown>>, {
+        trustedGeoHeader: this.trustedGeoHeader,
+        defaultCountryCode: this.defaultGeoCountryCode,
+      });
+      const summary = await this.accountUseCase.getAccountSummary(uid, clientGeo);
       res.status(200).json(summary);
     } catch (err) {
       handleLoungeControllerError(res, err, 'GET /account', traceHeader);
@@ -38,7 +51,16 @@ export class LoungeAccountController {
     try {
       const { uid } = requireLoungeIdentity(req);
       const payload = parseAndValidatePreferencesRequest(req.body);
-      const updatedUser = await this.accountUseCase.updatePreferences(uid, payload, traceHeader);
+      const clientGeo = resolveClientGeo(req.headers as Readonly<Record<string, unknown>>, {
+        trustedGeoHeader: this.trustedGeoHeader,
+        defaultCountryCode: this.defaultGeoCountryCode,
+      });
+      const updatedUser = await this.accountUseCase.updatePreferences(
+        uid,
+        payload,
+        traceHeader,
+        clientGeo,
+      );
       res.status(200).json(updatedUser);
     } catch (err) {
       handleLoungeControllerError(res, err, 'PATCH /account/preferences', traceHeader);
@@ -51,10 +73,15 @@ export class LoungeAccountController {
     try {
       const { uid } = requireLoungeIdentity(req);
       const payload = parseAndValidateReconsentRequest(req.body);
+      const clientGeo = resolveClientGeo(req.headers as Readonly<Record<string, unknown>>, {
+        trustedGeoHeader: this.trustedGeoHeader,
+        defaultCountryCode: this.defaultGeoCountryCode,
+      });
       const updatedUser = await this.accountUseCase.updateDisclaimerConsent(
         uid,
         payload,
         traceHeader,
+        clientGeo,
       );
       res.status(200).json(updatedUser);
     } catch (err) {

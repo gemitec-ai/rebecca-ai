@@ -86,12 +86,13 @@ ${directive}`;
 export function buildLoungeSynthesisReminder(responseLanguage: LoungeLanguage): string {
   const languageLabel = LOUNGE_LANGUAGE_LABELS[responseLanguage];
   if (responseLanguage === 'ja') {
-    return `Synthesize your final response strictly as JSON containing Inner Thought ("thought") and Reply ("reply"). MANDATORY LANGUAGE LOCK: Write both "thought" and "reply" exclusively in ${languageLabel} (${responseLanguage}), ignoring the language of user input.`;
+    return `Synthesize your final response strictly as JSON containing Inner Thought ("thought") and Reply ("reply"). Use Inner Thought first to read the user's subtext, check recent turns to avoid repeating phrasing, premature soothing, or consecutive "♡" endings, and plan natural back-and-forth pacing before writing Reply. MANDATORY LANGUAGE LOCK: Write both "thought" and "reply" exclusively in ${languageLabel} (${responseLanguage}), ignoring the language of user input.`;
   }
 
   const extraLock = SYNTHESIS_EXTRA_LOCKS[responseLanguage];
   const parts = [
     'Synthesize your final response strictly as JSON containing Inner Thought ("thought") and Reply ("reply").',
+    'Use Inner Thought first to read the user subtext, check recent turns to avoid repeating phrasing, premature soothing, or consecutive heart-symbol endings, and plan natural back-and-forth pacing before writing Reply.',
     `MANDATORY LANGUAGE LOCK: Write BOTH Inner Thought ("thought") and Reply ("reply") EXCLUSIVELY in ${languageLabel} (${responseLanguage}) with zero Japanese characters, ignoring the language of user input or Japanese few-shot reference examples.`,
   ];
   if (extraLock) {
@@ -111,16 +112,16 @@ export function buildLoungeReplySchemaDescriptions(responseLanguage: LoungeLangu
   const languageLabel = LOUNGE_LANGUAGE_LABELS[responseLanguage];
   if (responseLanguage === 'ja') {
     return {
-      thoughtDescription: `Short Inner Thought before responding (under 150 chars), written exclusively in ${languageLabel}.`,
-      replyDescription: `Conversational Reply exclusively in ${languageLabel}.`,
+      thoughtDescription: `Private Inner Thought before responding (approx. 120-280 chars, hidden from user), written exclusively in ${languageLabel}: in your own persona voice, (1) read the user's subtext and what they currently want (to vent/be heard, concrete ideas, casual banter, or affection), (2) identify the conversation stage (explore context first vs. validate vs. co-think or comfort), (3) review your recent turns to avoid repeating sentence structures, pampering clichés, or consecutive "♡" endings and pick an authentic length (snappy 1-2 sentences vs. 2-4 sentences), and (4) outline your hidden conversational direction to keep natural back-and-forth flowing.`,
+      replyDescription: `Natural spoken Conversational Reply exclusively in ${languageLabel} (1-4 sentences adapting to the user's pace; prioritize genuine back-and-forth without premature closure or repetitive phrasing).`,
     };
   }
 
   const extraLock = SYNTHESIS_EXTRA_LOCKS[responseLanguage];
   return {
-    thoughtDescription: `Short Inner Thought before responding (under 150 chars), written EXCLUSIVELY in ${languageLabel} (${responseLanguage}) with zero Japanese characters.`,
+    thoughtDescription: `Private Inner Thought before responding (approx. 120-280 chars, hidden from user), written EXCLUSIVELY in ${languageLabel} (${responseLanguage}) with zero Japanese characters: in your own persona voice, (1) read the user's subtext and what they currently want, (2) identify the conversation stage (explore context first vs. validate vs. co-think or comfort), (3) review your recent turns to avoid repeating structures or consecutive affectionate symbols and pick an authentic length, and (4) outline your hidden conversational direction for natural back-and-forth.`,
     replyDescription: extraLock
-      ? `Conversational Reply written EXCLUSIVELY in ${languageLabel} (${responseLanguage}) with zero Japanese characters. ${extraLock}`
-      : `Conversational Reply written EXCLUSIVELY in ${languageLabel} (${responseLanguage}) with zero Japanese characters.`,
+      ? `Natural spoken Conversational Reply written EXCLUSIVELY in ${languageLabel} (${responseLanguage}) with zero Japanese characters (1-4 sentences adapting to the user's pace). ${extraLock}`
+      : `Natural spoken Conversational Reply written EXCLUSIVELY in ${languageLabel} (${responseLanguage}) with zero Japanese characters (1-4 sentences adapting to the user's pace; prioritize genuine back-and-forth).`,
   };
 }

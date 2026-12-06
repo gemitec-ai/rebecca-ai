@@ -30,6 +30,12 @@ import {
   createFirebaseIdentityClient,
   FirebaseLoungeAuthVerifier,
 } from './features/auth/adapters/firebaseLoungeAuthVerifier.adapter';
+import {
+  LOCAL_EMULATOR_XOAUTH2_CLIENT_ID,
+  LocalEmulatorXOAuth2Adapter,
+} from './features/auth/adapters/localEmulatorXOAuth2.adapter';
+import { XOAuth2HttpAdapter } from './features/auth/adapters/xOAuth2Http.adapter';
+import type { ILoungeXOAuth2Port } from './features/auth/ports/loungeXOAuth2.port';
 import { LoungeAuthController } from './features/auth/controllers/loungeAuth.controller';
 import { createLoungeAuthRouter } from './features/auth/routers/loungeAuth.router';
 import {
@@ -125,6 +131,9 @@ export interface LoungeAppDependencies {
   readonly defaultGeoCountryCode?: string;
   readonly trustedGeoHeader?: TrustedGeoHeaderName;
   readonly firebaseWebConfig?: LoungeFirebaseWebConfig;
+  readonly xOAuth2ClientId?: string;
+  readonly xOAuth2AuthorizeEndpoint?: string;
+  readonly localEmulatorOAuth2?: LocalEmulatorXOAuth2Adapter;
   readonly phase2EeaEnabled?: boolean;
   readonly allowDefaultGeoFallback?: boolean;
   readonly isCloudRun?: boolean;
@@ -167,14 +176,34 @@ export function createProductionLoungeDependencies(
     emotionAvatarPaths: activePersona.metadata.lounge.emotionAvatarPaths,
   };
 
-  const useEmulators = config.isLocalEmulatorMode && !config.isProd && !config.isCloudRun;
+  const useEmulators = config.isLocalEmulatorMode && !config.isDeployedEnv;
+  const useAuthEmulator = Boolean(config.authEmulatorHost) && !config.isDeployedEnv;
+  const useFirestoreEmulator = Boolean(config.firestoreEmulatorHost) && !config.isDeployedEnv;
   const firebaseAuthClient = createFirebaseIdentityClient(
     config.projectId,
     config.firebaseTenantId,
+    'lounge-bff-auth',
+    config.firebaseServiceAccountId,
   );
   const authVerifier: ILoungeAuthVerifierPort =
     overrides.authVerifier ??
-    new FirebaseLoungeAuthVerifier(firebaseAuthClient, useEmulators);
+    new FirebaseLoungeAuthVerifier(firebaseAuthClient, useAuthEmulator);
+  let xOAuth2Port: ILoungeXOAuth2Port | undefined;
+  let effectiveXOAuth2ClientId: string | undefined = config.xOAuth2ClientId;
+  let xOAuth2AuthorizeEndpoint: string | undefined;
+  let localEmulatorOAuth2: LocalEmulatorXOAuth2Adapter | undefined;
+  if (config.xOAuth2ClientId && config.xOAuth2ClientSecret) {
+    xOAuth2Port = new XOAuth2HttpAdapter(config.xOAuth2ClientId, config.xOAuth2ClientSecret);
+  } else if (useAuthEmulator) {
+    localEmulatorOAuth2 = new LocalEmulatorXOAuth2Adapter();
+    xOAuth2Port = localEmulatorOAuth2;
+    effectiveXOAuth2ClientId = LOCAL_EMULATOR_XOAUTH2_CLIENT_ID;
+    xOAuth2AuthorizeEndpoint = `${config.loungePublicOrigin}/api/v1/lounge/auth/x/emulator-authorize`;
+  } else if (config.isDeployedEnv) {
+    throw new Error(
+      'LOUNGE_X_OAUTH2_CLIENT_ID and LOUNGE_X_OAUTH2_CLIENT_SECRET are required in production, staging, and Cloud Run',
+    );
+  }
 
   let aiAdapter: GeminiLoungeAiAdapter | LocalEmulatorLoungeAiAdapter;
   if (config.geminiApiKey) {
@@ -200,14 +229,14 @@ export function createProductionLoungeDependencies(
   const publicXMemoryPort: IPublicXMemoryReadPort = new FirestorePublicXMemoryReadAdapter(
     firestore,
     collections,
-    useEmulators,
+    useFirestoreEmulator,
   );
   const botImageSearchPort: IBotImageAssetSearchPort = new FirestoreBotImageVectorSearchAdapter(
     firestore,
     collections,
     embeddingPort,
     config.imageSimilarityThreshold,
-    useEmulators,
+    useFirestoreEmulator,
   );
   const illustrationMatcher = new LoungeIllustrationMatcherService(
     botImageSearchPort,
@@ -240,7 +269,7 @@ export function createProductionLoungeDependencies(
   const sessionRepository: ILoungeSessionRepository = new LoungeSessionRepository(
     firestore,
     collections,
-    useEmulators,
+    useFirestoreEmulator,
   );
   const galleryRepository: ILoungeGalleryRepository = new LoungeGalleryRepository(
     firestore,
@@ -282,6 +311,8 @@ export function createProductionLoungeDependencies(
       config.disclaimerVersion,
       config.globalDailySignupCap,
       geoPolicy,
+      xOAuth2Port,
+      firebaseAuthClient,
     ),
     accountUseCase: new LoungeAccountUseCase(
       authRepository,
@@ -293,6 +324,7 @@ export function createProductionLoungeDependencies(
       personaBranding,
       config.disclaimerVersion,
       config.phase2EeaEnabled,
+      geoPolicy,
     ),
     sessionUseCase: new LoungeSessionUseCase(
       sessionRepository,
@@ -308,7 +340,7 @@ export function createProductionLoungeDependencies(
       config.globalDailyTurnCap,
       geoPolicy,
     ),
-    galleryUseCase: new LoungeGalleryUseCase(galleryRepository, authRepository),
+    galleryUseCase: new LoungeGalleryUseCase(galleryRepository, authRepository, geoPolicy),
     billingUseCase,
     batchRouter: createLoungeBatchRouter(dreamingService, batchAuth),
     allowedOrigins: config.corsAllowedOrigins,
@@ -319,13 +351,16 @@ export function createProductionLoungeDependencies(
     defaultGeoCountryCode: config.defaultGeoCountryCode,
     trustedGeoHeader: config.trustedGeoHeader,
     firebaseWebConfig: config.firebaseWebConfig,
+    ...(effectiveXOAuth2ClientId ? { xOAuth2ClientId: effectiveXOAuth2ClientId } : {}),
+    ...(xOAuth2AuthorizeEndpoint ? { xOAuth2AuthorizeEndpoint } : {}),
+    ...(localEmulatorOAuth2 ? { localEmulatorOAuth2 } : {}),
     phase2EeaEnabled: config.phase2EeaEnabled,
     allowDefaultGeoFallback: config.allowDefaultGeoFallback,
     isCloudRun: config.isCloudRun,
     noAuth: config.noAuth,
     nodeEnv: config.nodeEnv,
     authEmulatorHost: config.authEmulatorHost,
-    useEmulators,
+    useEmulators: useAuthEmulator,
     billingEnabled: config.billingEnabled,
     contactEmail: config.contactEmail,
   };
@@ -404,6 +439,12 @@ export function createLoungeApp(deps: LoungeAppDependencies): Express {
     });
   });
 
+  const isNonDeployedEmulatorConfig =
+    deps.useEmulators === true &&
+    deps.nodeEnv !== 'production' &&
+    deps.nodeEnv !== 'staging' &&
+    !deps.isCloudRun;
+
   app.get('/api/v1/lounge/config', (_req: Request, res: Response) => {
     const configPayload: LoungeRuntimeConfigDto = {
       appVersion: deps.appVersion,
@@ -411,8 +452,14 @@ export function createLoungeApp(deps: LoungeAppDependencies): Express {
       persona: deps.personaBranding,
       ...(deps.legalUrls ? { legalUrls: deps.legalUrls } : {}),
       ...(deps.firebaseWebConfig ? { firebase: deps.firebaseWebConfig } : {}),
+      ...(deps.xOAuth2ClientId ? { xOAuth2ClientId: deps.xOAuth2ClientId } : {}),
+      ...(isNonDeployedEmulatorConfig && deps.xOAuth2AuthorizeEndpoint
+        ? { xOAuth2AuthorizeEndpoint: deps.xOAuth2AuthorizeEndpoint }
+        : {}),
       ...(deps.useEmulators !== undefined ? { useEmulators: deps.useEmulators } : {}),
-      ...(deps.nodeEnv !== undefined ? { production: deps.nodeEnv === 'production' } : {}),
+      ...(deps.nodeEnv !== undefined
+        ? { production: deps.nodeEnv === 'production' || deps.nodeEnv === 'staging' || Boolean(deps.isCloudRun) }
+        : {}),
       ...(deps.phase2EeaEnabled !== undefined
         ? { phase2EeaEnabled: deps.phase2EeaEnabled }
         : {}),
@@ -422,20 +469,35 @@ export function createLoungeApp(deps: LoungeAppDependencies): Express {
     res.status(200).json(configPayload);
   });
 
+  const enableLocalEmulatorAuthorize =
+    Boolean(deps.localEmulatorOAuth2) && isNonDeployedEmulatorConfig;
   const authController = new LoungeAuthController(
     deps.authUseCase,
     deps.defaultGeoCountryCode ?? 'JP',
     trustedGeoHeader,
+    deps.allowedOrigins,
+    enableLocalEmulatorAuthorize ? deps.localEmulatorOAuth2 : undefined,
   );
-  const accountController = new LoungeAccountController(deps.accountUseCase);
+  const accountController = new LoungeAccountController(
+    deps.accountUseCase,
+    deps.defaultGeoCountryCode ?? 'JP',
+    trustedGeoHeader,
+  );
   const sessionController = new LoungeSessionController(
     deps.sessionUseCase,
     deps.defaultGeoCountryCode ?? 'JP',
     trustedGeoHeader,
   );
-  const galleryController = new LoungeGalleryController(deps.galleryUseCase);
+  const galleryController = new LoungeGalleryController(
+    deps.galleryUseCase,
+    deps.defaultGeoCountryCode ?? 'JP',
+    trustedGeoHeader,
+  );
 
-  app.use('/api/v1/lounge/auth', createLoungeAuthRouter(authController, requireAuth));
+  app.use(
+    '/api/v1/lounge/auth',
+    createLoungeAuthRouter(authController, requireAuth, { enableLocalEmulatorAuthorize }),
+  );
   app.use('/api/v1/lounge/account', createLoungeAccountRouter(accountController, requireAuth));
   app.use('/api/v1/lounge/session', createLoungeSessionRouter(sessionController, requireAuth));
   app.use('/api/v1/lounge/gallery', createLoungeGalleryRouter(galleryController, requireAuth));

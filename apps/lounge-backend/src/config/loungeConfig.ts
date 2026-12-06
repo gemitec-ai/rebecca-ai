@@ -268,6 +268,7 @@ export interface LoungeRuntimeEnvironmentConfig {
   readonly port: number;
   readonly nodeEnv: string;
   readonly isProd: boolean;
+  readonly isDeployedEnv: boolean;
   readonly isCloudRun: boolean;
   readonly isLocalEmulatorMode: boolean;
   readonly allowDefaultGeoFallback: boolean;
@@ -286,7 +287,10 @@ export interface LoungeRuntimeEnvironmentConfig {
   readonly authEmulatorHost?: string;
   readonly firestoreEmulatorHost?: string;
   readonly firebaseTenantId?: string;
+  readonly firebaseServiceAccountId?: string;
   readonly firebaseWebConfig?: LoungeFirebaseWebConfig;
+  readonly xOAuth2ClientId?: string;
+  readonly xOAuth2ClientSecret?: string;
   readonly phase2EeaEnabled: boolean;
   readonly defaultGeoCountryCode: string;
   readonly trustedGeoHeader: TrustedGeoHeaderName;
@@ -332,35 +336,38 @@ export function loadLoungeRuntimeConfig(
   }
 
   const isProd = nodeEnv === 'production';
+  const isStaging = nodeEnv === 'staging';
+  const isDeployedEnv = isProd || isStaging || isCloudRun;
   const useFirebaseEmulatorsFlag = parseBooleanEnv(env, 'USE_FIREBASE_EMULATORS', false);
-  if (isProd || isCloudRun) {
+  if (isDeployedEnv) {
     for (const emulatorEnvKey of EMULATOR_HOST_ENV_NAMES) {
       if (readOptionalEnv(env, emulatorEnvKey)) {
         throw new Error(
-          `Refusing local emulator environment variable ${emulatorEnvKey} in ${isProd ? 'production' : 'Cloud Run'}`,
+          `Refusing local emulator environment variable ${emulatorEnvKey} in ${nodeEnv}${isCloudRun ? ' (Cloud Run)' : ''}`,
         );
       }
     }
     if (useFirebaseEmulatorsFlag) {
       throw new Error(
-        `USE_FIREBASE_EMULATORS=true is forbidden in ${isProd ? 'production' : 'Cloud Run'}`,
+        `USE_FIREBASE_EMULATORS=true is forbidden in ${nodeEnv}${isCloudRun ? ' (Cloud Run)' : ''}`,
       );
     }
   }
 
-  const authEmulatorHost =
-    isProd || isCloudRun ? undefined : readOptionalEnv(env, 'FIREBASE_AUTH_EMULATOR_HOST');
-  const firestoreEmulatorHost =
-    isProd || isCloudRun ? undefined : readOptionalEnv(env, 'FIRESTORE_EMULATOR_HOST');
+  const authEmulatorHost = isDeployedEnv
+    ? undefined
+    : readOptionalEnv(env, 'FIREBASE_AUTH_EMULATOR_HOST');
+  const firestoreEmulatorHost = isDeployedEnv
+    ? undefined
+    : readOptionalEnv(env, 'FIRESTORE_EMULATOR_HOST');
   const isLocalEmulatorMode =
-    !isProd &&
-    !isCloudRun &&
+    !isDeployedEnv &&
     (nodeEnv === 'development' || nodeEnv === 'test') &&
     (Boolean(authEmulatorHost || firestoreEmulatorHost) || nodeEnv === 'test');
 
   const explicitAllowGeoFallback = parseBooleanEnv(env, 'ALLOW_GEO_FALLBACK_COUNTRY', false);
-  if (explicitAllowGeoFallback && (isProd || isCloudRun)) {
-    throw new Error('ALLOW_GEO_FALLBACK_COUNTRY=true is forbidden in production or Cloud Run');
+  if (explicitAllowGeoFallback && isDeployedEnv) {
+    throw new Error('ALLOW_GEO_FALLBACK_COUNTRY=true is forbidden in production, staging, or Cloud Run');
   }
   const allowDefaultGeoFallback = isLocalEmulatorMode || explicitAllowGeoFallback;
 
@@ -383,7 +390,7 @@ export function loadLoungeRuntimeConfig(
       throw new Error('CORS_ALLOWED_ORIGINS must never contain wildcard "*"');
     }
     corsAllowedOrigins = items.map((origin) =>
-      parseOriginUrl(origin, 'CORS_ALLOWED_ORIGINS', isProd),
+      parseOriginUrl(origin, 'CORS_ALLOWED_ORIGINS', isDeployedEnv),
     );
   } else if (isLocalEmulatorMode) {
     corsAllowedOrigins = ['http://localhost:4300', 'http://127.0.0.1:4300'];
@@ -397,13 +404,13 @@ export function loadLoungeRuntimeConfig(
   if (!rawPublicOrigin) {
     throw new Error('LOUNGE_PUBLIC_ORIGIN is required outside local emulator mode');
   }
-  const loungePublicOrigin = parseOriginUrl(rawPublicOrigin, 'LOUNGE_PUBLIC_ORIGIN', isProd);
+  const loungePublicOrigin = parseOriginUrl(rawPublicOrigin, 'LOUNGE_PUBLIC_ORIGIN', isDeployedEnv);
 
   const activePersonaId = readOptionalEnv(env, 'ACTIVE_PERSONA_ID') ?? 'rebecca';
   const activePersona = getActivePersona(activePersonaId);
   const rawPortalOrigin =
     readOptionalEnv(env, 'LOUNGE_PORTAL_ORIGIN') ?? activePersona.metadata.lounge.portalOrigin;
-  const portalOrigin = parseOriginUrl(rawPortalOrigin, 'LOUNGE_PORTAL_ORIGIN', isProd);
+  const portalOrigin = parseOriginUrl(rawPortalOrigin, 'LOUNGE_PORTAL_ORIGIN', isDeployedEnv);
   const legalUrls: LoungeLegalUrlsDto = {
     tosUrl: `${portalOrigin}/tos`,
     privacyUrl: `${portalOrigin}/privacy`,
@@ -523,7 +530,7 @@ export function loadLoungeRuntimeConfig(
   let batchOidcAudience: string | undefined;
   if (rawBatchAudience !== undefined) {
     // Preserve full endpoint path if configured (Cloud Scheduler audience can be URL or path-scoped URL)
-    parseOriginUrl(rawBatchAudience, 'LOUNGE_BATCH_OIDC_AUDIENCE', isProd);
+    parseOriginUrl(rawBatchAudience, 'LOUNGE_BATCH_OIDC_AUDIENCE', isDeployedEnv);
     batchOidcAudience = rawBatchAudience;
   }
   const batchOidcServiceAccountEmail = readOptionalEnv(
@@ -541,9 +548,9 @@ export function loadLoungeRuntimeConfig(
       );
     }
   }
-  if ((isProd || isCloudRun) && (!batchOidcAudience || !batchOidcServiceAccountEmail)) {
+  if (isDeployedEnv && (!batchOidcAudience || !batchOidcServiceAccountEmail)) {
     throw new Error(
-      'LOUNGE_BATCH_OIDC_AUDIENCE and LOUNGE_BATCH_OIDC_SERVICE_ACCOUNT_EMAIL are required in production and Cloud Run',
+      'LOUNGE_BATCH_OIDC_AUDIENCE and LOUNGE_BATCH_OIDC_SERVICE_ACCOUNT_EMAIL are required in production, staging, and Cloud Run',
     );
   }
 
@@ -552,13 +559,27 @@ export function loadLoungeRuntimeConfig(
   const noAuthRequested = parseBooleanEnv(env, 'NO_AUTH', false);
   const phase2EeaEnabled = parseBooleanEnv(env, 'LOUNGE_PHASE2_EEA_ENABLED', false);
   const geminiPaidTierEnabled = parseBooleanEnv(env, 'LOUNGE_GEMINI_PAID_TIER', false);
-  const batchSecretKey =
-    isProd || isCloudRun ? undefined : readOptionalEnv(env, 'BATCH_SECRET_KEY');
+  const batchSecretKey = isDeployedEnv ? undefined : readOptionalEnv(env, 'BATCH_SECRET_KEY');
+
+  const xOAuth2ClientId = readOptionalEnv(env, 'LOUNGE_X_OAUTH2_CLIENT_ID');
+  const xOAuth2ClientSecret = readOptionalEnv(env, 'LOUNGE_X_OAUTH2_CLIENT_SECRET');
+  if (Boolean(xOAuth2ClientId) !== Boolean(xOAuth2ClientSecret)) {
+    throw new Error(
+      'LOUNGE_X_OAUTH2_CLIENT_ID and LOUNGE_X_OAUTH2_CLIENT_SECRET must both be set together when configuring X OAuth 2.0',
+    );
+  }
+  if (isDeployedEnv && (!xOAuth2ClientId || !xOAuth2ClientSecret)) {
+    throw new Error(
+      'LOUNGE_X_OAUTH2_CLIENT_ID and LOUNGE_X_OAUTH2_CLIENT_SECRET are required in production, staging, and Cloud Run',
+    );
+  }
+  const firebaseServiceAccountId = readOptionalEnv(env, 'FIREBASE_SERVICE_ACCOUNT_ID');
 
   return {
     port: parsePositiveIntEnv(env, 'PORT', 8083),
     nodeEnv,
     isProd,
+    isDeployedEnv,
     isCloudRun,
     isLocalEmulatorMode,
     allowDefaultGeoFallback,
@@ -570,14 +591,18 @@ export function loadLoungeRuntimeConfig(
     loungePublicOrigin,
     portalOrigin,
     legalUrls,
-    noAuth: noAuthRequested && !isProd && !isCloudRun && isLocalEmulatorMode,
+    noAuth: noAuthRequested && !isDeployedEnv && isLocalEmulatorMode,
     ...(batchSecretKey ? { batchSecretKey } : {}),
     ...(batchOidcAudience ? { batchOidcAudience } : {}),
     ...(batchOidcServiceAccountEmail ? { batchOidcServiceAccountEmail } : {}),
     ...(authEmulatorHost ? { authEmulatorHost } : {}),
     ...(firestoreEmulatorHost ? { firestoreEmulatorHost } : {}),
     ...(firebaseTenantId ? { firebaseTenantId } : {}),
+    ...(firebaseServiceAccountId ? { firebaseServiceAccountId } : {}),
     firebaseWebConfig,
+    ...(xOAuth2ClientId && xOAuth2ClientSecret
+      ? { xOAuth2ClientId, xOAuth2ClientSecret }
+      : {}),
     phase2EeaEnabled,
     defaultGeoCountryCode: rawDefaultCountry,
     trustedGeoHeader,
@@ -591,12 +616,12 @@ export function loadLoungeRuntimeConfig(
     billingEnabled,
     contactEmail,
     ...(geminiApiKey ? { geminiApiKey } : {}),
-    geminiChatModel: readOptionalEnv(env, 'LOUNGE_GEMINI_CHAT_MODEL') ?? 'gemini-3.1-flash-lite',
-    geminiSearchModel: readOptionalEnv(env, 'LOUNGE_GEMINI_SEARCH_MODEL') ?? 'gemini-3.1-flash-lite',
+    geminiChatModel: readOptionalEnv(env, 'LOUNGE_GEMINI_CHAT_MODEL') ?? 'gemini-3.5-flash-lite',
+    geminiSearchModel: readOptionalEnv(env, 'LOUNGE_GEMINI_SEARCH_MODEL') ?? 'gemini-3.5-flash-lite',
     geminiEmbeddingModel: readOptionalEnv(env, 'LOUNGE_GEMINI_EMBEDDING_MODEL') ?? 'gemini-embedding-2',
-    geminiMaxOutputTokens: parsePositiveIntEnv(env, 'LOUNGE_MAX_OUTPUT_TOKENS', 450, 450),
+    geminiMaxOutputTokens: parsePositiveIntEnv(env, 'LOUNGE_MAX_OUTPUT_TOKENS', 800, 800),
     geminiPaidTierEnabled,
-    imageSimilarityThreshold: parseUnitIntervalEnv(env, 'LOUNGE_IMAGE_SIMILARITY_THRESHOLD', 0.45),
+    imageSimilarityThreshold: parseUnitIntervalEnv(env, 'LOUNGE_IMAGE_SIMILARITY_THRESHOLD', 0.55),
     globalDailySignupCap: parsePositiveIntEnv(env, 'LOUNGE_GLOBAL_DAILY_SIGNUP_CAP', 2000),
     globalDailyTurnCap: parsePositiveIntEnv(env, 'LOUNGE_GLOBAL_DAILY_TURN_CAP', 50000),
   };

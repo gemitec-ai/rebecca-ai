@@ -25,6 +25,11 @@ export function createLoungeBillingRouter(
   router.get('/subscription', requireAuth, (req: LoungeAuthenticatedRequest, res: Response) =>
     controller.getSubscription(req, res),
   );
+  router.post(
+    '/subscription/resume',
+    requireAuth,
+    (req: LoungeAuthenticatedRequest, res: Response) => controller.resumeSubscription(req, res),
+  );
   router.post('/eu-withdrawal', requireAuth, (req: LoungeAuthenticatedRequest, res: Response) =>
     controller.withdrawEu(req, res),
   );

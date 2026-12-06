@@ -58,8 +58,11 @@ export class LoungeGalleryRepository implements ILoungeGalleryRepository {
   ) {}
 
   /**
-   * Lists paginated Bot illustration gallery items for `uid` using server-side cursor/offset pagination
-   * and Firestore `.count()` aggregations over unlocked items and `AssetStatus.SUCCESS` catalog assets.
+   * Lists paginated Bot illustration gallery items for `uid`, ordering unlocked illustrations
+   * chronologically by acquisition timestamp (`unlockedAt` ascending, tie-broken by document ID
+   * ascending) followed by persisted locked records and virtual locked catalog placeholder slots
+   * up to `summary.totalCount` so uncollected entries render as locked frames without exposing
+   * unreleased asset URLs or IDs.
    *
    * @throws LoungeValidationError When an explicit `cursor` does not exist or belongs to another user (`400`).
    */
@@ -71,47 +74,147 @@ export class LoungeGalleryRepository implements ILoungeGalleryRepository {
     const safeQuery = normalizePaginationQuery(query, DEFAULT_LOUNGE_GALLERY_LIMIT);
     const scoped = createUserScopedLoungeGalleryDb(this.collections, uid);
 
-    let galleryPageQuery = scoped
+    const unlockedQuery = scoped
       .galleryQuery()
-      .orderBy('unlocked', 'desc')
-      .orderBy('__name__', 'desc');
+      .where('unlocked', '==', true)
+      .orderBy('unlockedAt', 'asc')
+      .orderBy('__name__', 'asc');
+    const storedLockedQuery = scoped
+      .galleryQuery()
+      .where('unlocked', '==', false)
+      .orderBy('__name__', 'asc');
 
-    if (safeQuery.cursor) {
-      const cursorSnap = await this.collections.loungeGallery.doc(safeQuery.cursor).get();
-      if (!cursorSnap.exists || cursorSnap.data()?.uid !== uid) {
-        throw new LoungeValidationError('Invalid gallery pagination cursor');
-      }
-      galleryPageQuery = galleryPageQuery.startAfter(cursorSnap);
-    } else if (safeQuery.page > 1) {
-      const offsetCount = (safeQuery.page - 1) * safeQuery.limit;
-      galleryPageQuery = galleryPageQuery.offset(offsetCount);
-    }
-
-    const [totalSnap, unlockedCountSnap, readyCatalogCountSnap, pageSnap] = await Promise.all([
+    const [totalSnap, unlockedCountSnap, readyCatalogCountSnap] = await Promise.all([
       scoped.galleryQuery().count().get(),
       scoped.galleryQuery().where('unlocked', '==', true).count().get(),
       this.collections.images.where('status', '==', AssetStatus.SUCCESS).count().get(),
-      galleryPageQuery.limit(safeQuery.limit + 1).get(),
     ]);
 
-    const totalItems = totalSnap.data().count;
+    const totalStoredItems = totalSnap.data().count;
     const unlockedCount = unlockedCountSnap.data().count;
+    const storedLockedCount = Math.max(0, totalStoredItems - unlockedCount);
     const readyCatalogCount = readyCatalogCountSnap.data().count;
-    const totalCount = Math.max(unlockedCount, readyCatalogCount, totalItems);
-    const totalPages = Math.max(1, Math.ceil(totalItems / safeQuery.limit));
-    const currentPage = Math.min(safeQuery.page, totalPages);
+    const totalCount = Math.max(unlockedCount, readyCatalogCount, totalStoredItems);
+    const totalPages = Math.max(1, Math.ceil(totalCount / safeQuery.limit));
 
-    const hasMore = pageSnap.docs.length > safeQuery.limit;
-    const pagedData = pageSnap.docs
-      .slice(0, safeQuery.limit)
-      .map((doc) => scoped.assertOwned(doc.data(), COLLECTIONS.LOUNGE_GALLERY));
+    if (safeQuery.cursor) {
+      const cursorSnap = await this.collections.loungeGallery.doc(safeQuery.cursor).get();
+      const cursorData = cursorSnap.data();
+      if (!cursorSnap.exists || cursorData?.uid !== uid) {
+        throw new LoungeValidationError('Invalid gallery pagination cursor');
+      }
+      const combinedDocs: LoungeGalleryItem[] = [];
+      if (cursorData?.unlocked) {
+        const unlockedSnap = await unlockedQuery
+          .startAfter(cursorSnap)
+          .limit(safeQuery.limit + 1)
+          .get();
+        combinedDocs.push(
+          ...unlockedSnap.docs.map((doc) =>
+            scoped.assertOwned(doc.data(), COLLECTIONS.LOUNGE_GALLERY),
+          ),
+        );
+        if (combinedDocs.length <= safeQuery.limit && storedLockedCount > 0) {
+          const lockedSnap = await storedLockedQuery
+            .limit(safeQuery.limit + 1 - combinedDocs.length)
+            .get();
+          combinedDocs.push(
+            ...lockedSnap.docs.map((doc) =>
+              scoped.assertOwned(doc.data(), COLLECTIONS.LOUNGE_GALLERY),
+            ),
+          );
+        }
+      } else {
+        const lockedSnap = await storedLockedQuery
+          .startAfter(cursorSnap)
+          .limit(safeQuery.limit + 1)
+          .get();
+        combinedDocs.push(
+          ...lockedSnap.docs.map((doc) =>
+            scoped.assertOwned(doc.data(), COLLECTIONS.LOUNGE_GALLERY),
+          ),
+        );
+      }
+      const hasMore = combinedDocs.length > safeQuery.limit;
+      const pagedData = combinedDocs.slice(0, safeQuery.limit);
+      const nextCursor =
+        hasMore && pagedData.length > 0 ? pagedData[pagedData.length - 1].id : null;
+      return {
+        data: pagedData,
+        meta: {
+          totalItems: totalCount,
+          totalPages,
+          currentPage: Math.min(safeQuery.page, totalPages),
+          limit: safeQuery.limit,
+          nextCursor,
+          hasMore,
+        },
+        summary: {
+          unlockedCount,
+          totalCount,
+        },
+      };
+    }
+
+    const currentPage = Math.min(safeQuery.page, totalPages);
+    const startOffset = (currentPage - 1) * safeQuery.limit;
+    const storedPageData: LoungeGalleryItem[] = [];
+
+    if (startOffset < unlockedCount) {
+      const unlockedPagedQuery =
+        startOffset > 0 ? unlockedQuery.offset(startOffset) : unlockedQuery;
+      const unlockedSnap = await unlockedPagedQuery.limit(safeQuery.limit).get();
+      storedPageData.push(
+        ...unlockedSnap.docs.map((doc) =>
+          scoped.assertOwned(doc.data(), COLLECTIONS.LOUNGE_GALLERY),
+        ),
+      );
+    }
+
+    if (storedLockedCount > 0 && storedPageData.length < safeQuery.limit) {
+      const lockedOffset = Math.max(0, startOffset - unlockedCount);
+      const lockedLimit = safeQuery.limit - storedPageData.length;
+      if (lockedOffset < storedLockedCount) {
+        const lockedPagedQuery =
+          lockedOffset > 0 ? storedLockedQuery.offset(lockedOffset) : storedLockedQuery;
+        const lockedSnap = await lockedPagedQuery.limit(lockedLimit).get();
+        storedPageData.push(
+          ...lockedSnap.docs.map((doc) =>
+            scoped.assertOwned(doc.data(), COLLECTIONS.LOUNGE_GALLERY),
+          ),
+        );
+      }
+    }
+
+    const hasMoreStoredDocs = startOffset + storedPageData.length < totalStoredItems;
+
+    const expectedPageCount = Math.min(safeQuery.limit, Math.max(0, totalCount - startOffset));
+    const lockedNeeded = Math.max(0, expectedPageCount - storedPageData.length);
+    const lockedPlaceholders: LoungeGalleryItem[] = Array.from(
+      { length: lockedNeeded },
+      (_, idx) => {
+        const slotNumber = startOffset + storedPageData.length + idx + 1;
+        return {
+          id: `${uid}_locked_${slotNumber}`,
+          uid,
+          assetId: `locked_${slotNumber}`,
+          imageUrl: '',
+          unlocked: false,
+        };
+      },
+    );
+
+    const pagedData = [...storedPageData, ...lockedPlaceholders];
+    const hasMore = startOffset + pagedData.length < totalCount;
     const nextCursor =
-      hasMore && pagedData.length > 0 ? pagedData[pagedData.length - 1].id : null;
+      hasMoreStoredDocs && storedPageData.length > 0
+        ? storedPageData[storedPageData.length - 1].id
+        : null;
 
     return {
       data: pagedData,
       meta: {
-        totalItems,
+        totalItems: totalCount,
         totalPages,
         currentPage,
         limit: safeQuery.limit,
@@ -127,7 +230,9 @@ export class LoungeGalleryRepository implements ILoungeGalleryRepository {
 
   /**
    * Persists a Bot illustration asset displayed during chat into the user's Gallery idempotently
-   * while verifying inside the transaction that `lounge_users/{uid}` still exists and is `ACTIVE`.
+   * while verifying inside the transaction that `lounge_users/{uid}` is `ACTIVE` and that
+   * `images/{assetId}` still exists with `AssetStatus.SUCCESS` (preventing TOCTOU unlocks of
+   * concurrently deleted assets).
    */
   public async unlockGalleryItem(
     uid: string,
@@ -138,14 +243,21 @@ export class LoungeGalleryRepository implements ILoungeGalleryRepository {
     assertLoungeRecordOwnedByUid({ uid }, uid, COLLECTIONS.LOUNGE_GALLERY);
     const scoped = createUserScopedLoungeGalleryDb(this.collections, uid);
     const docRef = scoped.galleryDoc(assetId);
+    const imageRef = this.collections.images.doc(assetId);
 
     return this.firestore.runTransaction(async (tx: Transaction) => {
-      const [userSnap, existingSnap] = await Promise.all([
+      const [userSnap, existingSnap, imageSnap] = await Promise.all([
         tx.get(scoped.userDoc()),
         tx.get(docRef),
+        tx.get(imageRef),
       ]);
       const userDoc = userSnap.data();
       if (!userSnap.exists || !userDoc || userDoc.status !== 'ACTIVE') {
+        return null;
+      }
+
+      const imageDoc = imageSnap.data();
+      if (!imageSnap.exists || !imageDoc || imageDoc.status !== AssetStatus.SUCCESS) {
         return null;
       }
 
