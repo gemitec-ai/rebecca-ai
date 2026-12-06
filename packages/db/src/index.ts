@@ -903,7 +903,6 @@ const loungeUserConverter: FirestoreDataConverter<LoungeUserDoc> = {
       language: user.language,
       timezone: user.timezone,
       onboardingCompleted: user.onboardingCompleted,
-      allowServiceImprovementAnalytics: user.allowServiceImprovementAnalytics,
       disclaimerConsent: {
         disclaimerVersion: user.disclaimerConsent.disclaimerVersion,
         agreedToGeminiTrainingUsage: user.disclaimerConsent.agreedToGeminiTrainingUsage,
@@ -989,12 +988,6 @@ const loungeUserConverter: FirestoreDataConverter<LoungeUserDoc> = {
         COLLECTIONS.LOUNGE_USERS,
         id,
         'onboardingCompleted',
-      ),
-      allowServiceImprovementAnalytics: toRequiredBoolean(
-        data['allowServiceImprovementAnalytics'],
-        COLLECTIONS.LOUNGE_USERS,
-        id,
-        'allowServiceImprovementAnalytics',
       ),
       ...(countryCode !== undefined ? { countryCode } : {}),
       ...(isEeaResident !== undefined ? { isEeaResident } : {}),
@@ -1334,7 +1327,6 @@ const loungeRagMemoryConverter: FirestoreDataConverter<LoungeRagMemoryDoc> = {
       summary: memory.summary,
       embedding:
         memory.embedding.length > 0 ? FieldValue.vector(memory.embedding) : [],
-      salienceScore: memory.salienceScore,
       createdAt: toRequiredFirestoreTimestamp(memory.createdAt, 'createdAt'),
       updatedAt: toRequiredFirestoreTimestamp(memory.updatedAt, 'updatedAt'),
     };
@@ -1349,7 +1341,6 @@ const loungeRagMemoryConverter: FirestoreDataConverter<LoungeRagMemoryDoc> = {
       category: toRequiredEnum(data['category'], LOUNGE_MEMORY_CATEGORIES, COLLECTIONS.LOUNGE_RAG_MEMORIES, id, 'category'),
       summary: toRequiredString(data['summary'], COLLECTIONS.LOUNGE_RAG_MEMORIES, id, 'summary'),
       embedding: parseEmbeddingVector(data['embedding'], COLLECTIONS.LOUNGE_RAG_MEMORIES, id),
-      salienceScore: toRequiredNumber(data['salienceScore'], COLLECTIONS.LOUNGE_RAG_MEMORIES, id, 'salienceScore'),
       createdAt: toRequiredLoungeIso(data['createdAt'], COLLECTIONS.LOUNGE_RAG_MEMORIES, id, 'createdAt'),
       updatedAt: toRequiredLoungeIso(data['updatedAt'], COLLECTIONS.LOUNGE_RAG_MEMORIES, id, 'updatedAt'),
     };

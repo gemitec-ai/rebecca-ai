@@ -706,7 +706,6 @@ describe('@rebecca/db Unit Tests', () => {
         language: 'zh-HK',
         timezone: 'Asia/Hong_Kong',
         onboardingCompleted: false,
-        allowServiceImprovementAnalytics: true,
         disclaimerConsent: {
           disclaimerVersion: 1,
           agreedToGeminiTrainingUsage: true,
@@ -1019,7 +1018,6 @@ describe('@rebecca/db Unit Tests', () => {
         category: 'PROMISE',
         summary: 'Prefers dark roast coffee',
         embedding: [0.12, 0.34, 0.56],
-        salienceScore: 0.92,
         createdAt: '2026-11-22T12:03:00.000Z',
         updatedAt: '2026-11-22T12:03:00.000Z',
       };

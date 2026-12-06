@@ -72,10 +72,10 @@
           </p>
           <ul class="legal-list">
             <li>公開Xアカウント情報（ユーザーID・ハンドル・表示名・アイコンURL・公開ポスト／リプライ履歴）</li>
-            <li>Private Lounge アカウント情報（Firebase UID、X連携ID、設定言語・タイムゾーン、契約状況・残回数台帳、規約同意バージョン・日時、利用統計改善オプトアウト設定 <code>allowServiceImprovementAnalytics</code>）</li>
+            <li>Private Lounge アカウント情報（Firebase UID、X連携ID、設定言語・タイムゾーン、契約状況・残回数台帳、規約同意バージョン・日時）</li>
             <li>Private Lounge 専用対話記録（分離された会話セッション、テキストメッセージ、構造化記憶・プライベートRAGベクトル、解放ギャラリー記録※公開Xタイムラインには書き戻されません）</li>
             <li>地域・課金制御情報（Geo-IP による国コード・自動確定通貨、Stripe 顧客/サブスク/取引識別子）</li>
-            <li>サービス利用時の技術情報（遅延・エラー・機能利用等の統計データ、および不正防止用不可逆ハッシュ）</li>
+            <li>サービス運用・障害対応・不正防止のための技術情報（アクセス・エラーログ、および不正防止用不可逆ハッシュ）</li>
           </ul>
         </div>
         <div class="block-en">
@@ -84,10 +84,10 @@
           </p>
           <ul class="legal-list">
             <li>Public X account metadata (X user ID, handle, display name, avatar URL, and public posts/mentions).</li>
-            <li>Private Lounge account records (Firebase UID, 1:1 X linkage, language/timezone preferences, quota/subscription tier, disclaimer consent version/timestamps, and analytics opt-out toggle <code>allowServiceImprovementAnalytics</code>).</li>
+            <li>Private Lounge account records (Firebase UID, 1:1 X linkage, language/timezone preferences, quota/subscription tier, and disclaimer consent version/timestamps).</li>
             <li>Private Lounge isolated conversation data (session, messages, consolidated private memory/RAG vectors, unlocked gallery items — strictly isolated and never written back to public X).</li>
             <li>Regional/billing control signals (Geo-IP country code, locked billing currency, Stripe Customer/Subscription/Payment identifiers).</li>
-            <li>Service telemetry (latency, error rates, anonymized usage events, and anti-abuse cryptographic hashes).</li>
+            <li>Operational and security logs (error diagnostics and anti-abuse cryptographic hashes).</li>
           </ul>
         </div>
       </section>
@@ -97,8 +97,8 @@
         <div class="section-title-wrap">
           <span class="section-num">02</span>
           <h2 class="section-title">
-            <span class="t-ja">利用目的・サービス改善および選択制御（個人情報保護法第18条）</span>
-            <span class="t-en">Purpose of Use &amp; Service Analytics Control</span>
+            <span class="t-ja">利用目的（個人情報保護法第18条）</span>
+            <span class="t-en">Purpose of Use</span>
           </h2>
         </div>
         <div class="block-ja">
@@ -106,7 +106,7 @@
             <li>AI対話応答の生成（X公開文脈の一方向参照および Private Lounge 専用記憶の保持を含む）、感情アバター・イラスト解放の提供</li>
             <li>会話回数枠（毎日枠・ウェルカム・トライアル・チャージ・月額サブスク）の計算、決済履行、返金・退会時停止処理</li>
             <li>不正利用（複数アカウントによる特典重複取得、スパム、チャージバック等）およびシステム障害の検知・防御</li>
-            <li><strong>サービス改善・品質向上（選択制御可）</strong>：個人を直接識別しない統計指標・遅延/エラー率・利用導線等の分析による UX・応答ロジック改善。ユーザーは Private Lounge 内「オプション」画面から <code>allowServiceImprovementAnalytics</code> 設定によりいつでも送信・分析を無効化できます（Phase 2 EEA対象地域では初期値オフ）。</li>
+            <li>システム安定運用、障害調査・パフォーマンス改善のための最小限の運用ログおよびエラー診断の確認</li>
           </ul>
         </div>
         <div class="block-en">
@@ -114,7 +114,7 @@
             <li>Delivering AI conversation replies (with one-way read-only public X context and isolated Private Lounge memory) and gallery unlocks.</li>
             <li>Administering daily and ticket turn quotas, Stripe payments, refunds, and withdrawal terminations.</li>
             <li>Preventing multi-account abuse, spam, and chargeback fraud.</li>
-            <li><strong>Service Improvement Analytics (User-Controllable)</strong>: Analyzing aggregate errors, latency, and UX metrics without identifying individuals. Users can disable this anytime via <code>allowServiceImprovementAnalytics</code> in Private Lounge Options (opt-in by default in Phase 2 EEA territories).</li>
+            <li>Maintaining service reliability and investigating system errors via minimal operational logs.</li>
           </ul>
         </div>
       </section>

@@ -1183,8 +1183,6 @@ export interface LoungeUser {
   /** Indicates whether post-X-link Language & Timezone onboarding confirmation has completed. */
   onboardingCompleted: boolean;
   disclaimerConsent: LoungeUserDisclaimerConsent;
-  /** Opt-out preference allowing anonymized/service-improvement analytics outside EEA Paid Tier. */
-  allowServiceImprovementAnalytics: boolean;
   /** Server-determined ISO 3166-1 alpha-2 country code (e.g. Geo-IP or Stripe Checkout). */
   countryCode?: string;
   /** True when Geo-IP / billing origin is in EEA, UK, or Switzerland (Phase 2 gate). */
@@ -1211,7 +1209,6 @@ export interface LoungeUpdatePreferencesRequestDto {
   language?: LoungeLanguage;
   timezone?: string;
   completeOnboarding?: boolean;
-  allowServiceImprovementAnalytics?: boolean;
 }
 
 /**
@@ -1408,7 +1405,6 @@ export interface LoungeRagMemory {
   category: LoungeMemoryCategory;
   summary: string;
   embedding: number[];
-  salienceScore: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -1486,6 +1482,22 @@ export interface LoungeLoginRequestDto {
 }
 
 /**
+ * Request DTO submitted to exchange an X OAuth 2.0 PKCE authorization code for a Firebase Custom Token.
+ */
+export interface LoungeXOAuth2ExchangeRequestDto {
+  code: string;
+  codeVerifier: string;
+  redirectUri: string;
+}
+
+/**
+ * Response DTO containing a short-lived Firebase Custom Token minted from verified X OAuth 2.0 identity.
+ */
+export interface LoungeXOAuth2ExchangeResponseDto {
+  customToken: string;
+}
+
+/**
  * Authenticated Private Lounge session state returned by `/api/v1/lounge/auth/*`.
  */
 export interface LoungeAuthSessionDto {
@@ -1542,6 +1554,10 @@ export interface LoungeRuntimeConfigDto {
   billingEnabled?: boolean;
   /** Obfuscated support contact email (`[at mark]`) mirroring Portal Web `/api/v1/support/plans`, or `null` when unset. */
   contactEmail?: string | null;
+  /** Public X OAuth 2.0 client identifier enabling PKCE authorization code flow when configured. */
+  xOAuth2ClientId?: string;
+  /** Local Auth Emulator OAuth 2.0 authorize endpoint (honored strictly on local loopback origins outside production). */
+  xOAuth2AuthorizeEndpoint?: string;
 }
 
 /**
@@ -1829,6 +1845,15 @@ export interface LoungeSubscriptionDetailResponseDto {
   subscription: LoungeSubscription;
   quotaBreakdown: LoungeQuotaBreakdownDto;
   expiringSoonWarning?: LoungeExpiringLotWarningDto;
+}
+
+/**
+ * Response DTO returning synchronized subscription state after resuming a cancel-scheduled subscription
+ * (`POST /api/v1/lounge/billing/subscription/resume`).
+ */
+export interface LoungeResumeSubscriptionResponseDto {
+  subscription: LoungeSubscription;
+  resumed: boolean;
 }
 
 /**
