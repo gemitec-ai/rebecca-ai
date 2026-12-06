@@ -235,7 +235,7 @@ dialog.lightbox-dialog::backdrop {
   box-shadow: 0 20px 52px rgba(0, 0, 0, 0.65);
 }
 
-.config-error-icon {
+.material-icons.config-error-icon {
   font-size: 2.2rem;
   color: #fb7185;
 }
@@ -294,7 +294,7 @@ dialog.lightbox-dialog::backdrop {
   gap: 0.65rem;
 }
 
-.delete-modal-warn-icon {
+.material-icons.delete-modal-warn-icon {
   font-size: 1.5rem;
   color: #fb7185;
   flex-shrink: 0;
@@ -717,10 +717,10 @@ dialog.lightbox-dialog::backdrop {
 
 .unlock-toast-kicker {
   display: flex;
-  align-items: flex-start;
-  gap: 0.35rem;
+  align-items: center;
+  gap: 0.3em;
   color: #6ee7b7;
-  font-size: 0.76rem;
+  font-size: 0.78rem;
   font-weight: 800;
   letter-spacing: 0.01em;
   line-height: 1.35;
@@ -729,16 +729,23 @@ dialog.lightbox-dialog::backdrop {
   overflow-wrap: break-word;
 }
 
-.unlock-toast-kicker-icon {
-  font-size: 0.98rem;
+.material-icons.unlock-toast-kicker-icon {
+  width: 1em;
+  height: 1em;
+  font-size: 1em;
+  line-height: 1;
   color: #a7f3d0;
-  margin-top: 0.06rem;
   flex-shrink: 0;
+}
+
+.unlock-toast-kicker-text {
+  min-width: 0;
+  text-box: trim-both cap alphabetic;
 }
 
 .unlock-toast-sub {
   display: block;
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   color: #f1f5f9;
   line-height: 1.42;
   word-break: auto-phrase;
@@ -746,7 +753,7 @@ dialog.lightbox-dialog::backdrop {
   overflow-wrap: break-word;
 }
 
-.unlock-toast-chevron {
+.material-icons.unlock-toast-chevron {
   font-size: 1.25rem;
   color: #6ee7b7;
   flex-shrink: 0;
@@ -843,7 +850,7 @@ dialog.lightbox-dialog::backdrop {
     0 0 18px rgba(244, 63, 94, 0.24);
 }
 
-.lounge-toast-icon {
+.material-icons.lounge-toast-icon {
   font-size: 1.18rem;
   color: var(--toast-accent);
   flex-shrink: 0;
@@ -1462,7 +1469,7 @@ dialog.lightbox-dialog::backdrop {
   min-width: 220px;
 }
 
-.view-title-icon {
+.material-icons.view-title-icon {
   font-size: 1.75rem;
   color: var(--gemitec-purple-light);
   margin-top: 2px;
@@ -1527,7 +1534,7 @@ dialog.lightbox-dialog::backdrop {
   color: var(--text-secondary);
 }
 
-.lounge-empty-icon {
+.material-icons.lounge-empty-icon {
   font-size: 2.25rem;
   color: var(--gemitec-purple-light);
 }
@@ -1561,7 +1568,7 @@ dialog.lightbox-dialog::backdrop {
   color: var(--text-primary);
 }
 
-.option-label-icon {
+.material-icons.option-label-icon {
   font-size: 1.15rem;
   color: var(--gemitec-purple-light);
 }
