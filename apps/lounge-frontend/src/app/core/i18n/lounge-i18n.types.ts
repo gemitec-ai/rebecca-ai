@@ -265,4 +265,16 @@ export interface LoungeLocaleCopy {
   readonly errorEuWithdrawalUnavailable: string;
   readonly errorUntrustedRedirectUrl: string;
   readonly errorCheckoutVerificationMissing: string;
+  readonly attachImageLabel: string;
+  readonly removeAttachmentLabel: string;
+  readonly attachmentLoadingLabel: string;
+  readonly attachmentRetryLabel: string;
+  readonly attachmentAltFallback: string;
+  readonly composerAttachmentRightsHint: string;
+  readonly errorAttachmentTooLarge: string;
+  readonly errorAttachmentUnsupportedType: string;
+  readonly errorAttachmentTooManyFiles: string;
+  readonly errorAttachmentCorrupt: string;
+  readonly errorAttachmentDimensionsExceeded: string;
+  readonly errorAttachmentNotFound: string;
 }

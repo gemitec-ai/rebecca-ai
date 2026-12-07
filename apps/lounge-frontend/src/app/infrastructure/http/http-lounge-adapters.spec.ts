@@ -22,6 +22,7 @@ import {
   LoungeReconsentRequiredClientError,
 } from '../../core/errors/lounge-client.errors';
 import { HttpLoungeAccountAdapter } from './http-lounge-account.adapter';
+import { HttpLoungeAttachmentAdapter } from './http-lounge-attachment.adapter';
 import { HttpLoungeAuthAdapter } from './http-lounge-auth.adapter';
 import { HttpLoungeBillingAdapter } from './http-lounge-billing.adapter';
 import { HttpLoungeConfigAdapter } from './http-lounge-config.adapter';
@@ -36,6 +37,7 @@ describe('Thin HTTP Lounge Port Adapters', () => {
   let billingAdapter: HttpLoungeBillingAdapter;
   let sessionAdapter: HttpLoungeSessionAdapter;
   let galleryAdapter: HttpLoungeGalleryAdapter;
+  let attachmentAdapter: HttpLoungeAttachmentAdapter;
   let httpHelper: LoungeHttpClientHelper;
   let httpTesting: HttpTestingController;
 
@@ -139,6 +141,7 @@ describe('Thin HTTP Lounge Port Adapters', () => {
     billingAdapter = TestBed.inject(HttpLoungeBillingAdapter);
     sessionAdapter = TestBed.inject(HttpLoungeSessionAdapter);
     galleryAdapter = TestBed.inject(HttpLoungeGalleryAdapter);
+    attachmentAdapter = TestBed.inject(HttpLoungeAttachmentAdapter);
     httpHelper = TestBed.inject(LoungeHttpClientHelper);
     httpTesting = TestBed.inject(HttpTestingController);
   });
@@ -408,6 +411,39 @@ describe('Thin HTTP Lounge Port Adapters', () => {
       summary: { unlockedCount: 0, totalCount: 0 },
     });
     await galPromise;
+
+    // Multipart FormData upload when File is provided to HttpLoungeSessionAdapter
+    const fakeFile = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'art.png', {
+      type: 'image/png',
+    });
+    const multipartPromise = sessionAdapter.sendMessage({ content: '' }, fakeFile);
+    const multipartReq = httpTesting.expectOne('/api/v1/lounge/session/messages');
+    expect(multipartReq.request.body).toBeInstanceOf(FormData);
+    expect((multipartReq.request.body as FormData).get('content')).toBe('');
+    expect((multipartReq.request.body as FormData).get('image')).toBeTruthy();
+    multipartReq.flush({
+      session: { id: 'uid_http_1' },
+      userMessage: { id: 'm1', attachmentId: 'att_http_1', attachmentMimeType: 'image/webp' },
+      assistantMessage: { id: 'm2', content: 'ok' },
+      remainingChatTurns: 98,
+      subscription: sampleSub,
+    });
+    const multipartRes = await multipartPromise;
+    expect(multipartRes.userMessage.attachmentId).toBe('att_http_1');
+
+    // HttpLoungeAttachmentAdapter streams authenticated BFF blob and maps 404 errors
+    const blobPromise = attachmentAdapter.fetchAttachmentBlob(' att_http_1 ');
+    const blobReq = httpTesting.expectOne('/api/v1/lounge/attachments/att_http_1/image');
+    expect(blobReq.request.responseType).toBe('blob');
+    blobReq.flush(new Blob(['webp-data'], { type: 'image/webp' }));
+    const fetchedBlob = await blobPromise;
+    expect(fetchedBlob.size).toBe(9);
+
+    const missingBlobPromise = attachmentAdapter.fetchAttachmentBlob('att_missing');
+    httpTesting
+      .expectOne('/api/v1/lounge/attachments/att_missing/image')
+      .flush(null, { status: 404, statusText: 'Not Found' });
+    await expect(missingBlobPromise).rejects.toBeInstanceOf(LoungeClientApiError);
 
     // Non-HTTP unknown error mapping
     expect(httpHelper.mapHttpError('raw-error')).toBeInstanceOf(Error);

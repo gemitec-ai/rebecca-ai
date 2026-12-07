@@ -18,3 +18,11 @@ if (typeof HTMLDialogElement !== 'undefined') {
     };
   }
 }
+
+if (typeof URL.createObjectURL !== 'function') {
+  let jestObjectUrlCounter = 0;
+  URL.createObjectURL = jest.fn(() => `blob:jest/${++jestObjectUrlCounter}`);
+}
+if (typeof URL.revokeObjectURL !== 'function') {
+  URL.revokeObjectURL = jest.fn();
+}

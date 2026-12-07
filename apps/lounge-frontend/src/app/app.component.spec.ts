@@ -47,6 +47,7 @@ import {
 import { LoungeAccountPort } from './core/ports/lounge-account.port';
 import { LoungeAuthPort } from './core/ports/lounge-auth.port';
 import { LoungeConfigPort } from './core/ports/lounge-config.port';
+import { LoungeAttachmentPort } from './core/ports/lounge-attachment.port';
 import { LoungeGalleryPort } from './core/ports/lounge-gallery.port';
 import { LoungeSessionPort } from './core/ports/lounge-session.port';
 import { LoungeFacadeService } from './core/services/lounge-facade.service';
@@ -519,6 +520,10 @@ describe('Rebecca Private Lounge Root Shell (AppComponent)', () => {
         { provide: LoungeAccountPort, useValue: fakeBff },
         { provide: LoungeSessionPort, useValue: fakeBff },
         { provide: LoungeGalleryPort, useValue: fakeBff },
+        {
+          provide: LoungeAttachmentPort,
+          useValue: { fetchAttachmentBlob: jest.fn(async () => new Blob(['webp'], { type: 'image/webp' })) },
+        },
       ],
     }).compileComponents();
 

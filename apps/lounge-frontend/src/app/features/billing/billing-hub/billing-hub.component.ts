@@ -242,7 +242,7 @@ export class BillingHubComponent {
     return this.facade.t('billingStandardDesc');
   }
 
-  /** Formats localized price string (`¥1,400/月` vs `¥500` / `$9.50/mo`). */
+  /** Formats localized price string (`¥1,980/月` vs `¥500` / `$13.50/mo`). */
   public formatProductPrice(product: LoungeBillingProductDto): string {
     return this.facade.formatProductPrice(product);
   }

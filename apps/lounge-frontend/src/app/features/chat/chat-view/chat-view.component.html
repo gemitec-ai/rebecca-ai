@@ -118,7 +118,18 @@
           } @else {
             <article class="message-row from-user">
               <div class="message-bubble user-bubble">
-                <p class="message-text">{{ msg.content }}</p>
+                @if (msg.attachmentId || facade.optimisticAttachmentUrls()[msg.id]) {
+                  <app-lounge-attachment-thumb
+                    [attachmentId]="msg.attachmentId"
+                    [optimisticUrl]="facade.optimisticAttachmentUrls()[msg.id]"
+                    [alt]="facade.t('attachmentAltFallback')"
+                    [loadingLabel]="facade.t('attachmentLoadingLabel')"
+                    [retryLabel]="facade.t('attachmentRetryLabel')"
+                  />
+                }
+                @if (msg.content) {
+                  <p class="message-text">{{ msg.content }}</p>
+                }
                 <div class="message-meta user-message-meta">
                   <time class="message-time" [attr.datetime]="msg.createdAt">
                     {{ formatMessageTime(msg.createdAt) }}
@@ -232,7 +243,65 @@
       </div>
     }
 
-    <form class="composer-bar" (submit)="onSendMessage($event)">
+    @if (facade.pendingAttachment(); as pending) {
+      <div id="composer-attachment-preview" class="composer-attachment-strip">
+        <div class="composer-attachment-chip">
+          @if (pending.previewUrl) {
+            <img
+              class="composer-attachment-preview-img"
+              [src]="pending.previewUrl"
+              [alt]="facade.t('attachmentAltFallback')"
+            />
+          }
+          <span class="composer-attachment-filename">{{ pending.name }}</span>
+          <button
+            id="btn-remove-attachment"
+            type="button"
+            class="composer-attachment-remove-btn"
+            [attr.aria-label]="facade.t('removeAttachmentLabel')"
+            (click)="facade.clearPendingAttachment()"
+          >
+            <span class="material-icons" aria-hidden="true">close</span>
+          </button>
+        </div>
+        <p id="composer-attachment-rights-hint" class="composer-attachment-rights-hint">
+          {{ facade.t('composerAttachmentRightsHint') }}
+        </p>
+      </div>
+    }
+
+    <form
+      class="composer-bar"
+      (submit)="onSendMessage($event)"
+      (dragover)="onComposerDragOver($event)"
+      (drop)="onComposerDrop($event)"
+    >
+      <input
+        #attachmentInput
+        id="chat-attachment-input"
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        class="sr-only-file-input"
+        [disabled]="
+          facade.isLoading() ||
+          (facade.accountSummary()?.subscription?.remainingChatTurns ?? 0) <= 0
+        "
+        (change)="onAttachmentInputChange($event)"
+      />
+      <button
+        id="btn-attach-image"
+        type="button"
+        class="attach-image-btn"
+        [disabled]="
+          facade.isLoading() ||
+          (facade.accountSummary()?.subscription?.remainingChatTurns ?? 0) <= 0
+        "
+        [attr.aria-label]="facade.t('attachImageLabel')"
+        (click)="openAttachmentPicker()"
+      >
+        <span class="material-icons" aria-hidden="true">add_photo_alternate</span>
+      </button>
+
       <textarea
         #composerInput
         id="chat-composer-input"
@@ -248,6 +317,7 @@
         "
         (input)="onComposerInput($event)"
         (keydown)="onComposerKeydown($event)"
+        (paste)="onComposerPaste($event)"
       ></textarea>
 
       @if (facade.composerCharCount() >= 1200) {
@@ -262,7 +332,7 @@
         class="send-btn"
         [disabled]="
           facade.isLoading() ||
-          !facade.composerDraft().trim() ||
+          (!facade.composerDraft().trim() && !facade.pendingAttachment()) ||
           (facade.accountSummary()?.subscription?.remainingChatTurns ?? 0) <= 0
         "
         [attr.aria-label]="facade.t('sendLabel')"

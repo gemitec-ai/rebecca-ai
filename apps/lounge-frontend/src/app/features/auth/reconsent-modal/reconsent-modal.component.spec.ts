@@ -3,6 +3,7 @@ import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { LoungeAccountPort } from '../../../core/ports/lounge-account.port';
 import { LoungeAuthPort } from '../../../core/ports/lounge-auth.port';
 import { LoungeConfigPort } from '../../../core/ports/lounge-config.port';
+import { LoungeAttachmentPort } from '../../../core/ports/lounge-attachment.port';
 import { LoungeGalleryPort } from '../../../core/ports/lounge-gallery.port';
 import { LoungeSessionPort } from '../../../core/ports/lounge-session.port';
 import { LoungeFacadeService } from '../../../core/services/lounge-facade.service';
@@ -75,6 +76,10 @@ describe('ReconsentModalComponent (native <dialog> gate)', () => {
         {
           provide: LoungeGalleryPort,
           useValue: { listGallery: jest.fn() },
+        },
+        {
+          provide: LoungeAttachmentPort,
+          useValue: { fetchAttachmentBlob: jest.fn(async () => new Blob(['webp'], { type: 'image/webp' })) },
         },
       ],
     }).compileComponents();

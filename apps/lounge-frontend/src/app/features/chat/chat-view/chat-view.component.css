@@ -565,3 +565,108 @@
     padding: 0 0.85rem;
   }
 }
+
+.sr-only-file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.attach-image-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 0.85rem;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+
+.attach-image-btn:hover:not(:disabled) {
+  color: #f8fafc;
+  border-color: rgba(167, 139, 250, 0.48);
+  background: rgba(139, 92, 246, 0.16);
+}
+
+.attach-image-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.composer-attachment-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.65rem 1rem 0.45rem;
+  border-top: 1px solid var(--border-subtle);
+  background: rgba(10, 12, 18, 0.92);
+}
+
+.composer-attachment-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 0.3rem 0.45rem 0.3rem 0.35rem;
+  border-radius: 0.75rem;
+  background: rgba(30, 41, 59, 0.78);
+  border: 1px solid rgba(167, 139, 250, 0.35);
+}
+
+.composer-attachment-preview-img {
+  width: 42px;
+  height: 42px;
+  border-radius: 0.5rem;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.composer-attachment-filename {
+  font-size: 0.8rem;
+  color: #e2e8f0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 200px;
+}
+
+.composer-attachment-remove-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  min-height: 32px;
+  border-radius: 999px;
+  border: 0;
+  background: rgba(255, 255, 255, 0.08);
+  color: #cbd5e1;
+  cursor: pointer;
+}
+
+.composer-attachment-remove-btn:hover {
+  background: rgba(244, 63, 94, 0.28);
+  color: #ffffff;
+}
+
+.composer-attachment-remove-btn .material-icons {
+  font-size: 1rem;
+}
+
+.composer-attachment-rights-hint {
+  margin: 0;
+  font-size: 0.72rem;
+  line-height: 1.35;
+  color: #94a3b8;
+}

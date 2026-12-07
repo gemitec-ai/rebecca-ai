@@ -31,9 +31,23 @@ function isReconsentRequiredError(
   );
 }
 
+/** Client-side staged attachment file paired with its local object-URL preview. */
+export interface LoungePendingAttachment {
+  readonly file: File;
+  readonly previewUrl: string;
+  readonly name: string;
+}
+
+function withoutRecordKey(
+  record: Readonly<Record<string, string>>,
+  key: string,
+): Readonly<Record<string, string>> {
+  return Object.fromEntries(Object.entries(record).filter(([entryKey]) => entryKey !== key));
+}
+
 /**
  * Feature store managing single-session chat messages, upward history pagination cursors,
- * composer drafts, and mid-session re-consent detection during turn submission.
+ * composer drafts, staged image attachments, and mid-session re-consent detection during turn submission.
  */
 @Injectable({ providedIn: 'root' })
 export class LoungeChatStore {
@@ -51,8 +65,32 @@ export class LoungeChatStore {
   public readonly messagesTotalItems = signal<number>(0);
   public readonly latestMessageAnchorSeq = signal<number>(0);
   public readonly composerDraft = signal<string>('');
+  public readonly pendingAttachment = signal<LoungePendingAttachment | null>(null);
+  public readonly optimisticAttachmentUrls = signal<Readonly<Record<string, string>>>({});
 
   public readonly composerCharCount = computed(() => this.composerDraft().length);
+
+  /** Stages a validated user image attachment, replacing and revoking any prior pending preview URL. */
+  public setPendingAttachment(file: File): void {
+    const previous = this.pendingAttachment();
+    if (previous) {
+      URL.revokeObjectURL(previous.previewUrl);
+    }
+    this.pendingAttachment.set({
+      file,
+      previewUrl: URL.createObjectURL(file),
+      name: file.name,
+    });
+  }
+
+  /** Clears the currently staged attachment preview (optionally revoking its ObjectURL). */
+  public clearPendingAttachment(revokePreviewUrl = true): void {
+    const previous = this.pendingAttachment();
+    if (previous && revokePreviewUrl) {
+      URL.revokeObjectURL(previous.previewUrl);
+    }
+    this.pendingAttachment.set(null);
+  }
 
   /** Applies session metadata and initial page of chat messages on authentication. */
   public hydrateInitialChat(
@@ -100,16 +138,24 @@ export class LoungeChatStore {
     }
   }
 
-  /** Submits a new chat turn with optimistic user echo, thinking state, and rollback on failure. */
+  /** Submits a new chat turn (text, image, or both) with optimistic echo and rollback on failure. */
   public async sendMessage(
     content: string,
     onReconsentRequired: (requiredVersion?: number) => void,
   ): Promise<void> {
     const session = this.activeSession();
-    if (!content.trim() || !session || this.shell.isLoading() || this.isSendingMessage()) {
+    const pending = this.pendingAttachment();
+    if (
+      (!content.trim() && !pending) ||
+      !session ||
+      this.shell.isLoading() ||
+      this.isSendingMessage()
+    ) {
       return;
     }
-    const trimmed = assertNonEmptyChatMessage(content).slice(0, MAX_LOUNGE_COMPOSER_LENGTH);
+    const trimmed = pending
+      ? content.trim().slice(0, MAX_LOUNGE_COMPOSER_LENGTH)
+      : assertNonEmptyChatMessage(content).slice(0, MAX_LOUNGE_COMPOSER_LENGTH);
     const optimisticId = `optimistic_user_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     const optimisticUserMessage: LoungeMessage = {
       id: optimisticId,
@@ -118,6 +164,7 @@ export class LoungeChatStore {
       role: 'USER',
       content: trimmed,
       emotion: 'NEUTRAL',
+      ...(pending ? { attachmentId: optimisticId } : {}),
       createdAt: new Date().toISOString(),
     };
 
@@ -125,12 +172,28 @@ export class LoungeChatStore {
     this.isSendingMessage.set(true);
     this.shell.errorMessage.set(null);
     this.composerDraft.set('');
+    if (pending) {
+      this.clearPendingAttachment(false);
+      if (pending.previewUrl) {
+        this.optimisticAttachmentUrls.update((prev) => ({
+          ...prev,
+          [optimisticId]: pending.previewUrl,
+        }));
+      }
+    }
     this.messages.update((prev) => [...prev, optimisticUserMessage]);
     this.latestMessageAnchorSeq.update((seq) => seq + 1);
 
     try {
-      const res = await this.sessionPort.sendMessage({ content: trimmed });
+      const res = await this.sessionPort.sendMessage(
+        { content: trimmed },
+        pending?.file,
+      );
       this.activeSession.set(res.session);
+      if (pending) {
+        this.optimisticAttachmentUrls.update((prev) => withoutRecordKey(prev, optimisticId));
+        URL.revokeObjectURL(pending.previewUrl);
+      }
       this.messages.update((prev) => [
         ...prev.filter((msg) => msg.id !== optimisticId),
         res.userMessage,
@@ -151,6 +214,10 @@ export class LoungeChatStore {
     } catch (err) {
       this.messages.update((prev) => prev.filter((msg) => msg.id !== optimisticId));
       this.composerDraft.set(trimmed);
+      if (pending) {
+        this.optimisticAttachmentUrls.update((prev) => withoutRecordKey(prev, optimisticId));
+        this.pendingAttachment.set(pending);
+      }
       if (isReconsentRequiredError(err)) {
         onReconsentRequired(err.requiredDisclaimerVersion);
         return;
@@ -162,8 +229,13 @@ export class LoungeChatStore {
     }
   }
 
-  /** Resets all chat session history, cursor state, and composer draft on logout or deletion. */
+  /** Resets all chat session history, staged attachments, cursor state, and composer draft on logout or deletion. */
   public reset(): void {
+    this.clearPendingAttachment(true);
+    for (const url of Object.values(this.optimisticAttachmentUrls())) {
+      URL.revokeObjectURL(url);
+    }
+    this.optimisticAttachmentUrls.set({});
     this.activeSession.set(null);
     this.messages.set([]);
     this.isLoadingOlderMessages.set(false);

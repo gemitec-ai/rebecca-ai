@@ -14,6 +14,7 @@ import { LoungeAccountPort } from '../ports/lounge-account.port';
 import { LoungeAuthPort } from '../ports/lounge-auth.port';
 import { LoungeBillingPort } from '../ports/lounge-billing.port';
 import { LoungeConfigPort } from '../ports/lounge-config.port';
+import { LoungeAttachmentPort } from '../ports/lounge-attachment.port';
 import { LoungeGalleryPort } from '../ports/lounge-gallery.port';
 import { LoungeSessionPort } from '../ports/lounge-session.port';
 import {
@@ -24,6 +25,7 @@ import {
   assertValidSignUpConsent,
 } from '../validators/lounge-business.validator';
 import { LOUNGE_SILENT_REFRESH_COOLDOWN_MS } from '../stores/lounge-account-options.store';
+import { LoungeShellStore } from '../stores/lounge-shell.store';
 import { LoungeAuthService } from './lounge-auth.service';
 import { LoungeFacadeService } from './lounge-facade.service';
 import {
@@ -145,6 +147,10 @@ describe('LoungeFacadeService', () => {
         { provide: LoungeBillingPort, useValue: billingMock },
         { provide: LoungeSessionPort, useValue: sessionMock },
         { provide: LoungeGalleryPort, useValue: galleryMock },
+        {
+          provide: LoungeAttachmentPort,
+          useValue: { fetchAttachmentBlob: jest.fn(async () => new Blob(['webp'], { type: 'image/webp' })) },
+        },
       ],
     });
     const facade = TestBed.inject(LoungeFacadeService);
@@ -600,6 +606,10 @@ describe('LoungeFacadeService', () => {
         { provide: LoungeBillingPort, useValue: billingMock },
         { provide: LoungeSessionPort, useValue: sessionMock },
         { provide: LoungeGalleryPort, useValue: galleryMock },
+        {
+          provide: LoungeAttachmentPort,
+          useValue: { fetchAttachmentBlob: jest.fn(async () => new Blob(['webp'], { type: 'image/webp' })) },
+        },
         { provide: LoungeAuthService, useValue: authServiceStub },
       ],
     });
@@ -1041,6 +1051,109 @@ describe('LoungeFacadeService', () => {
       expect(facade.accountSummary()).toBeNull();
     } finally {
       dateNowSpy.mockRestore();
+    }
+  });
+
+  it('stages validated image attachments, submits image-only turns, rolls back on error, and maps all attachment errors cleanly', async () => {
+    const facade = setupTestBed();
+    await facade.ready;
+    await facade.submitLoginWithX();
+
+    // Reject SVG payload and surface localized error message
+    const badSvg = new File(['<svg></svg>'], 'bad.svg', { type: 'image/svg+xml' });
+    await facade.selectAttachmentFiles([badSvg]);
+    expect(facade.pendingAttachment()).toBeNull();
+    expect(facade.errorMessage()).toBe(facade.t('errorAttachmentUnsupportedType'));
+
+    // Valid PNG clears previous error and stages preview
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    URL.createObjectURL = jest.fn(() => 'blob:lounge-test/preview-1');
+    URL.revokeObjectURL = jest.fn();
+    try {
+      const validPng = new File(
+        [new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 1])],
+        'sketch.png',
+        { type: 'image/png' },
+      );
+      await facade.selectAttachmentFiles([validPng]);
+      expect(facade.errorMessage()).toBeNull();
+      expect(facade.pendingAttachment()?.name).toBe('sketch.png');
+
+      // Failure during image-only send restores BOTH draft and pending attachment
+      sessionMock.sendMessage.mockRejectedValueOnce(
+        new LoungeClientApiError(413, 'Too big', 'ATTACHMENT_TOO_LARGE'),
+      );
+      await facade.sendMessage('');
+      expect(facade.pendingAttachment()?.name).toBe('sketch.png');
+      expect(facade.errorMessage()).toBe(facade.t('errorAttachmentTooLarge'));
+
+      // Success clears staged attachment and passes File as second argument to SessionPort
+      sessionMock.sendMessage.mockResolvedValueOnce({
+        session: {
+          id: 'uid_fac_1',
+          uid: 'uid_fac_1',
+          title: 'Private Lounge',
+          messageCount: 2,
+          currentEmotion: 'HAPPY',
+          publicXMemorySyncedAt: '2026-12-01T00:00:00.000Z',
+          lastMessagePreview: 'Nice art!',
+          createdAt: '2026-12-01T00:00:00.000Z',
+          updatedAt: '2026-12-01T00:00:05.000Z',
+        },
+        userMessage: {
+          id: 'u_msg_att_1',
+          sessionId: 'uid_fac_1',
+          uid: 'uid_fac_1',
+          role: 'USER',
+          content: '',
+          emotion: 'NEUTRAL',
+          attachmentId: 'att_server_1',
+          attachmentMimeType: 'image/webp',
+          createdAt: '2026-12-01T00:00:04.000Z',
+        },
+        assistantMessage: {
+          id: 'a_msg_att_1',
+          sessionId: 'uid_fac_1',
+          uid: 'uid_fac_1',
+          role: 'ASSISTANT',
+          content: 'Nice art!',
+          emotion: 'HAPPY',
+          createdAt: '2026-12-01T00:00:05.000Z',
+        },
+        remainingChatTurns: 24,
+        subscription: { ...baseSubscription, remainingChatTurns: 24 },
+      });
+      await facade.sendMessage('');
+      expect(facade.pendingAttachment()).toBeNull();
+      expect(sessionMock.sendMessage).toHaveBeenLastCalledWith({ content: '' }, validPng);
+
+      // Cover remaining error code mappings on LoungeShellStore
+      const shellStore = TestBed.inject(LoungeShellStore);
+      expect(
+        shellStore.mapUiError(new LoungeClientApiError(400, 'many', 'ATTACHMENT_TOO_MANY_FILES'), 'errorGeneric'),
+      ).toBe(facade.t('errorAttachmentTooManyFiles'));
+      expect(
+        shellStore.mapUiError(new LoungeClientApiError(400, 'corrupt', 'ATTACHMENT_CORRUPT'), 'errorGeneric'),
+      ).toBe(facade.t('errorAttachmentCorrupt'));
+      expect(
+        shellStore.mapUiError(
+          new LoungeClientApiError(400, 'dims', 'ATTACHMENT_DIMENSIONS_EXCEEDED'),
+          'errorGeneric',
+        ),
+      ).toBe(facade.t('errorAttachmentDimensionsExceeded'));
+      expect(
+        shellStore.mapUiError(new LoungeClientApiError(404, 'not found', 'ATTACHMENT_NOT_FOUND'), 'errorGeneric'),
+      ).toBe(facade.t('errorAttachmentNotFound'));
+      expect(
+        shellStore.mapUiError(new LoungeClientApiError(413, 'payload too large'), 'errorGeneric'),
+      ).toBe(facade.t('errorAttachmentTooLarge'));
+
+      facade.clearPendingAttachment();
+      expect(facade.pendingAttachment()).toBeNull();
+    } finally {
+      URL.createObjectURL = origCreate;
+      URL.revokeObjectURL = origRevoke;
     }
   });
 });

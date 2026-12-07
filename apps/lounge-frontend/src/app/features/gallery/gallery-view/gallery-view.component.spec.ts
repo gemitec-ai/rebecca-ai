@@ -39,6 +39,8 @@ function createStubFacade(overrides?: {
     accountSummary: signal(null),
     composerDraft: signal(''),
     composerCharCount: signal(0),
+    pendingAttachment: signal(null),
+    optimisticAttachmentUrls: signal({}),
     lang: signal<'ja'>('ja'),
     timezone: signal('Asia/Tokyo'),
     galleryItems: signal<LoungeGalleryItem[]>(overrides?.galleryItems ?? []),

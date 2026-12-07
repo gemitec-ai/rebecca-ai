@@ -18,8 +18,9 @@ export abstract class LoungeSessionPort {
     query?: LoungePaginationQueryDto,
   ): Promise<LoungeMessageListResponseDto>;
 
-  /** Sends a user message and returns the assistant reply with updated turn quota and optional matched illustration. */
+  /** Sends a user message (and optional single attached image) and returns the assistant reply with updated quota. */
   public abstract sendMessage(
     request: LoungeSendMessageRequestDto,
+    attachmentFile?: File,
   ): Promise<LoungeSendMessageResponseDto>;
 }

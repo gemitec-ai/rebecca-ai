@@ -23,6 +23,8 @@ import {
 import { LOUNGE_CHAT_PAGE_SIZE, LoungeChatStore } from '../stores/lounge-chat.store';
 import { LOUNGE_GALLERY_PAGE_SIZE, LoungeGalleryStore } from '../stores/lounge-gallery.store';
 import { LoungeShellStore } from '../stores/lounge-shell.store';
+import { LoungeAttachmentBlobCacheService } from './lounge-attachment-blob-cache.service';
+import { validateClientAttachmentSelection } from '../utils/lounge-image-upload.utils';
 
 /**
  * Thin unified facade delegating UI presentation needs to dedicated domain stores under `core/stores/`.
@@ -40,6 +42,7 @@ export class LoungeFacadeService {
   private readonly chatStore = inject(LoungeChatStore);
   private readonly galleryStore = inject(LoungeGalleryStore);
   private readonly billingStore = inject(LoungeBillingStore);
+  private readonly attachmentBlobCache = inject(LoungeAttachmentBlobCacheService);
 
   // Shell signals
   public readonly isBootstrapping = this.shell.isBootstrapping;
@@ -97,6 +100,8 @@ export class LoungeFacadeService {
   public readonly oldestMessageCursor = this.chatStore.oldestMessageCursor;
   public readonly messagesTotalItems = this.chatStore.messagesTotalItems;
   public readonly latestMessageAnchorSeq = this.chatStore.latestMessageAnchorSeq;
+  public readonly pendingAttachment = this.chatStore.pendingAttachment;
+  public readonly optimisticAttachmentUrls = this.chatStore.optimisticAttachmentUrls;
 
   // Gallery signals
   public readonly galleryItems = this.galleryStore.galleryItems;
@@ -190,7 +195,7 @@ export class LoungeFacadeService {
     return this.shell.getProductTitle(productId);
   }
 
-  /** Formats localized product price (`¥1,400/月` vs `¥500`). */
+  /** Formats localized product price (`¥1,980/月` vs `¥500`). */
   public formatProductPrice(
     product: Pick<LoungeBillingProductDto, 'mode' | 'formattedPrice'>,
   ): string {
@@ -445,6 +450,28 @@ export class LoungeFacadeService {
     return this.galleryStore.isNewlyUnlockedAsset(assetId);
   }
 
+  /** Validates and stages user-selected attachment files, surfacing errors into `#lounge-error-toast`. */
+  public async selectAttachmentFiles(
+    files: FileList | readonly File[] | null | undefined,
+  ): Promise<void> {
+    const validation = await validateClientAttachmentSelection(files);
+    if (!validation.ok) {
+      if (validation.errorCode) {
+        this.shell.errorMessage.set(
+          this.shell.mapUiError({ code: validation.errorCode }, 'errorGeneric'),
+        );
+      }
+      return;
+    }
+    this.shell.dismissError();
+    this.chatStore.setPendingAttachment(validation.file);
+  }
+
+  /** Removes the currently staged composer attachment preview cleanly. */
+  public clearPendingAttachment(): void {
+    this.chatStore.clearPendingAttachment(true);
+  }
+
   /** Submits a new chat turn in the user's single session and updates messages, quota, and Gallery. */
   public sendMessage(content: string): Promise<void> {
     return this.chatStore.sendMessage(content, (requiredVersion) => {
@@ -503,6 +530,7 @@ export class LoungeFacadeService {
   }
 
   private resetAllLocalStores(nextAuthMode: LoungeAuthMode): void {
+    this.attachmentBlobCache.revokeAll();
     this.accountStore.reset();
     this.chatStore.reset();
     this.galleryStore.reset();

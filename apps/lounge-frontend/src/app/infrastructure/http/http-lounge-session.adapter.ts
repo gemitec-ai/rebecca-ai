@@ -31,7 +31,14 @@ export class HttpLoungeSessionAdapter extends LoungeSessionPort {
   /** @inheritdoc */
   public sendMessage(
     request: LoungeSendMessageRequestDto,
+    attachmentFile?: File,
   ): Promise<LoungeSendMessageResponseDto> {
+    if (attachmentFile) {
+      const formData = new FormData();
+      formData.append('content', request.content);
+      formData.append('image', attachmentFile, attachmentFile.name);
+      return this.httpHelper.post<LoungeSendMessageResponseDto>('/session/messages', formData);
+    }
     return this.httpHelper.post<LoungeSendMessageResponseDto>('/session/messages', {
       content: request.content,
     });

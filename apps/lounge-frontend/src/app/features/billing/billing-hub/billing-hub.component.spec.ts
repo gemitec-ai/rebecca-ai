@@ -44,6 +44,7 @@ import { LoungeAccountPort } from '../../../core/ports/lounge-account.port';
 import { LoungeAuthPort } from '../../../core/ports/lounge-auth.port';
 import { LoungeBillingPort } from '../../../core/ports/lounge-billing.port';
 import { LoungeConfigPort } from '../../../core/ports/lounge-config.port';
+import { LoungeAttachmentPort } from '../../../core/ports/lounge-attachment.port';
 import { LoungeGalleryPort } from '../../../core/ports/lounge-gallery.port';
 import { LoungeSessionPort } from '../../../core/ports/lounge-session.port';
 import { LoungeFacadeService } from '../../../core/services/lounge-facade.service';
@@ -143,8 +144,8 @@ class InMemoryBillingAppFake
         productId: 'STANDARD_MONTHLY',
         mode: 'subscription',
         currency: 'JPY',
-        unitAmountMinor: 1400,
-        formattedPrice: '¥1,400',
+        unitAmountMinor: 1980,
+        formattedPrice: '¥1,980',
         grantedTurns: 100,
         validityDays: null,
         taxInclusive: true,
@@ -161,7 +162,7 @@ class InMemoryBillingAppFake
       chargeId: 'ch_ord_001',
       productId: 'STANDARD_MONTHLY',
       status: 'COMPLETED',
-      amountMinor: 1400,
+      amountMinor: 1980,
       refundedAmountMinor: 0,
       currency: 'JPY',
       createdAt: '2026-11-24T01:00:00.000Z',
@@ -442,7 +443,7 @@ class InMemoryBillingAppFake
     return {
       withdrawnAt: '2026-11-24T02:00:00.000Z',
       refundId: 're_mock_1',
-      refundedAmountMinor: 1400,
+      refundedAmountMinor: 1980,
       currency: 'JPY',
       revokedTurns: 20,
       confirmationChannel: 'STRIPE_RECEIPT_AND_IN_APP',
@@ -541,6 +542,10 @@ describe('BillingHubComponent, PreCheckoutModalComponent & AppComponent Billing 
         { provide: LoungeBillingPort, useValue: fakeBff },
         { provide: LoungeSessionPort, useValue: fakeBff },
         { provide: LoungeGalleryPort, useValue: fakeBff },
+        {
+          provide: LoungeAttachmentPort,
+          useValue: { fetchAttachmentBlob: jest.fn(async () => new Blob(['webp'], { type: 'image/webp' })) },
+        },
       ],
     }).compileComponents();
 
@@ -710,7 +715,7 @@ describe('BillingHubComponent, PreCheckoutModalComponent & AppComponent Billing 
     fixture.detectChanges();
 
     const rowsText = fixture.nativeElement.textContent ?? '';
-    expect(rowsText).toMatch(/[¥￥]1,400/);
+    expect(rowsText).toMatch(/[¥￥]1,980/);
     expect(rowsText).toContain('$3.50');
 
     // Cursor load more orders appends remaining rows cleanly

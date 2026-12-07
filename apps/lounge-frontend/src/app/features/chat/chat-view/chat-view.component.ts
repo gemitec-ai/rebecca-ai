@@ -16,6 +16,7 @@ import {
   LOUNGE_CHAT_PAGE_SIZE,
   MAX_LOUNGE_COMPOSER_LENGTH,
 } from '../../../core/stores/lounge-chat.store';
+import { LoungeAttachmentThumbComponent } from '../lounge-attachment-thumb/lounge-attachment-thumb.component';
 
 /** Image preview selection payload emitted when a user taps an inline illustration. */
 export interface LoungeImagePreviewEvent {
@@ -30,6 +31,7 @@ export interface LoungeImagePreviewEvent {
  */
 @Component({
   selector: 'app-chat-view',
+  imports: [LoungeAttachmentThumbComponent],
   templateUrl: './chat-view.component.html',
   styleUrl: './chat-view.component.css',
 })
@@ -49,6 +51,7 @@ export class ChatViewComponent {
 
   private readonly chatStreamRef = viewChild<ElementRef<HTMLElement>>('chatStream');
   private readonly composerInputRef = viewChild<ElementRef<HTMLTextAreaElement>>('composerInput');
+  private readonly attachmentInputRef = viewChild<ElementRef<HTMLInputElement>>('attachmentInput');
 
   constructor() {
     effect(() => {
@@ -182,13 +185,64 @@ export class ChatViewComponent {
     }
   }
 
+  /** Opens the hidden native file picker for image attachment selection. */
+  public openAttachmentPicker(): void {
+    this.attachmentInputRef()?.nativeElement.click();
+  }
+
+  /** Handles file input changes, validates attachment selection, and resets input value for re-selection. */
+  public async onAttachmentInputChange(event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement;
+    await this.facade.selectAttachmentFiles(input.files);
+    input.value = '';
+  }
+
+  /** Enables drag-and-drop image staging on the composer bar. */
+  public onComposerDragOver(event: DragEvent): void {
+    if (event.dataTransfer?.types.includes('Files')) {
+      event.preventDefault();
+    }
+  }
+
+  /** Handles image files dropped onto the composer area. */
+  public async onComposerDrop(event: DragEvent): Promise<void> {
+    const files = event.dataTransfer?.files;
+    if (!files || files.length === 0) {
+      return;
+    }
+    event.preventDefault();
+    await this.facade.selectAttachmentFiles(files);
+  }
+
+  /** Handles images pasted from clipboard into the composer textarea. */
+  public async onComposerPaste(event: ClipboardEvent): Promise<void> {
+    const items = event.clipboardData?.items;
+    if (!items) {
+      return;
+    }
+    const imageFiles: File[] = [];
+    for (const item of Array.from(items)) {
+      if (item.kind === 'file' && item.type.startsWith('image/')) {
+        const file = item.getAsFile();
+        if (file) {
+          imageFiles.push(file);
+        }
+      }
+    }
+    if (imageFiles.length > 0) {
+      event.preventDefault();
+      await this.facade.selectAttachmentFiles(imageFiles);
+    }
+  }
+
   /** Submits the trimmed composer message and synchronizes textarea value and height across clear/rollback. */
   public async onSendMessage(event?: Event): Promise<void> {
     event?.preventDefault();
     const draft = this.facade.composerDraft();
+    const hasPendingAttachment = Boolean(this.facade.pendingAttachment());
     const inputEl = this.composerInputRef()?.nativeElement;
     if (
-      !draft.trim() ||
+      (!draft.trim() && !hasPendingAttachment) ||
       this.facade.isLoading() ||
       this.facade.isSendingMessage()
     ) {

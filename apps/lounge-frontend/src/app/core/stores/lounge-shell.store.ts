@@ -177,7 +177,7 @@ export class LoungeShellStore {
     return this.t('productUnknownTitle');
   }
 
-  /** Formats localized product price (`¥1,400/月` vs `¥500`). */
+  /** Formats localized product price (`¥1,980/月` vs `¥500`). */
   public formatProductPrice(
     product: Pick<LoungeBillingProductDto, 'mode' | 'formattedPrice'>,
   ): string {
@@ -242,6 +242,18 @@ export class LoungeShellStore {
         return this.t('errorUntrustedRedirectUrl');
       case 'ACCOUNT_NOT_FOUND':
         return this.t('errorAccountNotFound');
+      case 'ATTACHMENT_TOO_LARGE':
+        return this.t('errorAttachmentTooLarge');
+      case 'ATTACHMENT_UNSUPPORTED_TYPE':
+        return this.t('errorAttachmentUnsupportedType');
+      case 'ATTACHMENT_TOO_MANY_FILES':
+        return this.t('errorAttachmentTooManyFiles');
+      case 'ATTACHMENT_CORRUPT':
+        return this.t('errorAttachmentCorrupt');
+      case 'ATTACHMENT_DIMENSIONS_EXCEEDED':
+        return this.t('errorAttachmentDimensionsExceeded');
+      case 'ATTACHMENT_NOT_FOUND':
+        return this.t('errorAttachmentNotFound');
       default:
         break;
     }
@@ -257,6 +269,9 @@ export class LoungeShellStore {
       }
       if (err.statusCode === 409) {
         return this.t('errorAccountConflict');
+      }
+      if (err.statusCode === 413) {
+        return this.t('errorAttachmentTooLarge');
       }
       if (err.statusCode === 429) {
         return this.t('errorRateLimited');
