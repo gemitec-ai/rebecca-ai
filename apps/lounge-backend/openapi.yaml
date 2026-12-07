@@ -277,7 +277,7 @@ paths:
                 image:
                   type: string
                   format: binary
-                  description: Optional single raster image attachment (JPEG/PNG/WebP, <= 5 MB, <= 4096x4096 px)
+                  description: Optional single raster image attachment (JPEG/PNG/WebP, <= 5 MB, <= 6000x6000 px)
       responses:
         '201':
           description: Message turn persisted, assistant reply returned, and optional user thumbnail stored privately
