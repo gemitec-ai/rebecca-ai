@@ -657,7 +657,7 @@ Document ID = Firebase Auth `uid`. Single-field default index on `stripeCustomer
 | `tier` | `'FREE' \| 'STANDARD'` | Private Lounge membership plan tier (`SUPPORTER`/`VIP` migrate cleanly on read to `STANDARD`). |
 | `status` | `'NONE' \| 'ACTIVE' \| 'CANCELING' \| 'PAST_DUE' \| 'CANCELED'` | Stripe subscription entitlement state (decoupled from `lounge_users.status`). |
 | `billingCurrency` | `'JPY' \| 'USD' \| undefined` | Billing currency locked at Geo-IP resolution / first Checkout. |
-| `dailyTurnQuota` | `number` | Non-rollover daily allowance (`5` for `FREE`/`PAST_DUE`/`CANCELED`; `100` for `STANDARD` `ACTIVE`/`CANCELING`). |
+| `dailyTurnQuota` | `number` | Non-rollover daily allowance (`5` for `FREE`/`PAST_DUE`/`CANCELED`; `50` for `STANDARD` `ACTIVE`/`CANCELING`). |
 | `dailyRemainingTurns` | `number` | Remaining turns from today's non-rollover daily bucket (`0..dailyTurnQuota`). |
 | `purchasedRemainingTurns` | `number` | Materialized sum of `remainingTurns` across non-expired `ACTIVE` lots (`>= 0`). |
 | `remainingChatTurns` | `number` | Unified remaining turns presented to client UI (`dailyRemainingTurns + purchasedRemainingTurns`). |

@@ -376,7 +376,7 @@ All Private Lounge persistence resides exclusively inside eleven dedicated `loun
 - `lounge_subscriptions`, `lounge_credit_lots`, `lounge_quota_ledger` (180-day TTL), `lounge_processed_events` (90-day TTL), `lounge_trial_grants` (3-year non-PII HMAC retention via `retainUntil`)
 
 ### 8.2 Hybrid Quota Engine & Anti-Abuse Invariants
-1. **Daily Non-Rollover Allowance**: `FREE` accounts receive `5` turns/day; active `STANDARD` subscriptions receive `100` turns/day. Timezone rollover clamping applies a 24-hour cooldown solely on explicit user timezone changes.
+1. **Daily Non-Rollover Allowance**: `FREE` accounts receive `5` turns/day; active `STANDARD` subscriptions receive `50` turns/day. Timezone rollover clamping applies a 24-hour cooldown solely on explicit user timezone changes.
 2. **180-Day FIFO Credit Lots**: Paid lots and the one-time `WELCOME_BONUS_20` grant expire after `180` days (`LOUNGE_CREDIT_LOT_VALIDITY_DAYS`) to stay clear of Japanese Payment Services Act prepaid issuer registration thresholds. Paid/welcome turns are deducted in oldest-expiration FIFO order only after daily turns are exhausted.
 3. **Zero-PII Trial & Dispute Continuity**: `lounge_trial_grants` records versioned HMAC-SHA256 hashes of X user IDs (`LOUNGE_TRIAL_HMAC_KEYS`) with a `3`-year `retainUntil` TTL, blocking duplicate `WELCOME_BONUS_20` / `TRIAL_TICKET_100` grants after withdrawal/re-signup and flagging chargeback disputes across re-registrations.
 
@@ -386,7 +386,7 @@ All Private Lounge persistence resides exclusively inside eleven dedicated `loun
 - **Product Catalog**:
   - `TRIAL_TICKET_100`: `¥200` (tax-inclusive) / `$1.50` — `100` turns (`180` days), one-time per X account.
   - `CHARGE_TICKET_100`: `¥500` (tax-inclusive) / `$3.50` — `100` turns (`180` days), promotion codes allowed.
-  - `STANDARD_MONTHLY`: `¥1,980` (tax-inclusive) / `$13.50` — `100` daily turns recurring monthly (includes unrestricted user image attachment turns without extra quota multipliers).
+  - `STANDARD_MONTHLY`: `¥1,500` (tax-inclusive) / `$9.90` — `50` daily turns recurring monthly (includes unrestricted user image attachment turns without extra quota multipliers).
 - **Webhook & Pre-Checkout Disclosure**: `/api/v1/lounge/webhooks/stripe` verifies `stripe-signature` over raw request bodies. Frontend `PreCheckoutModalComponent` (native `<dialog>`) requires acknowledgment linking to dynamic `legalUrls` (`/tos`, `/privacy`, `/legal` supplied by `/api/v1/lounge/config`) prior to Checkout launch.
 
 ### 8.4 Gemini 3 Flash-Lite, Autonomous Tool Loop, Dreaming & Withdrawal
