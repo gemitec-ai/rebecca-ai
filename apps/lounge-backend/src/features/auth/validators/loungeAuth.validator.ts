@@ -13,12 +13,12 @@ const MAX_OAUTH2_CODE_LENGTH = 512;
 const EXPECTED_XOAUTH2_CALLBACK_PATH = '/auth/x/callback';
 
 /**
- * Validates that a candidate OAuth 2.0 `redirectUri` points strictly to `/auth/x/callback` on an
+ * Validates that a candidate PKCE `redirectUri` points strictly to `/auth/x/callback` on an
  * allowlisted origin without query parameters, hash fragments, or embedded URL credentials.
  *
- * @throws LoungeValidationError When `redirectUri` violates OAuth 2.0 callback origin/path constraints.
+ * @throws LoungeValidationError When `redirectUri` violates callback origin/path constraints.
  */
-export function parseAndValidateXOAuth2CallbackUri(
+export function parseAndValidatePkceCallbackUri(
   rawRedirectUri: string,
   allowedOrigins: readonly string[],
 ): string {
@@ -43,13 +43,13 @@ export function parseAndValidateXOAuth2CallbackUri(
 }
 
 /**
- * Parses and validates an X OAuth 2.0 PKCE code exchange request at the trust boundary.
+ * Parses and validates a PKCE code exchange request at the trust boundary.
  * Enforces RFC 7636 `code_verifier` format and strict allowlist verification on `redirectUri`
  * (`origin` must be in `allowedOrigins` and `pathname === '/auth/x/callback'`).
  *
  * @throws LoungeValidationError When code, PKCE verifier, or redirectUri fails validation.
  */
-export function parseAndValidateXOAuth2ExchangeRequest(
+export function parseAndValidatePkceExchangeRequest(
   raw: unknown,
   allowedOrigins: readonly string[],
 ): LoungeXOAuth2ExchangeRequestDto {
@@ -68,7 +68,7 @@ export function parseAndValidateXOAuth2ExchangeRequest(
   }
   const rawRedirectUri =
     typeof candidate['redirectUri'] === 'string' ? candidate['redirectUri'].trim() : '';
-  const redirectUri = parseAndValidateXOAuth2CallbackUri(rawRedirectUri, allowedOrigins);
+  const redirectUri = parseAndValidatePkceCallbackUri(rawRedirectUri, allowedOrigins);
 
   return {
     code,

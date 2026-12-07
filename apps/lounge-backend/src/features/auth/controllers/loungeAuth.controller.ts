@@ -13,8 +13,8 @@ import type { LocalEmulatorXOAuth2Adapter } from '../adapters/localEmulatorXOAut
 import type { ILoungeAuthUseCase } from '../usecases/loungeAuth.usecase';
 import {
   parseAndValidateLoginRequest,
+  parseAndValidatePkceExchangeRequest,
   parseAndValidateSignUpRequest,
-  parseAndValidateXOAuth2ExchangeRequest,
 } from '../validators/loungeAuth.validator';
 
 /**
@@ -55,7 +55,7 @@ export class LoungeAuthController {
         trustedGeoHeader: this.trustedGeoHeader,
         defaultCountryCode: this.defaultGeoCountryCode,
       });
-      const payload = parseAndValidateXOAuth2ExchangeRequest(req.body, this.allowedOrigins);
+      const payload = parseAndValidatePkceExchangeRequest(req.body, this.allowedOrigins);
       const result = await this.authUseCase.exchangeXOAuth2Code(payload, clientGeo, traceHeader);
       res.status(200).json(result);
     } catch (err) {

@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import type { LoungeXOAuth2ExchangeRequestDto } from '@rebecca/types';
 import { LoungeAuthError, LoungeValidationError } from '../../../utils/errors';
 import type { ILoungeXOAuth2Port, LoungeXOAuth2Profile } from '../ports/loungeXOAuth2.port';
-import { parseAndValidateXOAuth2CallbackUri } from '../validators/loungeAuth.validator';
+import { parseAndValidatePkceCallbackUri } from '../validators/loungeAuth.validator';
 
 /** Fixed synthetic OAuth 2.0 client identifier exposed strictly during local Auth Emulator sessions. */
 export const LOCAL_EMULATOR_XOAUTH2_CLIENT_ID = 'local-emulator-x-oauth2-client';
@@ -11,7 +11,32 @@ const DEFAULT_EMU_X_USER_ID = '1000000099';
 const SAFE_EMU_X_USER_PATTERN = /^[A-Za-z0-9_-]{3,40}$/;
 const PKCE_S256_CHALLENGE_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const AUTHORIZE_CODE_TTL_MS = 5 * 60 * 1000;
+const MAX_PENDING_CODES = 1024;
+const OPAQUE_CODE_BYTE_LENGTH = 32;
 const FALLBACK_AVATAR_PATH = 'assets/gemitec_icon.svg';
+
+/** Configuration options for {@link LocalEmulatorXOAuth2Adapter} behavior in tests and emulator runs. */
+export interface LocalEmulatorXOAuth2Options {
+  readonly ttlMs?: number;
+  readonly maxPendingCodes?: number;
+  readonly now?: () => number;
+}
+
+interface PendingAuthorizationRecord {
+  readonly emuXUser: string;
+  readonly codeChallenge: string;
+  readonly redirectUri: string;
+  readonly expiresAtMs: number;
+}
+
+/**
+ * Derives an RFC 7636 Section 4.2/4.6 PKCE `S256` challenge (`BASE64URL(SHA256(ASCII(verifier)))`).
+ * SHA-256 is mandated by the PKCE protocol for verifying high-entropy ephemeral nonces
+ * (never used for user password storage).
+ */
+function computePkceS256Challenge(codeVerifier: string): string {
+  return crypto.createHash('sha256').update(codeVerifier, 'ascii').digest('base64url');
+}
 
 function readSingleQueryParam(
   rawQuery: Readonly<Record<string, unknown>>,
@@ -33,7 +58,16 @@ function readSingleQueryParam(
  * Mounted strictly outside deployed environments when Firebase Auth Emulator is configured.
  */
 export class LocalEmulatorXOAuth2Adapter implements ILoungeXOAuth2Port {
-  private readonly signingKey: Buffer = crypto.randomBytes(32);
+  private readonly pendingCodes = new Map<string, PendingAuthorizationRecord>();
+  private readonly ttlMs: number;
+  private readonly maxPendingCodes: number;
+  private readonly now: () => number;
+
+  constructor(options: LocalEmulatorXOAuth2Options = {}) {
+    this.ttlMs = options.ttlMs ?? AUTHORIZE_CODE_TTL_MS;
+    this.maxPendingCodes = Math.max(1, Math.trunc(options.maxPendingCodes ?? MAX_PENDING_CODES));
+    this.now = options.now ?? Date.now;
+  }
 
   /**
    * Validates authorize query parameters (`response_type=code`, `client_id`, S256 `code_challenge`,
@@ -72,7 +106,7 @@ export class LocalEmulatorXOAuth2Adapter implements ILoungeXOAuth2Port {
     }
 
     const rawRedirectUri = readSingleQueryParam(rawQuery, 'redirect_uri') ?? '';
-    const redirectUri = parseAndValidateXOAuth2CallbackUri(rawRedirectUri, allowedOrigins);
+    const redirectUri = parseAndValidatePkceCallbackUri(rawRedirectUri, allowedOrigins);
 
     const rawEmuXUser = readSingleQueryParam(rawQuery, 'emu_x_user');
     if (rawEmuXUser !== undefined && !SAFE_EMU_X_USER_PATTERN.test(rawEmuXUser)) {
@@ -80,11 +114,16 @@ export class LocalEmulatorXOAuth2Adapter implements ILoungeXOAuth2Port {
     }
     const emuXUser = rawEmuXUser ?? DEFAULT_EMU_X_USER_ID;
 
-    const expiresAtMs = Date.now() + AUTHORIZE_CODE_TTL_MS;
-    const encodedRedirect = Buffer.from(redirectUri, 'utf8').toString('base64url');
-    const payload = `${emuXUser}.${codeChallenge}.${expiresAtMs}.${encodedRedirect}`;
-    const signature = crypto.createHmac('sha256', this.signingKey).update(payload).digest('base64url');
-    const code = `${payload}.${signature}`;
+    const currentTimeMs = this.now();
+    this.pruneExpiredAndEnforceCapacity(currentTimeMs);
+
+    const code = crypto.randomBytes(OPAQUE_CODE_BYTE_LENGTH).toString('base64url');
+    this.pendingCodes.set(code, {
+      emuXUser,
+      codeChallenge,
+      redirectUri,
+      expiresAtMs: currentTimeMs + this.ttlMs,
+    });
 
     const callbackUrl = new URL(redirectUri);
     callbackUrl.searchParams.set('code', code);
@@ -96,53 +135,24 @@ export class LocalEmulatorXOAuth2Adapter implements ILoungeXOAuth2Port {
   public async exchangeCodeForProfile(
     input: LoungeXOAuth2ExchangeRequestDto,
   ): Promise<LoungeXOAuth2Profile> {
-    const segments = input.code.split('.');
-    if (segments.length !== 5) {
-      throw new LoungeAuthError(401, 'Invalid local emulator OAuth 2.0 authorization code');
+    const record = this.pendingCodes.get(input.code);
+    if (!record) {
+      throw new LoungeAuthError(401, 'Invalid or expired local emulator OAuth 2.0 authorization code');
     }
-    const [emuXUser, codeChallenge, expiresAtStr, encodedRedirect, providedSig] = segments;
-    if (
-      !emuXUser ||
-      !SAFE_EMU_X_USER_PATTERN.test(emuXUser) ||
-      !codeChallenge ||
-      !PKCE_S256_CHALLENGE_PATTERN.test(codeChallenge) ||
-      !/^\d+$/.test(expiresAtStr ?? '') ||
-      !encodedRedirect ||
-      !providedSig
-    ) {
-      throw new LoungeAuthError(401, 'Invalid local emulator OAuth 2.0 authorization code');
-    }
+    // RFC 6749 Section 4.1.2: Authorization codes are strictly single-use regardless of verification outcome.
+    this.pendingCodes.delete(input.code);
 
-    const payload = `${emuXUser}.${codeChallenge}.${expiresAtStr}.${encodedRedirect}`;
-    const expectedSig = crypto
-      .createHmac('sha256', this.signingKey)
-      .update(payload)
-      .digest('base64url');
-    const providedBuf = Buffer.from(providedSig, 'utf8');
-    const expectedBuf = Buffer.from(expectedSig, 'utf8');
-    if (
-      providedBuf.length !== expectedBuf.length ||
-      !crypto.timingSafeEqual(providedBuf, expectedBuf)
-    ) {
-      throw new LoungeAuthError(401, 'Local emulator OAuth 2.0 code signature mismatch');
-    }
-
-    const expiresAtMs = Number.parseInt(expiresAtStr, 10);
-    if (!Number.isSafeInteger(expiresAtMs) || Date.now() > expiresAtMs) {
+    if (this.now() > record.expiresAtMs) {
       throw new LoungeAuthError(401, 'Local emulator OAuth 2.0 authorization code expired');
     }
 
-    const signedRedirectUri = Buffer.from(encodedRedirect, 'base64url').toString('utf8');
-    if (signedRedirectUri !== input.redirectUri) {
+    if (record.redirectUri !== input.redirectUri) {
       throw new LoungeAuthError(401, 'OAuth 2.0 redirect_uri mismatch');
     }
 
-    const computedChallenge = crypto
-      .createHash('sha256')
-      .update(input.codeVerifier, 'ascii')
-      .digest('base64url');
+    const computedChallenge = computePkceS256Challenge(input.codeVerifier);
     const actualChallengeBuf = Buffer.from(computedChallenge, 'utf8');
-    const expectedChallengeBuf = Buffer.from(codeChallenge, 'utf8');
+    const expectedChallengeBuf = Buffer.from(record.codeChallenge, 'utf8');
     if (
       actualChallengeBuf.length !== expectedChallengeBuf.length ||
       !crypto.timingSafeEqual(actualChallengeBuf, expectedChallengeBuf)
@@ -150,13 +160,27 @@ export class LocalEmulatorXOAuth2Adapter implements ILoungeXOAuth2Port {
       throw new LoungeAuthError(401, 'PKCE code_verifier verification failed');
     }
 
-    const shortSuffix = emuXUser.slice(-4);
+    const shortSuffix = record.emuXUser.slice(-4);
     const sanitizedUsernameSuffix = shortSuffix.replace(/[^A-Za-z0-9_]/g, '_');
     return {
-      xUserId: emuXUser,
+      xUserId: record.emuXUser,
       username: `member_${sanitizedUsernameSuffix}`,
       name: `Member ${shortSuffix}`,
       avatarUrl: FALLBACK_AVATAR_PATH,
     };
+  }
+
+  private pruneExpiredAndEnforceCapacity(currentTimeMs: number): void {
+    for (const [code, record] of this.pendingCodes.entries()) {
+      if (currentTimeMs > record.expiresAtMs) {
+        this.pendingCodes.delete(code);
+      }
+    }
+    while (this.pendingCodes.size >= this.maxPendingCodes) {
+      for (const oldestCode of this.pendingCodes.keys()) {
+        this.pendingCodes.delete(oldestCode);
+        break;
+      }
+    }
   }
 }

@@ -26,13 +26,16 @@ jest.mock('firebase-admin/auth', () => ({
 
 import { createLoungeApp, createProductionLoungeDependencies, type LoungeAppDependencies } from '../../src/app';
 import { loadLoungeRuntimeConfig } from '../../src/config/loungeConfig';
-import { LOCAL_EMULATOR_XOAUTH2_CLIENT_ID } from '../../src/features/auth/adapters/localEmulatorXOAuth2.adapter';
+import {
+  LOCAL_EMULATOR_XOAUTH2_CLIENT_ID,
+  LocalEmulatorXOAuth2Adapter,
+} from '../../src/features/auth/adapters/localEmulatorXOAuth2.adapter';
 import { XOAuth2HttpAdapter } from '../../src/features/auth/adapters/xOAuth2Http.adapter';
 import type { IFirebaseIdentityClient } from '../../src/features/auth/ports/firebaseIdentity.port';
 import type { ILoungeAuthVerifierPort } from '../../src/features/auth/ports/loungeAuthVerifier.port';
 import type { ILoungeAuthRepository } from '../../src/features/auth/repositories/loungeAuth.repository';
 import { LoungeAuthUseCase } from '../../src/features/auth/usecases/loungeAuth.usecase';
-import { parseAndValidateXOAuth2ExchangeRequest } from '../../src/features/auth/validators/loungeAuth.validator';
+import { parseAndValidatePkceExchangeRequest } from '../../src/features/auth/validators/loungeAuth.validator';
 import { LoungeAccountUseCase } from '../../src/features/account/usecases/loungeAccount.usecase';
 import { LoungeGalleryUseCase } from '../../src/features/gallery/usecases/loungeGallery.usecase';
 import { LoungeSessionUseCase } from '../../src/features/sessions/usecases/loungeSession.usecase';
@@ -51,7 +54,7 @@ describe('X OAuth 2.0 PKCE + Firebase Custom Token Exchange', () => {
     const allowedOrigins = ['https://lounge.example.com', 'http://localhost:4300'];
 
     expect(
-      parseAndValidateXOAuth2ExchangeRequest(
+      parseAndValidatePkceExchangeRequest(
         {
           code: '  x_auth_code_123  ',
           codeVerifier: `  ${VALID_VERIFIER}  `,
@@ -66,7 +69,7 @@ describe('X OAuth 2.0 PKCE + Firebase Custom Token Exchange', () => {
     });
 
     expect(() =>
-      parseAndValidateXOAuth2ExchangeRequest(
+      parseAndValidatePkceExchangeRequest(
         {
           code: 'abc',
           codeVerifier: VALID_VERIFIER,
@@ -76,7 +79,7 @@ describe('X OAuth 2.0 PKCE + Firebase Custom Token Exchange', () => {
       ),
     ).toThrow(/Field "redirectUri"/);
     expect(() =>
-      parseAndValidateXOAuth2ExchangeRequest(
+      parseAndValidatePkceExchangeRequest(
         {
           code: 'abc',
           codeVerifier: VALID_VERIFIER,
@@ -86,7 +89,7 @@ describe('X OAuth 2.0 PKCE + Firebase Custom Token Exchange', () => {
       ),
     ).toThrow(/Field "redirectUri"/);
     expect(() =>
-      parseAndValidateXOAuth2ExchangeRequest(
+      parseAndValidatePkceExchangeRequest(
         {
           code: 'abc',
           codeVerifier: VALID_VERIFIER,
@@ -96,29 +99,29 @@ describe('X OAuth 2.0 PKCE + Firebase Custom Token Exchange', () => {
       ),
     ).toThrow(/Field "redirectUri"/);
 
-    expect(() => parseAndValidateXOAuth2ExchangeRequest(null, allowedOrigins)).toThrow(
+    expect(() => parseAndValidatePkceExchangeRequest(null, allowedOrigins)).toThrow(
       /Invalid X OAuth 2\.0 exchange payload/,
     );
     expect(() =>
-      parseAndValidateXOAuth2ExchangeRequest(
+      parseAndValidatePkceExchangeRequest(
         { code: ' ', codeVerifier: VALID_VERIFIER, redirectUri: 'https://lounge.example.com/auth/x/callback' },
         allowedOrigins,
       ),
     ).toThrow(/Field "code"/);
     expect(() =>
-      parseAndValidateXOAuth2ExchangeRequest(
+      parseAndValidatePkceExchangeRequest(
         { code: 'abc', codeVerifier: 'too-short', redirectUri: 'https://lounge.example.com/auth/x/callback' },
         allowedOrigins,
       ),
     ).toThrow(/Field "codeVerifier"/);
     expect(() =>
-      parseAndValidateXOAuth2ExchangeRequest(
+      parseAndValidatePkceExchangeRequest(
         { code: 'abc', codeVerifier: VALID_VERIFIER, redirectUri: 'https://evil.example.net/auth/x/callback' },
         allowedOrigins,
       ),
     ).toThrow(/Field "redirectUri"/);
     expect(() =>
-      parseAndValidateXOAuth2ExchangeRequest(
+      parseAndValidatePkceExchangeRequest(
         { code: 'abc', codeVerifier: VALID_VERIFIER, redirectUri: 'https://lounge.example.com/wrong-path' },
         allowedOrigins,
       ),
@@ -386,26 +389,26 @@ describe('X OAuth 2.0 PKCE + Firebase Custom Token Exchange', () => {
     );
 
     const challenge = crypto.createHash('sha256').update(VALID_VERIFIER, 'ascii').digest('base64url');
-    const authzRes = await request(emuApp)
-      .get('/api/v1/lounge/auth/x/emulator-authorize')
-      .query({
-        response_type: 'code',
-        client_id: LOCAL_EMULATOR_XOAUTH2_CLIENT_ID,
-        redirect_uri: 'http://127.0.0.1:4300/auth/x/callback',
-        state: 'csrf_state_1',
-        code_challenge: challenge,
-        code_challenge_method: 'S256',
-        emu_x_user: 'emu_pkce_42',
-      });
+    const authzQuery = {
+      response_type: 'code',
+      client_id: LOCAL_EMULATOR_XOAUTH2_CLIENT_ID,
+      redirect_uri: 'http://127.0.0.1:4300/auth/x/callback',
+      state: 'csrf_state_1',
+      code_challenge: challenge,
+      code_challenge_method: 'S256',
+      emu_x_user: 'emu_pkce_42',
+    };
+    const authzRes = await request(emuApp).get('/api/v1/lounge/auth/x/emulator-authorize').query(authzQuery);
     expect(authzRes.status).toBe(302);
     const redirected = new URL(String(authzRes.headers['location']));
     expect(redirected.origin).toBe('http://127.0.0.1:4300');
     expect(redirected.pathname).toBe('/auth/x/callback');
     expect(redirected.searchParams.get('state')).toBe('csrf_state_1');
     const code = redirected.searchParams.get('code')!;
-    expect(code.length).toBeGreaterThan(20);
+    expect(code).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(code).not.toContain('emu_pkce_42');
 
-    // Mismatched codeVerifier fails with 401
+    // Mismatched codeVerifier fails with 401 and consumes the single-use code (RFC 6749 §4.1.2)
     const wrongVerifierRes = await request(emuApp)
       .post('/api/v1/lounge/auth/x/exchange')
       .send({
@@ -415,16 +418,36 @@ describe('X OAuth 2.0 PKCE + Firebase Custom Token Exchange', () => {
       });
     expect(wrongVerifierRes.status).toBe(401);
 
-    // Valid PKCE verifier exchanges cleanly for Custom Token
-    const exchangeRes = await request(emuApp)
+    const retryConsumedRes = await request(emuApp)
       .post('/api/v1/lounge/auth/x/exchange')
       .send({
         code,
         codeVerifier: VALID_VERIFIER,
         redirectUri: 'http://127.0.0.1:4300/auth/x/callback',
       });
+    expect(retryConsumedRes.status).toBe(401);
+
+    // Fresh code exchanges cleanly for Custom Token once, then rejects replay with 401
+    const secondAuthzRes = await request(emuApp).get('/api/v1/lounge/auth/x/emulator-authorize').query(authzQuery);
+    const freshCode = new URL(String(secondAuthzRes.headers['location'])).searchParams.get('code')!;
+    const exchangeRes = await request(emuApp)
+      .post('/api/v1/lounge/auth/x/exchange')
+      .send({
+        code: freshCode,
+        codeVerifier: VALID_VERIFIER,
+        redirectUri: 'http://127.0.0.1:4300/auth/x/callback',
+      });
     expect(exchangeRes.status).toBe(200);
     expect(exchangeRes.body).toEqual({ customToken: 'mocked_custom_token' });
+
+    const replayRes = await request(emuApp)
+      .post('/api/v1/lounge/auth/x/exchange')
+      .send({
+        code: freshCode,
+        codeVerifier: VALID_VERIFIER,
+        redirectUri: 'http://127.0.0.1:4300/auth/x/callback',
+      });
+    expect(replayRes.status).toBe(401);
 
     // Unallowlisted redirect_uri is rejected with 400
     const badRedirectRes = await request(emuApp)
@@ -451,5 +474,106 @@ describe('X OAuth 2.0 PKCE + Firebase Custom Token Exchange', () => {
     expect(prodCfg.body.xOAuth2AuthorizeEndpoint).toBeUndefined();
     const prodEmuAuthz = await request(prodApp).get('/api/v1/lounge/auth/x/emulator-authorize');
     expect(prodEmuAuthz.status).toBe(404);
+  });
+
+  it('enforces single-use opaque codes, TTL expiration, redirect URI matching, and bounded capacity eviction in LocalEmulatorXOAuth2Adapter', async () => {
+    let nowMs = 1_700_000_000_000;
+    const adapter = new LocalEmulatorXOAuth2Adapter({
+      ttlMs: 1000,
+      maxPendingCodes: 2,
+      now: () => nowMs,
+    });
+    const allowedOrigins = ['http://127.0.0.1:4300', 'http://localhost:4300'];
+    const challenge = crypto.createHash('sha256').update(VALID_VERIFIER, 'ascii').digest('base64url');
+    const issueCode = (emuUser: string): string => {
+      const redirectUrl = adapter.buildAuthorizationRedirectUrl(
+        {
+          response_type: 'code',
+          client_id: LOCAL_EMULATOR_XOAUTH2_CLIENT_ID,
+          redirect_uri: 'http://127.0.0.1:4300/auth/x/callback',
+          state: `state_${emuUser}`,
+          code_challenge: challenge,
+          code_challenge_method: 'S256',
+          emu_x_user: emuUser,
+        },
+        allowedOrigins,
+      );
+      return new URL(redirectUrl).searchParams.get('code')!;
+    };
+
+    // Unknown/forged code is rejected with 401
+    await expect(
+      adapter.exchangeCodeForProfile({
+        code: 'forged_unknown_code',
+        codeVerifier: VALID_VERIFIER,
+        redirectUri: 'http://127.0.0.1:4300/auth/x/callback',
+      }),
+    ).rejects.toMatchObject({ statusCode: 401 });
+
+    // Mismatched redirectUri fails with 401 and consumes the code
+    const redirectMismatchCode = issueCode('emu_mismatch');
+    await expect(
+      adapter.exchangeCodeForProfile({
+        code: redirectMismatchCode,
+        codeVerifier: VALID_VERIFIER,
+        redirectUri: 'http://localhost:4300/auth/x/callback',
+      }),
+    ).rejects.toMatchObject({ statusCode: 401 });
+    await expect(
+      adapter.exchangeCodeForProfile({
+        code: redirectMismatchCode,
+        codeVerifier: VALID_VERIFIER,
+        redirectUri: 'http://127.0.0.1:4300/auth/x/callback',
+      }),
+    ).rejects.toMatchObject({ statusCode: 401 });
+
+    // TTL expiration rejects with 401
+    const expiringCode = issueCode('emu_expire');
+    nowMs += 1001;
+    await expect(
+      adapter.exchangeCodeForProfile({
+        code: expiringCode,
+        codeVerifier: VALID_VERIFIER,
+        redirectUri: 'http://127.0.0.1:4300/auth/x/callback',
+      }),
+    ).rejects.toMatchObject({ statusCode: 401 });
+
+    // Bounded capacity (maxPendingCodes = 2) evicts oldest active code when issuing a 3rd code,
+    // while pruning expired entries first so active codes are retained when expired ones exist
+    const code1 = issueCode('emu_cap_1');
+    const code2 = issueCode('emu_cap_2');
+    const code3 = issueCode('emu_cap_3');
+    await expect(
+      adapter.exchangeCodeForProfile({
+        code: code1,
+        codeVerifier: VALID_VERIFIER,
+        redirectUri: 'http://127.0.0.1:4300/auth/x/callback',
+      }),
+    ).rejects.toMatchObject({ statusCode: 401 });
+
+    nowMs += 500;
+    const prof2 = await adapter.exchangeCodeForProfile({
+      code: code2,
+      codeVerifier: VALID_VERIFIER,
+      redirectUri: 'http://127.0.0.1:4300/auth/x/callback',
+    });
+    expect(prof2.xUserId).toBe('emu_cap_2');
+
+    // Let code3 expire, then issue 2 fresh codes to trigger expired-entry pruning before capacity check
+    nowMs += 600;
+    const code4 = issueCode('emu_cap_4');
+    const prof4 = await adapter.exchangeCodeForProfile({
+      code: code4,
+      codeVerifier: VALID_VERIFIER,
+      redirectUri: 'http://127.0.0.1:4300/auth/x/callback',
+    });
+    expect(prof4.xUserId).toBe('emu_cap_4');
+    await expect(
+      adapter.exchangeCodeForProfile({
+        code: code3,
+        codeVerifier: VALID_VERIFIER,
+        redirectUri: 'http://127.0.0.1:4300/auth/x/callback',
+      }),
+    ).rejects.toMatchObject({ statusCode: 401 });
   });
 });
