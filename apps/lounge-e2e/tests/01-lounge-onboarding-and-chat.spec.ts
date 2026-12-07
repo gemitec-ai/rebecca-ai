@@ -34,6 +34,13 @@ test.describe('Private Lounge CUJ 01: Scroll-Gated Onboarding, Empty States, Cha
 
     await nonEeaCheckbox.check();
     await expect(signUpBtn).toBeEnabled();
+    // Capture initial page-1 gallery hydration triggered during sign-up
+    const galleryResponsePromise = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/lounge/gallery') &&
+        res.request().method() === 'GET' &&
+        res.status() === 200,
+    );
     await signUpBtn.click();
 
     // Confirm Language & Timezone onboarding screen -> enter Chat
@@ -46,14 +53,8 @@ test.describe('Private Lounge CUJ 01: Scroll-Gated Onboarding, Empty States, Cha
     await expect(page.locator('#chat-empty-state')).toBeVisible();
     await expect(page.locator('#topbar-turns-value')).toHaveText(/^\s*25\s+\S+/);
 
-    // Verify gallery reflects real backend catalog (locked slots when seeded images exist; empty state when 0)
+    // Verify gallery reflects real backend catalog hydrated at login (locked slots when seeded; empty state when 0)
     await page.locator('#btn-hamburger').click();
-    const galleryResponsePromise = page.waitForResponse(
-      (res) =>
-        res.url().includes('/api/v1/lounge/gallery') &&
-        res.request().method() === 'GET' &&
-        res.status() === 200,
-    );
     await page.locator('#nav-btn-gallery').click();
     const galleryResponse = await galleryResponsePromise;
     const galleryBody = (await galleryResponse.json()) as {
