@@ -177,7 +177,7 @@ function buildFakeDeps(
           tier: 'STANDARD',
           status: 'ACTIVE',
           billingCurrency: 'JPY',
-          dailyTurnQuota: 100,
+          dailyTurnQuota: 50,
           dailyRemainingTurns: 24,
           purchasedRemainingTurns: 0,
           remainingChatTurns: 24,

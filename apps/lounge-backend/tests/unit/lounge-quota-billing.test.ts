@@ -735,7 +735,7 @@ describe('Private Lounge Config, Hybrid Quota Engine & Stripe Billing Lifecycle'
         tier: 'STANDARD',
         status: 'CANCELING',
         billingCurrency: 'JPY',
-        dailyTurnQuota: 100,
+        dailyTurnQuota: 50,
         dailyRemainingTurns: 1,
         purchasedRemainingTurns: 5,
         remainingChatTurns: 6,
@@ -746,7 +746,7 @@ describe('Private Lounge Config, Hybrid Quota Engine & Stripe Billing Lifecycle'
         currentPeriodEnd: '2026-11-24T09:30:00.000Z',
         trialTicketUsed: true,
         cancelAtPeriodEnd: true,
-        todaysConsumedDailyTurns: 99,
+        todaysConsumedDailyTurns: 49,
         todaysSearchCount: 1,
         updatedAt: '2026-11-24T08:00:00.000Z',
       };
@@ -834,7 +834,7 @@ describe('Private Lounge Config, Hybrid Quota Engine & Stripe Billing Lifecycle'
         code: 'QUOTA_EXHAUSTED',
       });
 
-      // Next day triggers DAILY_RESET (`FREE -> 5/5`), consumes DAILY, and mid-day upgrade boosts to 99
+      // Next day triggers DAILY_RESET (`FREE -> 5/5`), consumes DAILY, and mid-day upgrade boosts to 47
       const nextDay = new Date('2026-11-25T16:00:00.000Z');
       const rDaily = await engine.reserveTurn(uid, 'Asia/Tokyo', 'msg_day2', nextDay);
       expect(rDaily.source).toBe('DAILY');
@@ -860,8 +860,8 @@ describe('Private Lounge Config, Hybrid Quota Engine & Stripe Billing Lifecycle'
         'ACTIVE',
         nextDay,
       );
-      expect(upgraded.subscription.dailyTurnQuota).toBe(100);
-      expect(upgraded.subscription.dailyRemainingTurns).toBe(97);
+      expect(upgraded.subscription.dailyTurnQuota).toBe(50);
+      expect(upgraded.subscription.dailyRemainingTurns).toBe(47);
       expect(upgraded.ledgerEntries.some((l) => l.deltaType === 'UPGRADE_TOPUP')).toBe(true);
 
       // Evaluate lazy state with corrupted reset timestamp still resets cleanly
@@ -1372,8 +1372,8 @@ describe('Private Lounge Config, Hybrid Quota Engine & Stripe Billing Lifecycle'
         billingCurrency: 'JPY',
         stripeSubscriptionId: 'sub_stale_1',
         cancelAtPeriodEnd: true,
-        dailyTurnQuota: 100,
-        dailyRemainingTurns: 100,
+        dailyTurnQuota: 50,
+        dailyRemainingTurns: 50,
         todaysConsumedDailyTurns: 0,
         purchasedRemainingTurns: 0,
         remainingChatTurns: 100,
@@ -1547,7 +1547,7 @@ describe('Private Lounge Config, Hybrid Quota Engine & Stripe Billing Lifecycle'
         .send({ sessionId: subSessionId });
       expect(verifySub.status).toBe(200);
       expect(verifySub.body.subscription.tier).toBe('STANDARD');
-      expect(verifySub.body.subscription.dailyTurnQuota).toBe(100);
+      expect(verifySub.body.subscription.dailyTurnQuota).toBe(50);
 
       // Duplicate subscription checkout rejected
       const dupSubCheckout = await request(app)
@@ -1607,8 +1607,8 @@ describe('Private Lounge Config, Hybrid Quota Engine & Stripe Billing Lifecycle'
             id: 'ch_old',
             customer: storedSub.stripeCustomerId,
             payment_intent: 'pi_old_sub',
-            amount_captured: 1980,
-            amount_refunded: 1980,
+            amount_captured: 1500,
+            amount_refunded: 1500,
           },
         },
       });
@@ -2063,8 +2063,8 @@ describe('Private Lounge Config, Hybrid Quota Engine & Stripe Billing Lifecycle'
             id: 'ch_cur_ref',
             customer: curSub.stripeCustomerId,
             payment_intent: 'pi_cur_ref',
-            amount_captured: 1980,
-            amount_refunded: 1980,
+            amount_captured: 1500,
+            amount_refunded: 1500,
           },
         },
       });

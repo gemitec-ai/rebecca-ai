@@ -10,7 +10,7 @@ export const LOUNGE_CREDIT_LOT_VALIDITY_DAYS = 180;
 export const LOUNGE_WELCOME_BONUS_CREDITS = 20;
 
 /** Standard monthly subscription daily turn allowance. */
-export const LOUNGE_STANDARD_MONTHLY_CREDITS = 100;
+export const LOUNGE_STANDARD_MONTHLY_CREDITS = 50;
 
 /** Paid ticket bundle turn grants. */
 export const LOUNGE_TICKET_PACK_TURNS = 100;
@@ -52,7 +52,7 @@ export const LOUNGE_PROCESSED_EVENT_TTL_DAYS = 90;
 /** Daily quota allowance per membership tier. */
 export const LOUNGE_DAILY_QUOTA_BY_TIER = {
   FREE: 5,
-  STANDARD: 100,
+  STANDARD: 50,
 } as const;
 
 /** Daily Gemini 3 Google Search grounding execution limits per entitlement class. */
@@ -112,8 +112,8 @@ export const LOUNGE_PRODUCT_CATALOG_SPECS: Readonly<
       priceIdEnvKey: 'STRIPE_PRICE_CHARGE_JPY',
     },
     STANDARD_MONTHLY: {
-      unitAmountMinor: 1980,
-      formattedPrice: '¥1,980',
+      unitAmountMinor: 1500,
+      formattedPrice: '¥1,500',
       grantedTurns: LOUNGE_STANDARD_MONTHLY_CREDITS,
       validityDays: null,
       mode: 'subscription',
@@ -144,8 +144,8 @@ export const LOUNGE_PRODUCT_CATALOG_SPECS: Readonly<
       priceIdEnvKey: 'STRIPE_PRICE_CHARGE_USD',
     },
     STANDARD_MONTHLY: {
-      unitAmountMinor: 1350,
-      formattedPrice: '$13.50',
+      unitAmountMinor: 990,
+      formattedPrice: '$9.90',
       grantedTurns: LOUNGE_STANDARD_MONTHLY_CREDITS,
       validityDays: null,
       mode: 'subscription',
