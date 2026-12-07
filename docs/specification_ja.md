@@ -375,9 +375,9 @@ Cloud Functions用 Eventarc イベント重複実行防止ログ。
 
 管理ダッシュボードおよび公開X投稿パイプラインから物理的に分離された 1対1 会員制ラウンジ仕様（`apps/lounge-backend`: ポート `8083`、`apps/lounge-frontend`: ポート `4300`、E2E検証: `apps/lounge-e2e`）。
 
-### 8.1 データ分離と 10コレクション構成
-Private Lounge の永続化データはすべて専用の `lounge_*` 10コレクションに隔離する：
-- `lounge_users`, `lounge_sessions`, `lounge_messages`, `lounge_rag_memories`, `lounge_gallery`
+### 8.1 データ分離と 11コレクション構成
+Private Lounge の永続化データはすべて専用の `lounge_*` 11コレクションに隔離する：
+- `lounge_users`, `lounge_sessions`, `lounge_messages`, `lounge_rag_memories`, `lounge_gallery`, `lounge_attachments`（TTL 180日、ユーザー添付画像の所有権メタデータ）
 - `lounge_subscriptions`, `lounge_credit_lots`, `lounge_quota_ledger`（TTL 180日）, `lounge_processed_events`（TTL 90日）, `lounge_trial_grants`（非PII HMAC `retainUntil` 3年保持）
 
 ### 8.2 ハイブリッド残回数エンジン ＆ 不正対策不変条件
@@ -391,11 +391,12 @@ Private Lounge の永続化データはすべて専用の `lounge_*` 10コレク
 - **商品カタログ**:
   - `TRIAL_TICKET_100`: `¥200`（税込）/ `$1.50` — 100回分（有効期限 180日、1 Xアカウント 1回限り）
   - `CHARGE_TICKET_100`: `¥500`（税込）/ `$3.50` — 100回分（有効期限 180日、プロモーションコード可）
-  - `STANDARD_MONTHLY`: `¥1,400`（税込）/ `$9.50` — 月額サブスクリプション（毎日 100回）
+  - `STANDARD_MONTHLY`: `¥1,980`（税込）/ `$13.50` — 月額サブスクリプション（毎日 100回・ユーザー画像添付含む全ターン追加消費なし）
 - **Webhook ＆ 購入前確認**: `/api/v1/lounge/webhooks/stripe` は生リクエストボディに対して `stripe-signature` を検証する。フロントエンドはネイティブ `<dialog>` による `PreCheckoutModalComponent` にて `/api/v1/lounge/config` が返す動的 `legalUrls`（`/tos`・`/privacy`・`/legal`）の事前確認を必須化する。
 
 ### 8.4 Gemini 3 Flash-Lite・自律ツール呼び出し・ドリーミング・退会処理
-- 応答生成には `gemini-3.5-flash-lite`（出力上限 `800` トークン、入力 `1500` 文字制限）を使用し、Function Calling（`search_web`）と構造化 JSON `responseSchema` の併用（検索不要ターンは 1 回完結、検索時は `LOUNGE_GEMINI_SEARCH_MODEL` 既定 `gemini-3.5-flash-lite` でグラウンディング、日次上限 `FREE: 2` 回 / `PAID_OR_STANDARD: 3` 回）、応答後の LLM JSON 感情分類と 3段階 LLM 画像マッチング（推論→ベクトル検索→並列判定）の並列実行、および `gemini-embedding-2` プライベート RAG 検索を実行する。決定論的合成テキスト（`LocalEmulatorLoungeAiAdapter`）は `isLocalEmulatorMode` のみに制限する。
+- 応答生成には `gemini-3.5-flash-lite`（通常ターン上限 `800` トークン / 画像添付ターン上限 `1050` トークン、入力 `1500` 文字制限、履歴ウィンドウ `3800` 文字）を使用し、Function Calling（`search_web`）と構造化 JSON `responseSchema` の併用（検索不要ターンは 1 回完結、検索時は `LOUNGE_GEMINI_SEARCH_MODEL` 既定 `gemini-3.5-flash-lite` でグラウンディング、日次上限 `FREE: 2` 回 / `PAID_OR_STANDARD: 3` 回）、応答後の LLM JSON 感情分類と 3段階 LLM 画像マッチング（推論→ベクトル検索→並列判定）の並列実行、および `gemini-embedding-2` プライベート RAG 検索を実行する。決定論的合成テキスト（`LocalEmulatorLoungeAiAdapter`）は `isLocalEmulatorMode` のみに制限する。
+- **ユーザー画像添付パイプラインと 5層BFF分離**: `POST /api/v1/lounge/session/messages` は `application/json` と `multipart/form-data`（1ターン最大1枚、5MB以下、JPEG/PNG/WebP マジックバイト検証、デコード前 `4096×4096` ピクセル DoS 防御、EXIF/GPS完全除去＋長辺最大 800px WebP 圧縮）を受け付ける。当ターンに限り `PartMediaResolutionLevel.MEDIA_RESOLUTION_MEDIUM` で画像を直接 Gemini へ渡し、構造化出力へ動的追加する `imageSummary`（180〜240字目安）を `lounge_messages` および Private RAG にテキスト保存することで `@rebecca/persona` 等のコアパッケージを一切変更せず次ターン以降の文脈を保持する。サムネイル実体は非公開 GCS（`lounge-attachments/{uid}/{attachmentId}.webp`）へ保存し、`GET /api/v1/lounge/attachments/:attachmentId/image`（所有者一致検証・他ユーザー/存在しない ID は一律 `404`・`${uid}:${attachmentId}` LRU キャッシュ・非キャッシュセキュリティヘッダ）経由でのみ配信し、退会時は Firestore・GCS 双方を完全削除する。
 - グローバル日次サーキットブレーカーは既定で `LOUNGE_GLOBAL_DAILY_SIGNUP_CAP=2000`、`LOUNGE_GLOBAL_DAILY_TURN_CAP=50000`。
 - コンテクスト圧縮（ドリーミング）は対話中の世界観維持のため非同期の夜間バッチ（`/api/v1/lounge/batch`）で実行する。
 - **イラストアセット削除時のカスケード浄化**: 管理ダッシュボードでのアセット削除は Firestore `images/{assetId}` を GCS 実体より先に削除し、Cloud Functions トリガー `onImageAssetDeleted`（`onDocumentDeleted('images/{assetId}')`）が該当 `lounge_gallery` ドキュメントをチャンク単位で物理削除するとともに、`lounge_messages` からはアシスタントの発言テキスト・ターン数・クォータ履歴を保持したまま `imageAssetId` / `imageUrl` のみを `FieldValue.delete()` で冪等除去する。ギャラリー件数・解放集計は動的 `count()` クエリにより自動整合し、返信・解放トランザクション内の `images/{assetId}`（`status === 'SUCCESS'`）生存確認による TOCTOU 防御およびフロントエンドの破損画像非表示フォールバックを備える。

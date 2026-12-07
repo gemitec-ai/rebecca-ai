@@ -259,16 +259,28 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
     post:
-      summary: Send a user message in the single Private Lounge session and receive assistant reply with two-layer memory injection and optional matched Bot illustration
+      summary: Send a user message (optionally with 1 JPEG/PNG/WebP image attachment; empty text permitted with image) in the single Private Lounge session
       requestBody:
         required: true
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/LoungeSendMessageRequestDto'
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                content:
+                  type: string
+                  maxLength: 1500
+                  description: Optional message text (may be empty when `image` is attached)
+                image:
+                  type: string
+                  format: binary
+                  description: Optional single raster image attachment (JPEG/PNG/WebP, <= 5 MB, <= 4096x4096 px)
       responses:
         '201':
-          description: Message turn persisted, assistant reply returned, and matched Bot illustration saved to Gallery
+          description: Message turn persisted, assistant reply returned, and optional user thumbnail stored privately
           content:
             application/json:
               schema:
@@ -281,8 +293,57 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '413':
+          description: Uploaded image exceeds the 5 MB raw size limit (`ATTACHMENT_TOO_LARGE`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '429':
           description: Daily chat turn quota exhausted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /attachments/{attachmentId}/image:
+    get:
+      summary: Stream an owner-authorized EXIF-stripped WebP thumbnail for a user-uploaded chat attachment
+      parameters:
+        - name: attachmentId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Normalized WebP image bytes with private non-cacheable security headers
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: private, no-store
+            X-Content-Type-Options:
+              schema:
+                type: string
+              description: nosniff
+            Cross-Origin-Resource-Policy:
+              schema:
+                type: string
+              description: same-origin
+          content:
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Attachment does not exist, has expired, or belongs to another tenant (`ATTACHMENT_NOT_FOUND`)
           content:
             application/json:
               schema:
@@ -906,6 +967,10 @@ components:
           type: string
         emotion:
           $ref: '#/components/schemas/LoungeEmotionState'
+        attachmentId:
+          type: string
+        attachmentMimeType:
+          type: string
         imageAssetId:
           type: string
         imageUrl:

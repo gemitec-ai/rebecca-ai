@@ -73,7 +73,7 @@
           <ul class="legal-list">
             <li>公開Xアカウント情報（ユーザーID・ハンドル・表示名・アイコンURL・公開ポスト／リプライ履歴）</li>
             <li>Private Lounge アカウント情報（Firebase UID、X連携ID、設定言語・タイムゾーン、契約状況・残回数台帳、規約同意バージョン・日時）</li>
-            <li>Private Lounge 専用対話記録（分離された会話セッション、テキストメッセージ、構造化記憶・プライベートRAGベクトル、解放ギャラリー記録※公開Xタイムラインには書き戻されません）</li>
+            <li>Private Lounge 専用対話記録（分離された会話セッション、テキストメッセージ、ユーザーが添付した画像のEXIF/GPS除去済み非公開WebPサムネイル、会話継続用の内部画像要約テキスト、構造化記憶・プライベートRAGベクトル、解放ギャラリー記録※公開Xタイムラインには書き戻されません）</li>
             <li>地域・課金制御情報（Geo-IP による国コード・自動確定通貨、Stripe 顧客/サブスク/取引識別子）</li>
             <li>サービス運用・障害対応・不正防止のための技術情報（アクセス・エラーログ、および不正防止用不可逆ハッシュ）</li>
           </ul>
@@ -85,7 +85,7 @@
           <ul class="legal-list">
             <li>Public X account metadata (X user ID, handle, display name, avatar URL, and public posts/mentions).</li>
             <li>Private Lounge account records (Firebase UID, 1:1 X linkage, language/timezone preferences, quota/subscription tier, and disclaimer consent version/timestamps).</li>
-            <li>Private Lounge isolated conversation data (session, messages, consolidated private memory/RAG vectors, unlocked gallery items — strictly isolated and never written back to public X).</li>
+            <li>Private Lounge isolated conversation data (session, messages, EXIF/GPS-stripped private WebP thumbnails for user-uploaded images, internal image summary text for continuity, consolidated private memory/RAG vectors, unlocked gallery items — strictly isolated and never written back to public X).</li>
             <li>Regional/billing control signals (Geo-IP country code, locked billing currency, Stripe Customer/Subscription/Payment identifiers).</li>
             <li>Operational and security logs (error diagnostics and anti-abuse cryptographic hashes).</li>
           </ul>
@@ -130,12 +130,12 @@
         </div>
         <div class="block-ja">
           <p class="legal-body">
-            本サービスは Google LLC が提供する「Gemini API」（Google 検索グラウンディングツール <code>search_web</code> を含みます）を利用しています。検証・初期運用段階の <strong>Gemini API Free Tier（Unpaid Services）</strong> 適用環境では、Google の利用規約に基づき送信された対話内容および検索クエリが Google によるモデル学習・製品品質改善に使用される場合があります（そのため氏名・住所・認証情報・カード情報等の個人情報・機密情報は絶対に入力しないでください）。なお Google の規約遵守のため、Free Tier 運用期間中および法定要件整備前は EEA・英国・スイスからの Private Lounge 利用を制限します。有償層（Gemini Paid Tier）へ移行した場合の規約更新時には、アプリ内再同意ゲートを通じて告知・再同意を取得します。
+            本サービスは Google LLC が提供する「Gemini API」（Google 検索グラウンディングツール <code>search_web</code> および画像認識処理を含みます）を利用しています。検証・初期運用段階の <strong>Gemini API Free Tier（Unpaid Services）</strong> 適用環境では、Google の利用規約に基づき送信された対話内容・添付画像および検索クエリが Google によるモデル学習・製品品質改善に使用される場合があります（そのため氏名・住所・認証情報・カード情報等の個人情報・機密情報はテキスト・画像を問わず絶対に入力・送信しないでください）。なお Google の規約遵守のため、Free Tier 運用期間中および法定要件整備前は EEA・英国・スイスからの Private Lounge 利用を制限します。有償層（Gemini Paid Tier）へ移行した場合の規約更新時には、アプリ内再同意ゲートを通じて告知・再同意を取得します。
           </p>
         </div>
         <div class="block-en">
           <p class="legal-body">
-            The Service uses Google LLC's "Gemini API" (including Google Search Grounding via <code>search_web</code>). Under <strong>Gemini API Free Tier (Unpaid Services)</strong>, submitted conversation inputs and search queries may be used by Google for model training and product improvement under Google's Terms—users must never enter personal data, credentials, or confidential secrets. To comply with Google's Free Tier territorial restrictions, EEA, UK, and Switzerland access to Private Lounge is restricted prior to Phase 2 Paid Tier + Cloud DPA transition; tier transitions trigger a mandatory in-app re-consent bump.
+            The Service uses Google LLC's "Gemini API" (including Google Search Grounding via <code>search_web</code> and uploaded-image vision analysis). Under <strong>Gemini API Free Tier (Unpaid Services)</strong>, submitted conversation inputs, uploaded images, and search queries may be used by Google for model training and product improvement under Google's Terms—users must never enter or upload personal data, credentials, or confidential secrets. To comply with Google's Free Tier territorial restrictions, EEA, UK, and Switzerland access to Private Lounge is restricted prior to Phase 2 Paid Tier + Cloud DPA transition; tier transitions trigger a mandatory in-app re-consent bump.
           </p>
         </div>
       </section>
@@ -195,14 +195,14 @@
         </div>
         <div class="block-ja">
           <ul class="legal-list">
-            <li><strong>退会時の即時完全消去</strong>：ユーザーが「退会」を実行すると、自社 Firestore 上のプロフィール、契約状態、チャットセッション、メッセージ、Private RAG・Dreaming記憶、ギャラリー記録、チケットロット、および監査台帳（通常時も180日TTL自動消去）を即時完全削除し、Stripe 上でも継続課金停止・支払手段削除・顧客オブジェクト削除（<code>customers.del</code>）を実行します。</li>
+            <li><strong>退会時の即時完全消去および添付画像の180日自動削除</strong>：ユーザーが「退会」を実行すると、自社 Firestore 上のプロフィール、契約状態、チャットセッション、メッセージ、Private RAG・Dreaming記憶、ギャラリー記録、ユーザー添付画像メタデータ（<code>lounge_attachments</code>）および非公開クラウドストレージ上の画像ファイル（通常時も生成から <strong>180日TTL</strong> で自動削除）、チケットロット、および監査台帳（180日TTL自動消去）を即時完全削除し、Stripe 上でも継続課金停止・支払手段削除・顧客オブジェクト削除（<code>customers.del</code>）を実行します。</li>
             <li><strong>最小限のシステム・不正防止記録</strong>：Webhook 冪等記録（<code>lounge_processed_events</code>）は <strong>90日TTL</strong> で自動消去します。初回ウェルカム・トライアル・チャージバック悪用防止のため、Firebase UID や注文IDを含まない鍵付き不可逆HMACハッシュのみ（<code>lounge_trial_grants</code>）を <strong>3年間</strong> 保持します。</li>
             <li><strong>Stripe 台帳上の税法・不正防衛保全（電子帳簿保存法・GDPR 第17条第3項関係）</strong>：退会により Stripe 上の Customer プロフィール・保存カード情報・継続課金は即時停止・削除（<code>customers.del</code>）されますが、確定済みの決済取引記録（Invoice、Charge、PaymentIntent 等）自体は自動では削除されず、日本の税法・電子帳簿保存法（5〜7年）に基づく法定帳簿保存およびチャージバック異議申立防御期間（取引後最低90日間・紛争解決まで）に必要な範囲で Stripe 基盤上に保全されます（確定済み Invoice は Stripe Redaction の対象外であり、法的保存義務・紛争対応期間中は決済記録のマスク削除を行いません）。</li>
           </ul>
         </div>
         <div class="block-en">
           <ul class="legal-list">
-            <li><strong>Immediate Deletion Upon Withdrawal</strong>: Account withdrawal immediately wipes Private Lounge profiles, subscriptions, sessions, messages, Dreaming/RAG memories, gallery unlocks, credit lots, and quota ledger entries (normally 180-day TTL) from Firestore, and cancels Stripe subscriptions while calling <code>customers.del</code>.</li>
+            <li><strong>Immediate Deletion Upon Withdrawal &amp; 180-Day Attachment Auto-Expiry</strong>: User-uploaded WebP thumbnails and <code>lounge_attachments</code> ownership metadata automatically expire after a <strong>180-day TTL</strong>. Account withdrawal immediately wipes Private Lounge profiles, subscriptions, sessions, messages, Dreaming/RAG memories, gallery unlocks, uploaded thumbnails and storage blobs, credit lots, and quota ledger entries (normally 180-day TTL) from Firestore and private Cloud Storage, and cancels Stripe subscriptions while calling <code>customers.del</code>.</li>
             <li><strong>Bounded System &amp; Anti-Fraud Records</strong>: Webhook idempotency records (<code>lounge_processed_events</code>) expire automatically after a <strong>90-day TTL</strong>. Non-PII keyed HMAC hashes (<code>lounge_trial_grants</code>, containing no UID or checkout ID) are retained for <strong>3 years</strong> strictly to prevent welcome/trial re-registration abuse and chargeback loops.</li>
             <li><strong>Stripe Statutory Accounting &amp; Fraud Windows</strong>: Account withdrawal immediately removes the Stripe Customer object, saved payment methods, and future subscriptions via <code>customers.del</code>. Historical settlement records (<code>Invoice</code>, <code>Charge</code>, <code>PaymentIntent</code>) remain retained on Stripe's platform as required for the <strong>90-day</strong> chargeback defense window and statutory tax/accounting retention laws (5–7 years under Japanese tax law / EBPA; GDPR Art. 6(1)(f), Art. 17(3)(b)/(e); finalized Invoices are permanently excluded from Stripe PII Redaction, and transaction records are not redacted while dispute or statutory tax obligations apply).</li>
           </ul>

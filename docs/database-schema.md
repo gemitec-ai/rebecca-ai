@@ -245,6 +245,7 @@ All collections are mapped to constants in `COLLECTIONS` (`packages/db/src/schem
 | `COLLECTIONS.LOUNGE_CREDIT_LOTS` | `/lounge_credit_lots` | Promotional welcome & paid ticket credit lots (FIFO expiry buckets) | None |
 | `COLLECTIONS.LOUNGE_QUOTA_LEDGER` | `/lounge_quota_ledger` | Operational hybrid quota mutation & refund audit ledger | 180 days (`expireAt`) |
 | `COLLECTIONS.LOUNGE_TRIAL_GRANTS` | `/lounge_trial_grants` | Non-PII HMAC anti-fraud welcome/trial eligibility registry | `retainUntil` (3y policy) |
+| `COLLECTIONS.LOUNGE_ATTACHMENTS` | `/lounge_attachments` | Isolated Private Lounge user-uploaded WebP thumbnail ownership metadata | 180 days (`expireAt`) |
 
 ---
 
@@ -820,6 +821,7 @@ Document ID = `HMAC-SHA256(secret[keyVersion], xUserId)`. Non-PII anti-fraud reg
    - `lounge_quota_ledger.expireAt`: Enabled (180-day automatic expiration).
    - `lounge_processed_events.expireAt`: Enabled (90-day automatic expiration).
    - `lounge_trial_grants.retainUntil`: Enabled (3-year automatic expiration for non-PII HMAC anti-abuse grants).
+   - `lounge_attachments.expireAt`: Enabled (180-day automatic expiration for user-uploaded chat attachment metadata).
 
 ---
 
