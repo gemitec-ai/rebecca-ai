@@ -30,7 +30,10 @@ import { LocalTestStripeGatewayAdapter } from '../../src/features/billing/adapte
 import { GeminiLoungeAiAdapter } from '../../src/features/sessions/adapters/geminiLoungeAi.adapter';
 import { LocalEmulatorLoungeAiAdapter } from '../../src/features/sessions/adapters/localEmulatorLoungeAi.adapter';
 import { composeLoungeDialoguePrompt } from '../../src/features/sessions/domain/loungePrompt.composer';
-import { validateAndConvertUserAttachmentToWebp } from '../../src/utils/loungeImage.utils';
+import {
+  extractJpegExifOrientation,
+  validateAndConvertUserAttachmentToWebp,
+} from '../../src/utils/loungeImage.utils';
 
 jest.mock('firebase-admin/app', () => ({
   initializeApp: jest.fn().mockReturnValue({ name: 'lounge-att-auth' }),
@@ -374,7 +377,62 @@ describe('Private Lounge User Image Attachment Architecture', () => {
     expect(convertedWebp.height).toBe(640);
   });
 
-  it('rejects oversized, SVG/GIF, corrupt, and >4096x4096 decompression bomb payloads fail-fast before decoding', () => {
+  it('auto-rotates JPEG pixels according to EXIF Orientation (1..8) before stripping EXIF metadata', () => {
+    const injectJpegExifOrientation = (jpeg: Buffer, orientation: number, bigEndian = false): Buffer => {
+      const tiffHeader = Buffer.alloc(26);
+      tiffHeader.write(bigEndian ? 'MM' : 'II', 0, 'ascii');
+      if (bigEndian) {
+        tiffHeader.writeUInt16BE(42, 2);
+        tiffHeader.writeUInt32BE(8, 4);
+        tiffHeader.writeUInt16BE(1, 8);
+        tiffHeader.writeUInt16BE(0x0112, 10);
+        tiffHeader.writeUInt16BE(3, 12);
+        tiffHeader.writeUInt32BE(1, 14);
+        tiffHeader.writeUInt16BE(orientation, 18);
+      } else {
+        tiffHeader.writeUInt16LE(42, 2);
+        tiffHeader.writeUInt32LE(8, 4);
+        tiffHeader.writeUInt16LE(1, 8);
+        tiffHeader.writeUInt16LE(0x0112, 10);
+        tiffHeader.writeUInt16LE(3, 12);
+        tiffHeader.writeUInt32LE(1, 14);
+        tiffHeader.writeUInt16LE(orientation, 18);
+      }
+      const exifPayload = Buffer.concat([Buffer.from('Exif\0\0', 'ascii'), tiffHeader]);
+      const app1 = Buffer.alloc(4 + exifPayload.length);
+      app1[0] = 0xff;
+      app1[1] = 0xe1;
+      app1.writeUInt16BE(2 + exifPayload.length, 2);
+      exifPayload.copy(app1, 4);
+      return Buffer.concat([jpeg.subarray(0, 2), app1, jpeg.subarray(2)]);
+    };
+
+    const landscapeJpeg = makeSolidImageBuffer(120, 60, 'jpeg');
+    expect(extractJpegExifOrientation(landscapeJpeg)).toBe(1);
+
+    const rotatedPortrait6 = injectJpegExifOrientation(landscapeJpeg, 6, false);
+    expect(extractJpegExifOrientation(rotatedPortrait6)).toBe(6);
+    const out6 = validateAndConvertUserAttachmentToWebp(rotatedPortrait6);
+    expect(out6.width).toBe(60);
+    expect(out6.height).toBe(120);
+    // Stripped WebP output must not contain APP1 Exif header bytes
+    expect(out6.webpBuffer.includes(Buffer.from('Exif\0\0', 'ascii'))).toBe(false);
+
+    const rotatedPortrait8 = injectJpegExifOrientation(landscapeJpeg, 8, true);
+    expect(extractJpegExifOrientation(rotatedPortrait8)).toBe(8);
+    const out8 = validateAndConvertUserAttachmentToWebp(rotatedPortrait8);
+    expect(out8.width).toBe(60);
+    expect(out8.height).toBe(120);
+
+    for (const orientation of [2, 3, 4, 5, 7]) {
+      const injected = injectJpegExifOrientation(landscapeJpeg, orientation, false);
+      const out = validateAndConvertUserAttachmentToWebp(injected);
+      expect(out.width).toBe(orientation >= 5 ? 60 : 120);
+      expect(out.height).toBe(orientation >= 5 ? 120 : 60);
+    }
+  });
+
+  it('rejects oversized, SVG/GIF, corrupt, and >6000x6000 decompression bomb payloads fail-fast before decoding', () => {
     expect(() => validateAndConvertUserAttachmentToWebp(Buffer.alloc(0))).toThrow(/empty/);
     expect(() =>
       validateAndConvertUserAttachmentToWebp(Buffer.alloc(LOUNGE_ATTACHMENT_MAX_BYTES + 1)),
@@ -390,17 +448,22 @@ describe('Private Lounge User Image Attachment Architecture', () => {
       expect.objectContaining({ statusCode: 400, code: LOUNGE_ERROR_CODE_ATTACHMENT_UNSUPPORTED_TYPE }),
     );
 
-    const pngBomb = makeFakePngHeader(5000, 5000);
+    const pngAllowedHighRes = makeFakePngHeader(5000, 3500);
+    expect(() => validateAndConvertUserAttachmentToWebp(pngAllowedHighRes)).toThrow(
+      expect.objectContaining({ code: LOUNGE_ERROR_CODE_ATTACHMENT_CORRUPT }),
+    );
+
+    const pngBomb = makeFakePngHeader(6001, 6001);
     expect(() => validateAndConvertUserAttachmentToWebp(pngBomb)).toThrow(
       expect.objectContaining({ code: LOUNGE_ERROR_CODE_ATTACHMENT_DIMENSIONS_EXCEEDED }),
     );
 
-    const webpBomb = makeFakeWebpVp8xHeader(4097, 100);
+    const webpBomb = makeFakeWebpVp8xHeader(6001, 100);
     expect(() => validateAndConvertUserAttachmentToWebp(webpBomb)).toThrow(
       expect.objectContaining({ code: LOUNGE_ERROR_CODE_ATTACHMENT_DIMENSIONS_EXCEEDED }),
     );
 
-    const jpegBomb = makeFakeJpegSofHeader(100, 4097);
+    const jpegBomb = makeFakeJpegSofHeader(100, 6001);
     expect(() => validateAndConvertUserAttachmentToWebp(jpegBomb)).toThrow(
       expect.objectContaining({ code: LOUNGE_ERROR_CODE_ATTACHMENT_DIMENSIONS_EXCEEDED }),
     );

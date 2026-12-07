@@ -226,12 +226,144 @@ function computeThumbnailDimensions(width: number, height: number): ImageDimensi
 }
 
 /**
- * Validates raw uploaded bytes against file-size, magic-byte, and pre-decode pixel bounds,
+ * Parses JPEG `APP1` (`Exif\0\0`) TIFF IFD0 Orientation tag (`0x0112`, values `1..8`).
+ * Returns `1` (normal orientation) if EXIF is absent, unsupported, or malformed.
+ */
+export function extractJpegExifOrientation(buffer: Buffer): number {
+  if (buffer.length < 12 || buffer[0] !== 0xff || buffer[1] !== 0xd8) {
+    return 1;
+  }
+  let offset = 2;
+  while (offset + 4 <= buffer.length) {
+    if (buffer[offset] !== 0xff) {
+      break;
+    }
+    const marker = buffer[offset + 1]!;
+    if (marker === 0xff) {
+      offset += 1;
+      continue;
+    }
+    if (marker === 0xda || marker === 0xd9) {
+      break;
+    }
+    if (marker === 0x00 || (marker >= 0xd0 && marker <= 0xd8)) {
+      offset += 2;
+      continue;
+    }
+    const segmentLength = buffer.readUInt16BE(offset + 2);
+    if (segmentLength < 2 || offset + 2 + segmentLength > buffer.length) {
+      break;
+    }
+    if (
+      marker === 0xe1 &&
+      segmentLength >= 16 &&
+      buffer.subarray(offset + 4, offset + 10).toString('ascii') === 'Exif\0\0'
+    ) {
+      const tiffStart = offset + 10;
+      const endian = buffer.subarray(tiffStart, tiffStart + 2).toString('ascii');
+      if (endian !== 'II' && endian !== 'MM') {
+        return 1;
+      }
+      const littleEndian = endian === 'II';
+      const readU16 = (pos: number): number =>
+        littleEndian ? buffer.readUInt16LE(pos) : buffer.readUInt16BE(pos);
+      const readU32 = (pos: number): number =>
+        littleEndian ? buffer.readUInt32LE(pos) : buffer.readUInt32BE(pos);
+
+      if (readU16(tiffStart + 2) !== 42) {
+        return 1;
+      }
+      const ifdOffset = readU32(tiffStart + 4);
+      const ifdStart = tiffStart + ifdOffset;
+      if (ifdStart + 2 > buffer.length) {
+        return 1;
+      }
+      const entryCount = Math.min(readU16(ifdStart), 128);
+      for (let i = 0; i < entryCount; i += 1) {
+        const entryStart = ifdStart + 2 + i * 12;
+        if (entryStart + 12 > buffer.length) {
+          break;
+        }
+        if (readU16(entryStart) === 0x0112) {
+          const orientation = readU16(entryStart + 8);
+          return orientation >= 1 && orientation <= 8 ? orientation : 1;
+        }
+      }
+      return 1;
+    }
+    offset += 2 + segmentLength;
+  }
+  return 1;
+}
+
+function applyExifOrientationToRgba(
+  src: Uint8Array,
+  width: number,
+  height: number,
+  orientation: number,
+): { readonly pixels: Uint8Array; readonly width: number; readonly height: number } {
+  if (orientation <= 1 || orientation > 8) {
+    return { pixels: src, width, height };
+  }
+  const swapsAxes = orientation >= 5;
+  const outWidth = swapsAxes ? height : width;
+  const outHeight = swapsAxes ? width : height;
+  const out = new Uint8Array(outWidth * outHeight * 4);
+
+  for (let dy = 0; dy < outHeight; dy += 1) {
+    for (let dx = 0; dx < outWidth; dx += 1) {
+      let sx: number;
+      let sy: number;
+      switch (orientation) {
+        case 2:
+          sx = width - 1 - dx;
+          sy = dy;
+          break;
+        case 3:
+          sx = width - 1 - dx;
+          sy = height - 1 - dy;
+          break;
+        case 4:
+          sx = dx;
+          sy = height - 1 - dy;
+          break;
+        case 5:
+          sx = dy;
+          sy = dx;
+          break;
+        case 6:
+          sx = dy;
+          sy = height - 1 - dx;
+          break;
+        case 7:
+          sx = width - 1 - dy;
+          sy = height - 1 - dx;
+          break;
+        case 8:
+          sx = width - 1 - dy;
+          sy = dx;
+          break;
+        default:
+          sx = dx;
+          sy = dy;
+      }
+      const srcIdx = (sy * width + sx) * 4;
+      const dstIdx = (dy * outWidth + dx) * 4;
+      out[dstIdx] = src[srcIdx]!;
+      out[dstIdx + 1] = src[srcIdx + 1]!;
+      out[dstIdx + 2] = src[srcIdx + 2]!;
+      out[dstIdx + 3] = src[srcIdx + 3]!;
+    }
+  }
+
+  return { pixels: out, width: outWidth, height: outHeight };
+}
+
 /**
  * Detects container type strictly by leading magic bytes (ignoring client-supplied MIME headers),
- * verifies pre-decode dimensions against pixel limits (<= 4096x4096), strips all EXIF/GPS/XMP
- * metadata via an RGBA round-trip, downscales preserving aspect ratio to at most 800px along the
- * longest edge, and encodes a compact WebP thumbnail.
+ * verifies pre-decode dimensions against pixel limits (<= 6000x6000), applies JPEG EXIF
+ * orientation into upright pixels while stripping all EXIF/GPS/XMP metadata via an RGBA round-trip,
+ * downscales preserving aspect ratio to at most 800px along the longest edge, and encodes a compact WebP thumbnail.
  *
  * @throws LoungeHttpError Status 413 with `ATTACHMENT_TOO_LARGE` when buffer exceeds 5 MiB.
  * @throws LoungeValidationError With typed `LOUNGE_ERROR_CODE_ATTACHMENT_*` codes on invalid input.
@@ -253,6 +385,8 @@ export function validateAndConvertUserAttachmentToWebp(
   const originalMimeType = detectRasterMimeByMagicBytes(buffer);
   const headerDimensions = parseImageDimensionsBeforeDecode(buffer, originalMimeType);
   assertDimensionsWithinLimit(headerDimensions);
+  const exifOrientation =
+    originalMimeType === 'image/jpeg' ? extractJpegExifOrientation(buffer) : 1;
 
   let decoded: PhotonImage;
   try {
@@ -271,51 +405,38 @@ export function validateAndConvertUserAttachmentToWebp(
     assertDimensionsWithinLimit(actualDimensions);
 
     const target = computeThumbnailDimensions(actualDimensions.width, actualDimensions.height);
-    if (
-      target.width !== actualDimensions.width ||
-      target.height !== actualDimensions.height
-    ) {
-      const resized = resize(
-        decoded,
+    const shouldResize =
+      target.width !== actualDimensions.width || target.height !== actualDimensions.height;
+    const resized = shouldResize
+      ? resize(decoded, target.width, target.height, SamplingFilter.Lanczos3)
+      : null;
+
+    try {
+      const sourceImage = resized ?? decoded;
+      const oriented = applyExifOrientationToRgba(
+        sourceImage.get_raw_pixels(),
         target.width,
         target.height,
-        SamplingFilter.Lanczos3,
+        exifOrientation,
       );
+      // Reconstruct a clean RGBA Pixel buffer so zero container metadata (EXIF/GPS/XMP) survives.
+      const cleanImage = new PhotonImage(oriented.pixels, oriented.width, oriented.height);
       try {
-        const webpBytes = resized.get_bytes_webp();
+        const webpBytes = cleanImage.get_bytes_webp();
         const webpBuffer = Buffer.from(webpBytes);
         return {
           webpBuffer,
           mimeType: 'image/webp',
-          width: target.width,
-          height: target.height,
+          width: oriented.width,
+          height: oriented.height,
           byteSize: webpBuffer.length,
           originalMimeType,
         };
       } finally {
-        resized.free();
+        cleanImage.free();
       }
-    }
-
-    // Reconstruct a clean RGBA Pixel buffer so zero container metadata (EXIF/GPS/XMP) survives.
-    const cleanImage = new PhotonImage(
-      decoded.get_raw_pixels(),
-      actualDimensions.width,
-      actualDimensions.height,
-    );
-    try {
-      const webpBytes = cleanImage.get_bytes_webp();
-      const webpBuffer = Buffer.from(webpBytes);
-      return {
-        webpBuffer,
-        mimeType: 'image/webp',
-        width: actualDimensions.width,
-        height: actualDimensions.height,
-        byteSize: webpBuffer.length,
-        originalMimeType,
-      };
     } finally {
-      cleanImage.free();
+      resized?.free();
     }
   } finally {
     decoded.free();
