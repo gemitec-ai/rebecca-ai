@@ -46,12 +46,33 @@ test.describe('Private Lounge CUJ 01: Scroll-Gated Onboarding, Empty States, Cha
     await expect(page.locator('#chat-empty-state')).toBeVisible();
     await expect(page.locator('#topbar-turns-value')).toHaveText(/^\s*25\s+\S+/);
 
-    // Verify empty gallery state & absence of dead .gallery-tile.locked placeholders
+    // Verify gallery reflects real backend catalog (locked slots when seeded images exist; empty state when 0)
     await page.locator('#btn-hamburger').click();
+    const galleryResponsePromise = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/lounge/gallery') &&
+        res.request().method() === 'GET' &&
+        res.status() === 200,
+    );
     await page.locator('#nav-btn-gallery').click();
+    const galleryResponse = await galleryResponsePromise;
+    const galleryBody = (await galleryResponse.json()) as {
+      data: Array<{ unlocked: boolean }>;
+      summary: { unlockedCount: number; totalCount: number };
+    };
     await expect(page.locator('#gallery-view')).toBeVisible({ timeout: 10000 });
-    await expect(page.locator('#gallery-empty-state')).toBeVisible();
-    await expect(page.locator('.gallery-tile.locked')).toHaveCount(0);
+    expect(galleryBody.summary.unlockedCount).toBe(0);
+    await expect(page.locator('.gallery-tile.unlocked')).toHaveCount(0);
+    if (galleryBody.summary.totalCount > 0) {
+      await expect(page.locator('#gallery-empty-state')).toBeHidden();
+      await expect(page.locator('.gallery-tile.locked')).toHaveCount(galleryBody.data.length);
+      await expect(page.locator('.gallery-count-pill')).toContainText(
+        `0 / ${galleryBody.summary.totalCount}`,
+      );
+    } else {
+      await expect(page.locator('#gallery-empty-state')).toBeVisible();
+      await expect(page.locator('.gallery-tile.locked')).toHaveCount(0);
+    }
 
     await page.locator('#btn-back-to-chat').click();
     await expect(page.locator('#chat-message-stream')).toBeVisible({ timeout: 10000 });
