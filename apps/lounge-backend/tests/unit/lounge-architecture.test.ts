@@ -724,6 +724,8 @@ function buildFakeDeps(
       privacyUrl: `${activePersona.metadata.lounge.portalOrigin}/privacy`,
       legalUrl: `${activePersona.metadata.lounge.portalOrigin}/legal`,
     },
+    defaultGeoCountryCode: 'JP',
+    trustedGeoHeader: 'x-client-country',
     phase2EeaEnabled,
     allowDefaultGeoFallback,
   };
@@ -1807,6 +1809,7 @@ describe('Rebecca Private Lounge BFF Architecture', () => {
       GEMINI_API_KEY: 'prod-gemini-key',
       LOUNGE_X_OAUTH2_CLIENT_ID: 'prod-x-oauth2-cid',
       LOUNGE_X_OAUTH2_CLIENT_SECRET: 'prod-x-oauth2-csecret',
+      LOUNGE_ATTACHMENT_BUCKET_NAME: 'demo-rebecca-lounge-attachments',
     };
     const prodConfig = loadLoungeRuntimeConfig(fullProdEnv);
     const prodDeps = createProductionLoungeDependencies({}, { config: prodConfig });
@@ -1854,7 +1857,11 @@ describe('Rebecca Private Lounge BFF Architecture', () => {
       /Authenticated user identity is required/,
     );
 
-    const authController = new LoungeAuthController(quotaDeps.deps.authUseCase);
+    const authController = new LoungeAuthController(
+      quotaDeps.deps.authUseCase,
+      'JP',
+      'x-client-country',
+    );
     const mockRes = {
       status: jest.fn().mockReturnThis(),
       json: jest.fn(),

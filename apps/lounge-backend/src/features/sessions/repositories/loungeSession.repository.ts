@@ -61,8 +61,13 @@ export function computeCosineSimilarity(
 export interface AppendLoungeMessagePairInput {
   readonly uid: string;
   readonly sessionId: string;
+  /** Optional pre-generated message ID so attached thumbnails can link back deterministically. */
+  readonly userMessageId?: string;
   readonly userContent: string;
   readonly userEmotion: LoungeEmotionState;
+  readonly userAttachmentId?: string;
+  readonly userAttachmentMimeType?: string;
+  readonly userAttachmentSummary?: string;
   readonly assistantContent: string;
   readonly assistantThought?: string;
   readonly assistantEmotion: LoungeEmotionState;
@@ -355,13 +360,19 @@ export class LoungeSessionRepository implements ILoungeSessionRepository {
     const userCreatedAt = new Date(nowMs).toISOString();
     const assistantCreatedAt = new Date(nowMs + 1).toISOString();
 
+    const trimmedUserSummary = input.userAttachmentSummary?.trim();
     const userMessage: LoungeMessageDoc = {
-      id: `msg_${nowMs}_u_${crypto.randomUUID().slice(0, 8)}`,
+      id: input.userMessageId ?? `msg_${nowMs}_u_${crypto.randomUUID().slice(0, 8)}`,
       sessionId: input.sessionId,
       uid: input.uid,
       role: 'USER',
       content: input.userContent,
       emotion: input.userEmotion,
+      ...(input.userAttachmentId ? { attachmentId: input.userAttachmentId } : {}),
+      ...(input.userAttachmentMimeType
+        ? { attachmentMimeType: input.userAttachmentMimeType }
+        : {}),
+      ...(trimmedUserSummary ? { attachmentSummary: trimmedUserSummary } : {}),
       createdAt: userCreatedAt,
     };
 

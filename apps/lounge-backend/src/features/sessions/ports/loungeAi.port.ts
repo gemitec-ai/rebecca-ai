@@ -112,6 +112,11 @@ export interface LoungeChatPipelineInput {
   readonly uid: string;
   readonly session: LoungeSession;
   readonly userPrompt: string;
+  /** Optional current-turn WebP user attachment encoded as base64 (never replayed across future turns). */
+  readonly attachedImage?: {
+    readonly base64: string;
+    readonly mimeType: 'image/webp';
+  };
   /** User display name supplied to `@rebecca/prompt` Interlocutor Account Info. */
   readonly userDisplayName?: string;
   /** User X handle supplied to `@rebecca/prompt` Interlocutor Account Info. */
@@ -133,6 +138,8 @@ export interface LoungeChatPipelineInput {
 export interface LoungeChatPipelineOutput {
   readonly thought: string;
   readonly replyText: string;
+  /** Optional structured visual summary (180–240 chars target) extracted only on image turns. */
+  readonly imageSummary?: string;
   readonly tokenUsage: LoungeTokenUsage;
   readonly usedWebSearch?: boolean;
 }

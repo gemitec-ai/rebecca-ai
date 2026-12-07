@@ -4,7 +4,6 @@ import {
   type LoungeAuthenticatedRequest,
 } from '../../../middleware/loungeAuth';
 import {
-  DEFAULT_TRUSTED_GEO_HEADER,
   resolveClientGeo,
   type TrustedGeoHeaderName,
 } from '../../../utils/clientGeo';
@@ -47,8 +46,8 @@ export function parseSubscriptionQueryParams(
 export class LoungeBillingController {
   constructor(
     private readonly billingUseCase: ILoungeBillingUseCase,
-    private readonly defaultGeoCountryCode: string = 'JP',
-    private readonly trustedGeoHeader: TrustedGeoHeaderName = DEFAULT_TRUSTED_GEO_HEADER,
+    private readonly defaultGeoCountryCode: string,
+    private readonly trustedGeoHeader: TrustedGeoHeaderName,
   ) {}
 
   /** Handles `GET /api/v1/lounge/billing/catalog`. */

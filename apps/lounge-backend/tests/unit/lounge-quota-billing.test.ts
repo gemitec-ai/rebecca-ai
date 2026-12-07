@@ -525,6 +525,7 @@ describe('Private Lounge Config, Hybrid Quota Engine & Stripe Billing Lifecycle'
         GEMINI_API_KEY: 'gemini-prod-key',
         LOUNGE_X_OAUTH2_CLIENT_ID: 'prod-x-oauth2-cid',
         LOUNGE_X_OAUTH2_CLIENT_SECRET: 'prod-x-oauth2-csecret',
+        LOUNGE_ATTACHMENT_BUCKET_NAME: 'demo-rebecca-lounge-attachments',
       };
 
       expect(() => loadLoungeRuntimeConfig({ K_SERVICE: 'lounge-bff' })).toThrow(
@@ -610,6 +611,7 @@ describe('Private Lounge Config, Hybrid Quota Engine & Stripe Billing Lifecycle'
         LOUNGE_X_OAUTH2_CLIENT_ID: 'free-x-oauth2-cid',
         LOUNGE_X_OAUTH2_CLIENT_SECRET: 'free-x-oauth2-csecret',
         SUPPORT_CONTACT_EMAIL: 'support@example.com',
+        LOUNGE_ATTACHMENT_BUCKET_NAME: 'demo-rebecca-lounge-attachments',
       };
       const freeOnlyCfg = loadLoungeRuntimeConfig(freeOnlyProdEnv);
       expect(freeOnlyCfg.billingEnabled).toBe(false);
@@ -1605,8 +1607,8 @@ describe('Private Lounge Config, Hybrid Quota Engine & Stripe Billing Lifecycle'
             id: 'ch_old',
             customer: storedSub.stripeCustomerId,
             payment_intent: 'pi_old_sub',
-            amount_captured: 1400,
-            amount_refunded: 1400,
+            amount_captured: 1980,
+            amount_refunded: 1980,
           },
         },
       });
@@ -2061,8 +2063,8 @@ describe('Private Lounge Config, Hybrid Quota Engine & Stripe Billing Lifecycle'
             id: 'ch_cur_ref',
             customer: curSub.stripeCustomerId,
             payment_intent: 'pi_cur_ref',
-            amount_captured: 1400,
-            amount_refunded: 1400,
+            amount_captured: 1980,
+            amount_refunded: 1980,
           },
         },
       });
@@ -2647,6 +2649,7 @@ describe('Private Lounge Config, Hybrid Quota Engine & Stripe Billing Lifecycle'
         GEMINI_API_KEY: 'gem-key',
         LOUNGE_X_OAUTH2_CLIENT_ID: 'cs-x-oauth2-cid',
         LOUNGE_X_OAUTH2_CLIENT_SECRET: 'cs-x-oauth2-csecret',
+        LOUNGE_ATTACHMENT_BUCKET_NAME: 'demo-rebecca-lounge-attachments',
       });
       const freeOnlyDeps = createProductionLoungeDependencies({}, {
         config: freeOnlyEnv,

@@ -1,7 +1,10 @@
 import {
   GoogleGenAI,
+  PartMediaResolutionLevel,
   ThinkingLevel,
+  createPartFromBase64,
   type Content,
+  type Part,
   type Schema,
   type Tool,
   Type,
@@ -33,6 +36,7 @@ import {
 } from '@rebecca/types';
 import { loungeLogger, toSingleLineLog } from '../../../utils/logger';
 import {
+  buildLoungeImageSummarySchemaDescription,
   buildLoungeReplySchemaDescriptions,
   buildLoungeSynthesisReminder,
 } from '../domain/loungeLanguagePolicy.constants';
@@ -228,12 +232,30 @@ function isGeminiContent(value: unknown): value is Content {
   return typeof value === 'object' && value !== null && 'parts' in value;
 }
 
-function toGeminiContents(ctx: ToolDialogueStepContext): Content[] {
+function toGeminiContents(
+  ctx: ToolDialogueStepContext,
+  attachedImage?: { readonly base64: string; readonly mimeType: 'image/webp' },
+): Content[] {
   const contents: Content[] = ctx.initialTurns.map((turn) => ({
     role: turn.role === 'assistant' ? 'model' : 'user',
     parts: [{ text: turn.text }],
   }));
-  contents.push({ role: 'user', parts: [{ text: ctx.userInput }] });
+  const currentTurnText =
+    ctx.userInput.trim().length > 0
+      ? ctx.userInput
+      : '(User shared an image without accompanying text. React naturally to the image.)';
+  const currentTurnParts: Part[] = [{ text: currentTurnText }];
+  if (attachedImage) {
+    // Only the current turn sends image bytes (`MEDIA_RESOLUTION_MEDIUM` = 560 tokens).
+    currentTurnParts.push(
+      createPartFromBase64(
+        attachedImage.base64,
+        attachedImage.mimeType,
+        PartMediaResolutionLevel.MEDIA_RESOLUTION_MEDIUM,
+      ),
+    );
+  }
+  contents.push({ role: 'user', parts: currentTurnParts });
   for (const round of ctx.rounds) {
     if (isGeminiContent(round.opaqueProviderTurn)) {
       contents.push(round.opaqueProviderTurn);
@@ -275,7 +297,7 @@ function mapGeminiStepResult(response: {
 
 function parseStructuredReplyPayload(
   rawText: string,
-): { readonly thought: string; readonly replyText: string } | undefined {
+): { readonly thought: string; readonly replyText: string; readonly imageSummary?: string } | undefined {
   const parsed = parsePersonaJsonObject(rawText);
   if (!parsed || typeof parsed['reply'] !== 'string' || !parsed['reply'].trim()) {
     return undefined;
@@ -286,9 +308,16 @@ function parseStructuredReplyPayload(
   }
   const thought =
     typeof parsed['thought'] === 'string' ? parsed['thought'].trim() : '';
+  const rawSummary =
+    typeof parsed['imageSummary'] === 'string'
+      ? parsed['imageSummary'].replace(/\s+/g, ' ').trim()
+      : '';
+  const imageSummary =
+    rawSummary.length > 260 ? rawSummary.slice(0, 260).trim() : rawSummary;
   return {
     thought,
     replyText,
+    ...(imageSummary.length > 0 ? { imageSummary } : {}),
   };
 }
 
@@ -558,12 +587,29 @@ export class GeminiLoungeAiAdapter
     );
 
     const synthesisInstruction = `${systemInstruction}\n\n${buildLoungeSynthesisReminder(input.responseLanguage)}`;
+    const hasAttachedImage = Boolean(input.attachedImage);
+    const schemaDescriptions = buildLoungeReplySchemaDescriptions(input.responseLanguage);
     const replySchema = toGeminiObjectSchema(
-      createStructuredPersonaSchema(buildLoungeReplySchemaDescriptions(input.responseLanguage)),
+      createStructuredPersonaSchema({
+        ...schemaDescriptions,
+        ...(hasAttachedImage
+          ? {
+              additionalProperties: {
+                imageSummary: {
+                  type: 'string',
+                  description: buildLoungeImageSummarySchemaDescription(input.responseLanguage),
+                },
+              },
+              additionalRequired: ['imageSummary'],
+            }
+          : {}),
+      }),
     );
     const baseStepConfig = {
       systemInstruction: synthesisInstruction,
-      maxOutputTokens: this.options.maxOutputTokens,
+      maxOutputTokens: hasAttachedImage
+        ? Math.max(this.options.maxOutputTokens, 1050)
+        : this.options.maxOutputTokens,
       responseMimeType: 'application/json',
       responseSchema: replySchema,
       safetySettings: [],
@@ -583,7 +629,7 @@ export class GeminiLoungeAiAdapter
 
           const response = await this.ai.models.generateContent({
             model: this.options.chatModel,
-            contents: toGeminiContents(ctx),
+            contents: toGeminiContents(ctx, input.attachedImage),
             config: stepConfig,
           });
           const usage = extractTokenUsage(response.usageMetadata);
@@ -612,6 +658,7 @@ export class GeminiLoungeAiAdapter
     return {
       thought: result.thought,
       replyText: result.replyText,
+      ...(result.imageSummary ? { imageSummary: result.imageSummary } : {}),
       tokenUsage,
       usedWebSearch,
     };

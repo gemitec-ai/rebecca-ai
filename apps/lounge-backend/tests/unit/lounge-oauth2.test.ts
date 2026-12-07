@@ -277,7 +277,14 @@ describe('X OAuth 2.0 PKCE + Firebase Custom Token Exchange', () => {
       })),
     };
 
-    const unconfiguredUseCase = new LoungeAuthUseCase(authRepoStub, authVerifierStub, 'v1.45.2');
+    const unconfiguredUseCase = new LoungeAuthUseCase(
+      authRepoStub,
+      authVerifierStub,
+      'v1.45.2',
+      1,
+      2000,
+      { phase2EeaEnabled: false, allowDefaultGeoFallback: true },
+    );
     await expect(
       unconfiguredUseCase.exchangeXOAuth2Code({
         code: 'code_1',
@@ -303,6 +310,9 @@ describe('X OAuth 2.0 PKCE + Firebase Custom Token Exchange', () => {
       accountUseCase: {} as LoungeAccountUseCase,
       sessionUseCase: {} as LoungeSessionUseCase,
       galleryUseCase: {} as LoungeGalleryUseCase,
+      defaultGeoCountryCode: 'JP',
+      trustedGeoHeader: 'x-client-country',
+      allowDefaultGeoFallback: true,
       allowedOrigins: ['https://lounge.example.com'],
       appVersion: 'v1.45.2',
       disclaimerVersion: 1,

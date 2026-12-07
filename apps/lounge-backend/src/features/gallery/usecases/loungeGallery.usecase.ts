@@ -36,10 +36,7 @@ export class LoungeGalleryUseCase implements ILoungeGalleryUseCase {
   constructor(
     private readonly galleryRepository: ILoungeGalleryRepository,
     private readonly authRepository: ILoungeAuthRepository,
-    private readonly geoPolicy: LoungeGeoCompliancePolicy = {
-      phase2EeaEnabled: false,
-      allowDefaultGeoFallback: true,
-    },
+    private readonly geoPolicy: LoungeGeoCompliancePolicy,
   ) {}
 
   /**

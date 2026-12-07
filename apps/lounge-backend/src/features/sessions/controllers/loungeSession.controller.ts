@@ -4,11 +4,15 @@ import {
   type LoungeAuthenticatedRequest,
 } from '../../../middleware/loungeAuth';
 import {
-  DEFAULT_TRUSTED_GEO_HEADER,
   resolveClientGeo,
   type TrustedGeoHeaderName,
 } from '../../../utils/clientGeo';
 import {
+  LOUNGE_ATTACHMENT_MAX_FILES_PER_TURN,
+  LOUNGE_ERROR_CODE_ATTACHMENT_TOO_MANY_FILES,
+} from '@rebecca/types';
+import {
+  LoungeValidationError,
   extractTraceHeader,
   handleLoungeControllerError,
   normalizePaginationQuery,
@@ -22,8 +26,8 @@ import { parseAndValidateSendMessageRequest } from '../validators/loungeSession.
 export class LoungeSessionController {
   constructor(
     private readonly sessionUseCase: ILoungeSessionUseCase,
-    private readonly defaultGeoCountryCode: string = 'JP',
-    private readonly trustedGeoHeader: TrustedGeoHeaderName = DEFAULT_TRUSTED_GEO_HEADER,
+    private readonly defaultGeoCountryCode: string,
+    private readonly trustedGeoHeader: TrustedGeoHeaderName,
   ) {}
 
   /** Handles `GET /api/v1/lounge/session`. */
@@ -73,7 +77,19 @@ export class LoungeSessionController {
     const traceHeader = extractTraceHeader(req);
     try {
       const identity = requireLoungeIdentity(req);
-      const parsedBody = parseAndValidateSendMessageRequest(req.body);
+      const uploadedFiles = Array.isArray(req.files)
+        ? req.files
+        : req.file
+          ? [req.file]
+          : [];
+      if (uploadedFiles.length > LOUNGE_ATTACHMENT_MAX_FILES_PER_TURN) {
+        throw new LoungeValidationError('Only one image attachment is permitted per message', {
+          code: LOUNGE_ERROR_CODE_ATTACHMENT_TOO_MANY_FILES,
+        });
+      }
+      const rawFile = uploadedFiles[0];
+      const attachment = rawFile ? { buffer: rawFile.buffer } : undefined;
+      const parsedBody = parseAndValidateSendMessageRequest(req.body, Boolean(attachment));
       const clientGeo = resolveClientGeo(req.headers as Readonly<Record<string, unknown>>, {
         trustedGeoHeader: this.trustedGeoHeader,
         defaultCountryCode: this.defaultGeoCountryCode,
@@ -84,6 +100,7 @@ export class LoungeSessionController {
         parsedBody,
         clientGeo,
         traceHeader,
+        attachment,
       );
       res.status(201).json(result);
     } catch (err) {

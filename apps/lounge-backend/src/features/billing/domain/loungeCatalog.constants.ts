@@ -112,8 +112,8 @@ export const LOUNGE_PRODUCT_CATALOG_SPECS: Readonly<
       priceIdEnvKey: 'STRIPE_PRICE_CHARGE_JPY',
     },
     STANDARD_MONTHLY: {
-      unitAmountMinor: 1400,
-      formattedPrice: '¥1,400',
+      unitAmountMinor: 1980,
+      formattedPrice: '¥1,980',
       grantedTurns: LOUNGE_STANDARD_MONTHLY_CREDITS,
       validityDays: null,
       mode: 'subscription',
@@ -144,8 +144,8 @@ export const LOUNGE_PRODUCT_CATALOG_SPECS: Readonly<
       priceIdEnvKey: 'STRIPE_PRICE_CHARGE_USD',
     },
     STANDARD_MONTHLY: {
-      unitAmountMinor: 950,
-      formattedPrice: '$9.50',
+      unitAmountMinor: 1350,
+      formattedPrice: '$13.50',
       grantedTurns: LOUNGE_STANDARD_MONTHLY_CREDITS,
       validityDays: null,
       mode: 'subscription',

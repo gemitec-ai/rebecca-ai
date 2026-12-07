@@ -1,10 +1,9 @@
-import {
-  CURRENT_LOUNGE_DISCLAIMER_VERSION,
-  type LoungeAuthSessionDto,
-  type LoungeLoginRequestDto,
-  type LoungeSignUpRequestDto,
-  type LoungeXOAuth2ExchangeRequestDto,
-  type LoungeXOAuth2ExchangeResponseDto,
+import type {
+  LoungeAuthSessionDto,
+  LoungeLoginRequestDto,
+  LoungeSignUpRequestDto,
+  LoungeXOAuth2ExchangeRequestDto,
+  LoungeXOAuth2ExchangeResponseDto,
 } from '@rebecca/types';
 import { assertActiveLoungeUserStatus } from '../../../domain/loungeAccessPolicy';
 import { toPublicLoungeUser } from '../../../domain/loungeUser.domain';
@@ -79,12 +78,9 @@ export class LoungeAuthUseCase implements ILoungeAuthUseCase {
     private readonly authRepository: ILoungeAuthRepository,
     private readonly authVerifier: ILoungeAuthVerifierPort,
     private readonly appVersion: string,
-    private readonly disclaimerVersion: number = CURRENT_LOUNGE_DISCLAIMER_VERSION,
-    private readonly globalDailySignupCap: number = 2000,
-    private readonly geoPolicy: LoungeGeoCompliancePolicy = {
-      phase2EeaEnabled: false,
-      allowDefaultGeoFallback: true,
-    },
+    private readonly disclaimerVersion: number,
+    private readonly globalDailySignupCap: number,
+    private readonly geoPolicy: LoungeGeoCompliancePolicy,
     private readonly xOAuth2Port?: ILoungeXOAuth2Port,
     private readonly firebaseIdentityClient?: IFirebaseIdentityClient,
   ) {}

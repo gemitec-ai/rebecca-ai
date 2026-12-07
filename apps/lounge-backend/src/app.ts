@@ -89,6 +89,19 @@ import {
   LoungeGalleryUseCase,
   type ILoungeGalleryUseCase,
 } from './features/gallery/usecases/loungeGallery.usecase';
+import {
+  GcsLoungeAttachmentStorageAdapter,
+  InMemoryLoungeAttachmentStorageAdapter,
+  LoungeAttachmentMemoryCache,
+} from './features/attachments/adapters/gcsLoungeAttachmentStorage.adapter';
+import { LoungeAttachmentController } from './features/attachments/controllers/loungeAttachment.controller';
+import type { ILoungeAttachmentStoragePort } from './features/attachments/ports/loungeAttachmentStorage.port';
+import { FirestoreLoungeAttachmentRepository } from './features/attachments/repositories/loungeAttachment.repository';
+import { createLoungeAttachmentRouter } from './features/attachments/routers/loungeAttachment.router';
+import {
+  LoungeAttachmentUseCase,
+  type ILoungeAttachmentUseCase,
+} from './features/attachments/usecases/loungeAttachment.usecase';
 import { DisabledLoungeStripeGatewayAdapter } from './features/billing/adapters/disabledLoungeStripeGateway.adapter';
 import { LocalTestStripeGatewayAdapter } from './features/billing/adapters/localTestStripeGateway.adapter';
 import type { ILoungeStripeGatewayPort } from './features/billing/ports/loungeStripe.port';
@@ -105,10 +118,7 @@ import {
   LoungeDreamingBatchService,
   createLoungeBatchRouter,
 } from './features/dreaming/loungeDreaming.service';
-import {
-  DEFAULT_TRUSTED_GEO_HEADER,
-  type TrustedGeoHeaderName,
-} from './utils/clientGeo';
+import type { TrustedGeoHeaderName } from './utils/clientGeo';
 import { extractTraceHeader } from './utils/errors';
 import { loungeLogger, toSingleLineLog } from './utils/logger';
 
@@ -121,6 +131,7 @@ export interface LoungeAppDependencies {
   readonly accountUseCase: ILoungeAccountUseCase;
   readonly sessionUseCase: ILoungeSessionUseCase;
   readonly galleryUseCase: ILoungeGalleryUseCase;
+  readonly attachmentUseCase?: ILoungeAttachmentUseCase;
   readonly billingUseCase?: ILoungeBillingUseCase;
   readonly batchRouter?: Router;
   readonly allowedOrigins: readonly string[];
@@ -128,14 +139,14 @@ export interface LoungeAppDependencies {
   readonly disclaimerVersion: number;
   readonly personaBranding: LoungePersonaBranding;
   readonly legalUrls?: LoungeLegalUrlsDto;
-  readonly defaultGeoCountryCode?: string;
-  readonly trustedGeoHeader?: TrustedGeoHeaderName;
+  readonly defaultGeoCountryCode: string;
+  readonly trustedGeoHeader: TrustedGeoHeaderName;
   readonly firebaseWebConfig?: LoungeFirebaseWebConfig;
   readonly xOAuth2ClientId?: string;
   readonly xOAuth2AuthorizeEndpoint?: string;
   readonly localEmulatorOAuth2?: LocalEmulatorXOAuth2Adapter;
   readonly phase2EeaEnabled?: boolean;
-  readonly allowDefaultGeoFallback?: boolean;
+  readonly allowDefaultGeoFallback: boolean;
   readonly isCloudRun?: boolean;
   readonly noAuth?: boolean;
   readonly nodeEnv?: string;
@@ -157,6 +168,7 @@ export function createProductionLoungeDependencies(
     readonly firestore?: Firestore;
     readonly stripeGateway?: ILoungeStripeGatewayPort;
     readonly authVerifier?: ILoungeAuthVerifierPort;
+    readonly attachmentStorage?: ILoungeAttachmentStoragePort;
   } = {},
 ): LoungeAppDependencies {
   const config = overrides.config ?? loadLoungeRuntimeConfig(env);
@@ -301,6 +313,25 @@ export function createProductionLoungeDependencies(
     phase2EeaEnabled: config.phase2EeaEnabled,
     allowDefaultGeoFallback: config.allowDefaultGeoFallback,
   };
+  let attachmentStorage: ILoungeAttachmentStoragePort;
+  if (overrides.attachmentStorage) {
+    attachmentStorage = overrides.attachmentStorage;
+  } else if (config.attachmentBucketName) {
+    attachmentStorage = new GcsLoungeAttachmentStorageAdapter(config.attachmentBucketName);
+  } else if (config.isLocalEmulatorMode) {
+    attachmentStorage = new InMemoryLoungeAttachmentStorageAdapter();
+  } else {
+    throw new Error('LOUNGE_ATTACHMENT_BUCKET_NAME is required outside local emulator mode');
+  }
+  const attachmentRepository = new FirestoreLoungeAttachmentRepository(firestore);
+  const attachmentMemoryCache = new LoungeAttachmentMemoryCache();
+  const attachmentUseCase = new LoungeAttachmentUseCase(
+    attachmentRepository,
+    attachmentStorage,
+    authRepository,
+    attachmentMemoryCache,
+    geoPolicy,
+  );
 
   return {
     authVerifier,
@@ -325,6 +356,7 @@ export function createProductionLoungeDependencies(
       config.disclaimerVersion,
       config.phase2EeaEnabled,
       geoPolicy,
+      attachmentUseCase,
     ),
     sessionUseCase: new LoungeSessionUseCase(
       sessionRepository,
@@ -339,8 +371,10 @@ export function createProductionLoungeDependencies(
       config.disclaimerVersion,
       config.globalDailyTurnCap,
       geoPolicy,
+      attachmentUseCase,
     ),
     galleryUseCase: new LoungeGalleryUseCase(galleryRepository, authRepository, geoPolicy),
+    attachmentUseCase,
     billingUseCase,
     batchRouter: createLoungeBatchRouter(dreamingService, batchAuth),
     allowedOrigins: config.corsAllowedOrigins,
@@ -395,11 +429,11 @@ export function createLoungeApp(deps: LoungeAppDependencies): Express {
     next();
   });
 
-  const trustedGeoHeader = deps.trustedGeoHeader ?? DEFAULT_TRUSTED_GEO_HEADER;
+  const trustedGeoHeader = deps.trustedGeoHeader;
   const billingController = deps.billingUseCase
     ? new LoungeBillingController(
         deps.billingUseCase,
-        deps.defaultGeoCountryCode ?? 'JP',
+        deps.defaultGeoCountryCode,
         trustedGeoHeader,
       )
     : null;
@@ -473,24 +507,24 @@ export function createLoungeApp(deps: LoungeAppDependencies): Express {
     Boolean(deps.localEmulatorOAuth2) && isNonDeployedEmulatorConfig;
   const authController = new LoungeAuthController(
     deps.authUseCase,
-    deps.defaultGeoCountryCode ?? 'JP',
+    deps.defaultGeoCountryCode,
     trustedGeoHeader,
     deps.allowedOrigins,
     enableLocalEmulatorAuthorize ? deps.localEmulatorOAuth2 : undefined,
   );
   const accountController = new LoungeAccountController(
     deps.accountUseCase,
-    deps.defaultGeoCountryCode ?? 'JP',
+    deps.defaultGeoCountryCode,
     trustedGeoHeader,
   );
   const sessionController = new LoungeSessionController(
     deps.sessionUseCase,
-    deps.defaultGeoCountryCode ?? 'JP',
+    deps.defaultGeoCountryCode,
     trustedGeoHeader,
   );
   const galleryController = new LoungeGalleryController(
     deps.galleryUseCase,
-    deps.defaultGeoCountryCode ?? 'JP',
+    deps.defaultGeoCountryCode,
     trustedGeoHeader,
   );
 
@@ -501,6 +535,17 @@ export function createLoungeApp(deps: LoungeAppDependencies): Express {
   app.use('/api/v1/lounge/account', createLoungeAccountRouter(accountController, requireAuth));
   app.use('/api/v1/lounge/session', createLoungeSessionRouter(sessionController, requireAuth));
   app.use('/api/v1/lounge/gallery', createLoungeGalleryRouter(galleryController, requireAuth));
+  if (deps.attachmentUseCase) {
+    const attachmentController = new LoungeAttachmentController(
+      deps.attachmentUseCase,
+      deps.defaultGeoCountryCode,
+      trustedGeoHeader,
+    );
+    app.use(
+      '/api/v1/lounge/attachments',
+      createLoungeAttachmentRouter(attachmentController, requireAuth),
+    );
+  }
 
   if (billingController) {
     app.use('/api/v1/lounge/billing', createLoungeBillingRouter(billingController, requireAuth));

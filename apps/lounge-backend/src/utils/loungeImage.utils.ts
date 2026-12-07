@@ -1,0 +1,323 @@
+import { PhotonImage, SamplingFilter, resize } from '@silvia-odwyer/photon-node';
+import {
+  LOUNGE_ATTACHMENT_MAX_BYTES,
+  LOUNGE_ATTACHMENT_MAX_PIXELS,
+  LOUNGE_ATTACHMENT_MAX_PIXEL_EDGE,
+  LOUNGE_ATTACHMENT_THUMB_MAX_EDGE,
+  LOUNGE_ERROR_CODE_ATTACHMENT_CORRUPT,
+  LOUNGE_ERROR_CODE_ATTACHMENT_DIMENSIONS_EXCEEDED,
+  LOUNGE_ERROR_CODE_ATTACHMENT_TOO_LARGE,
+  LOUNGE_ERROR_CODE_ATTACHMENT_UNSUPPORTED_TYPE,
+  type LoungeAttachmentAllowedMimeType,
+} from '@rebecca/types';
+import { LoungeHttpError, LoungeValidationError } from './errors';
+
+/** Raw decoded raster image dimensions parsed directly from container headers. */
+export interface ImageDimensions {
+  readonly width: number;
+  readonly height: number;
+}
+
+/** Normalized user attachment payload ready for private GCS storage and current-turn Gemini Vision inference. */
+export interface ProcessedLoungeAttachment {
+  readonly webpBuffer: Buffer;
+  readonly mimeType: 'image/webp';
+  readonly width: number;
+  readonly height: number;
+  readonly byteSize: number;
+  readonly originalMimeType: LoungeAttachmentAllowedMimeType;
+}
+
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+/**
+ * Inspects leading magic bytes to classify the image without trusting client headers or filenames.
+ * Rejects SVG, GIF, HTML, PDF, and arbitrary binary payloads before parsing.
+ *
+ * @throws LoungeValidationError With `ATTACHMENT_UNSUPPORTED_TYPE` if bytes do not match JPEG, PNG, or WebP.
+ */
+export function detectRasterMimeByMagicBytes(buffer: Buffer): LoungeAttachmentAllowedMimeType {
+  if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+    return 'image/jpeg';
+  }
+  if (buffer.length >= PNG_SIGNATURE.length && buffer.subarray(0, 8).equals(PNG_SIGNATURE)) {
+    return 'image/png';
+  }
+  if (
+    buffer.length >= 12 &&
+    buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buffer.subarray(8, 12).toString('ascii') === 'WEBP'
+  ) {
+    return 'image/webp';
+  }
+  throw new LoungeValidationError(
+    'Only JPEG, PNG, and WebP images are supported',
+    { code: LOUNGE_ERROR_CODE_ATTACHMENT_UNSUPPORTED_TYPE },
+  );
+}
+
+/**
+ * Parses raster pixel width/height strictly from binary headers without allocating pixel memory.
+ * Defends against Decompression Bombs (e.g., 50KB 20,000x20,000 PNG) before WASM decoding.
+ *
+ * @throws LoungeValidationError With `ATTACHMENT_CORRUPT` on truncated or invalid headers.
+ */
+export function parseImageDimensionsBeforeDecode(
+  buffer: Buffer,
+  mimeType: LoungeAttachmentAllowedMimeType,
+): ImageDimensions {
+  if (mimeType === 'image/png') {
+    return parsePngDimensions(buffer);
+  }
+  if (mimeType === 'image/webp') {
+    return parseWebpDimensions(buffer);
+  }
+  return parseJpegDimensions(buffer);
+}
+
+function parsePngDimensions(buffer: Buffer): ImageDimensions {
+  if (
+    buffer.length < 24 ||
+    buffer.subarray(12, 16).toString('ascii') !== 'IHDR'
+  ) {
+    throw new LoungeValidationError('Uploaded PNG image is malformed', {
+      code: LOUNGE_ERROR_CODE_ATTACHMENT_CORRUPT,
+    });
+  }
+  const width = buffer.readUInt32BE(16);
+  const height = buffer.readUInt32BE(20);
+  if (width <= 0 || height <= 0) {
+    throw new LoungeValidationError('Uploaded PNG image has invalid dimensions', {
+      code: LOUNGE_ERROR_CODE_ATTACHMENT_CORRUPT,
+    });
+  }
+  return { width, height };
+}
+
+function parseWebpDimensions(buffer: Buffer): ImageDimensions {
+  if (buffer.length < 30) {
+    throw new LoungeValidationError('Uploaded WebP image is truncated', {
+      code: LOUNGE_ERROR_CODE_ATTACHMENT_CORRUPT,
+    });
+  }
+  const chunkHeader = buffer.subarray(12, 16).toString('ascii');
+  if (chunkHeader === 'VP8 ') {
+    if (
+      buffer[23] !== 0x9d ||
+      buffer[24] !== 0x01 ||
+      buffer[25] !== 0x2a
+    ) {
+      throw new LoungeValidationError('Uploaded WebP VP8 frame header is corrupt', {
+        code: LOUNGE_ERROR_CODE_ATTACHMENT_CORRUPT,
+      });
+    }
+    const width = buffer.readUInt16LE(26) & 0x3fff;
+    const height = buffer.readUInt16LE(28) & 0x3fff;
+    return validatePositiveDimensions(width, height);
+  }
+  if (chunkHeader === 'VP8L') {
+    if (buffer[20] !== 0x2f) {
+      throw new LoungeValidationError('Uploaded WebP VP8L header is corrupt', {
+        code: LOUNGE_ERROR_CODE_ATTACHMENT_CORRUPT,
+      });
+    }
+    const bits = buffer.readUInt32LE(21);
+    const width = (bits & 0x3fff) + 1;
+    const height = ((bits >> 14) & 0x3fff) + 1;
+    return validatePositiveDimensions(width, height);
+  }
+  if (chunkHeader === 'VP8X') {
+    const width = (buffer[24] | (buffer[25] << 8) | (buffer[26] << 16)) + 1;
+    const height = (buffer[27] | (buffer[28] << 8) | (buffer[29] << 16)) + 1;
+    return validatePositiveDimensions(width, height);
+  }
+  throw new LoungeValidationError('Uploaded WebP chunk format is unsupported or corrupt', {
+    code: LOUNGE_ERROR_CODE_ATTACHMENT_CORRUPT,
+  });
+}
+
+function parseJpegDimensions(buffer: Buffer): ImageDimensions {
+  let offset = 2;
+  while (offset + 1 < buffer.length) {
+    if (buffer[offset] !== 0xff) {
+      offset += 1;
+      continue;
+    }
+    while (offset < buffer.length && buffer[offset] === 0xff) {
+      offset += 1;
+    }
+    if (offset >= buffer.length) {
+      break;
+    }
+    const marker = buffer[offset]!;
+    offset += 1;
+    if (marker === 0x00 || (marker >= 0xd0 && marker <= 0xd9)) {
+      if (marker === 0xd9) {
+        break;
+      }
+      continue;
+    }
+    if (marker === 0xda) {
+      break;
+    }
+    if (offset + 1 >= buffer.length) {
+      break;
+    }
+    const segmentLength = buffer.readUInt16BE(offset);
+    if (segmentLength < 2 || offset + segmentLength > buffer.length) {
+      throw new LoungeValidationError('Uploaded JPEG segment table is malformed', {
+        code: LOUNGE_ERROR_CODE_ATTACHMENT_CORRUPT,
+      });
+    }
+    const isStartOfFrame =
+      (marker >= 0xc0 && marker <= 0xc3) ||
+      (marker >= 0xc5 && marker <= 0xc7) ||
+      (marker >= 0xc9 && marker <= 0xcb) ||
+      (marker >= 0xcd && marker <= 0xcf);
+    if (isStartOfFrame) {
+      if (segmentLength < 7) {
+        throw new LoungeValidationError('Uploaded JPEG SOF frame is truncated', {
+          code: LOUNGE_ERROR_CODE_ATTACHMENT_CORRUPT,
+        });
+      }
+      const height = buffer.readUInt16BE(offset + 3);
+      const width = buffer.readUInt16BE(offset + 5);
+      return validatePositiveDimensions(width, height);
+    }
+    offset += segmentLength;
+  }
+  throw new LoungeValidationError('Uploaded JPEG image is missing frame dimensions', {
+    code: LOUNGE_ERROR_CODE_ATTACHMENT_CORRUPT,
+  });
+}
+
+function validatePositiveDimensions(width: number, height: number): ImageDimensions {
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+    throw new LoungeValidationError('Uploaded image contains invalid dimensions', {
+      code: LOUNGE_ERROR_CODE_ATTACHMENT_CORRUPT,
+    });
+  }
+  return { width, height };
+}
+
+function assertDimensionsWithinLimit(dimensions: ImageDimensions): void {
+  if (
+    dimensions.width > LOUNGE_ATTACHMENT_MAX_PIXEL_EDGE ||
+    dimensions.height > LOUNGE_ATTACHMENT_MAX_PIXEL_EDGE ||
+    dimensions.width * dimensions.height > LOUNGE_ATTACHMENT_MAX_PIXELS
+  ) {
+    throw new LoungeValidationError(
+      `Image dimensions exceed maximum ${LOUNGE_ATTACHMENT_MAX_PIXEL_EDGE}x${LOUNGE_ATTACHMENT_MAX_PIXEL_EDGE} pixels`,
+      { code: LOUNGE_ERROR_CODE_ATTACHMENT_DIMENSIONS_EXCEEDED },
+    );
+  }
+}
+
+function computeThumbnailDimensions(width: number, height: number): ImageDimensions {
+  const longestEdge = Math.max(width, height);
+  if (longestEdge <= LOUNGE_ATTACHMENT_THUMB_MAX_EDGE) {
+    return { width, height };
+  }
+  const scale = LOUNGE_ATTACHMENT_THUMB_MAX_EDGE / longestEdge;
+  return {
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale)),
+  };
+}
+
+/**
+ * Validates raw uploaded bytes against file-size, magic-byte, and pre-decode pixel bounds,
+/**
+ * Detects container type strictly by leading magic bytes (ignoring client-supplied MIME headers),
+ * verifies pre-decode dimensions against pixel limits (<= 4096x4096), strips all EXIF/GPS/XMP
+ * metadata via an RGBA round-trip, downscales preserving aspect ratio to at most 800px along the
+ * longest edge, and encodes a compact WebP thumbnail.
+ *
+ * @throws LoungeHttpError Status 413 with `ATTACHMENT_TOO_LARGE` when buffer exceeds 5 MiB.
+ * @throws LoungeValidationError With typed `LOUNGE_ERROR_CODE_ATTACHMENT_*` codes on invalid input.
+ */
+export function validateAndConvertUserAttachmentToWebp(
+  buffer: Buffer,
+): ProcessedLoungeAttachment {
+  if (buffer.length === 0) {
+    throw new LoungeValidationError('Uploaded image file is empty', {
+      code: LOUNGE_ERROR_CODE_ATTACHMENT_CORRUPT,
+    });
+  }
+  if (buffer.length > LOUNGE_ATTACHMENT_MAX_BYTES) {
+    throw new LoungeHttpError(413, 'Uploaded image exceeds the 5 MB size limit', {
+      code: LOUNGE_ERROR_CODE_ATTACHMENT_TOO_LARGE,
+    });
+  }
+
+  const originalMimeType = detectRasterMimeByMagicBytes(buffer);
+  const headerDimensions = parseImageDimensionsBeforeDecode(buffer, originalMimeType);
+  assertDimensionsWithinLimit(headerDimensions);
+
+  let decoded: PhotonImage;
+  try {
+    decoded = PhotonImage.new_from_byteslice(new Uint8Array(buffer));
+  } catch (err) {
+    throw new LoungeValidationError('Uploaded image could not be decoded cleanly', {
+      code: LOUNGE_ERROR_CODE_ATTACHMENT_CORRUPT,
+      cause: err,
+    });
+  }
+
+  try {
+    const actualWidth = decoded.get_width();
+    const actualHeight = decoded.get_height();
+    const actualDimensions = validatePositiveDimensions(actualWidth, actualHeight);
+    assertDimensionsWithinLimit(actualDimensions);
+
+    const target = computeThumbnailDimensions(actualDimensions.width, actualDimensions.height);
+    if (
+      target.width !== actualDimensions.width ||
+      target.height !== actualDimensions.height
+    ) {
+      const resized = resize(
+        decoded,
+        target.width,
+        target.height,
+        SamplingFilter.Lanczos3,
+      );
+      try {
+        const webpBytes = resized.get_bytes_webp();
+        const webpBuffer = Buffer.from(webpBytes);
+        return {
+          webpBuffer,
+          mimeType: 'image/webp',
+          width: target.width,
+          height: target.height,
+          byteSize: webpBuffer.length,
+          originalMimeType,
+        };
+      } finally {
+        resized.free();
+      }
+    }
+
+    // Reconstruct a clean RGBA Pixel buffer so zero container metadata (EXIF/GPS/XMP) survives.
+    const cleanImage = new PhotonImage(
+      decoded.get_raw_pixels(),
+      actualDimensions.width,
+      actualDimensions.height,
+    );
+    try {
+      const webpBytes = cleanImage.get_bytes_webp();
+      const webpBuffer = Buffer.from(webpBytes);
+      return {
+        webpBuffer,
+        mimeType: 'image/webp',
+        width: actualDimensions.width,
+        height: actualDimensions.height,
+        byteSize: webpBuffer.length,
+        originalMimeType,
+      };
+    } finally {
+      cleanImage.free();
+    }
+  } finally {
+    decoded.free();
+  }
+}

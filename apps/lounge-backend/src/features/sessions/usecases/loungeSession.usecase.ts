@@ -1,6 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import { createTurnPair } from '@rebecca/memory';
 import {
-  CURRENT_LOUNGE_DISCLAIMER_VERSION,
   type LoungeMessageListResponseDto,
   type LoungePaginationQueryDto,
   type LoungePrivateMemorySnapshot,
@@ -21,6 +21,11 @@ import {
   normalizePaginationQuery,
 } from '../../../utils/errors';
 import { loungeLogger, toSingleLineLog } from '../../../utils/logger';
+import {
+  validateAndConvertUserAttachmentToWebp,
+  type ProcessedLoungeAttachment,
+} from '../../../utils/loungeImage.utils';
+import type { ILoungeAttachmentUseCase } from '../../attachments/usecases/loungeAttachment.usecase';
 import { LOUNGE_DAILY_SEARCH_LIMITS } from '../../billing/domain/loungeCatalog.constants';
 import type { ILoungeAccountRepository } from '../../account/repositories/loungeAccount.repository';
 import type { ILoungeAuthRepository } from '../../auth/repositories/loungeAuth.repository';
@@ -35,8 +40,13 @@ import type {
 import type { ILoungeSessionRepository } from '../repositories/loungeSession.repository';
 import { parseAndValidateSendMessageRequest } from '../validators/loungeSession.validator';
 
-/** Maximum total character budget of raw conversation history injected into Gemini Flash-Lite. */
-export const MAX_LOUNGE_HISTORY_WINDOW_CHARS = 3000;
+/** Maximum total character budget of raw conversation history (including attachment summaries) injected into Gemini Flash-Lite. */
+export const MAX_LOUNGE_HISTORY_WINDOW_CHARS = 3800;
+
+/** Raw uploaded image file passed from multipart controller requests into session handling. */
+export interface LoungeUploadedAttachmentInput {
+  readonly buffer: Buffer;
+}
 
 /** Use case contract for the single-session-per-user Private Lounge conversation experience. */
 export interface ILoungeSessionUseCase {
@@ -80,11 +90,14 @@ export interface ILoungeSessionUseCase {
     request: LoungeSendMessageRequestDto,
     clientGeo?: ResolvedClientGeo,
     traceHeader?: string,
+    attachment?: LoungeUploadedAttachmentInput,
   ): Promise<LoungeSendMessageResponseDto>;
 }
 
 /** Slices trailing history turns to fit strictly within `maxChars` character budget. */
-export function sliceRecentMessagesByCharBudget<T extends { readonly content: string }>(
+export function sliceRecentMessagesByCharBudget<
+  T extends { readonly content: string; readonly attachmentSummary?: string },
+>(
   messages: ReadonlyArray<T>,
   maxChars: number = MAX_LOUNGE_HISTORY_WINDOW_CHARS,
 ): T[] {
@@ -92,11 +105,12 @@ export function sliceRecentMessagesByCharBudget<T extends { readonly content: st
   let accumulated = 0;
   for (let i = messages.length - 1; i >= 0; i -= 1) {
     const msg = messages[i];
-    if (selected.length > 0 && accumulated + msg.content.length > maxChars) {
+    const msgCost = msg.content.length + (msg.attachmentSummary?.length ?? 0);
+    if (selected.length > 0 && accumulated + msgCost > maxChars) {
       break;
     }
     selected.unshift(msg);
-    accumulated += msg.content.length;
+    accumulated += msgCost;
   }
   return selected;
 }
@@ -121,12 +135,10 @@ export class LoungeSessionUseCase implements ILoungeSessionUseCase {
     private readonly emotionClassifier: ILoungeEmotionClassifierPort,
     private readonly chatPipeline: ILoungeChatPipelinePort,
     private readonly illustrationMatcher: ILoungeIllustrationMatcherService,
-    private readonly requiredDisclaimerVersion: number = CURRENT_LOUNGE_DISCLAIMER_VERSION,
-    private readonly globalDailyTurnCap: number = 50000,
-    private readonly geoPolicy: LoungeGeoCompliancePolicy = {
-      phase2EeaEnabled: false,
-      allowDefaultGeoFallback: true,
-    },
+    private readonly requiredDisclaimerVersion: number,
+    private readonly globalDailyTurnCap: number,
+    private readonly geoPolicy: LoungeGeoCompliancePolicy,
+    private readonly attachmentUseCase?: ILoungeAttachmentUseCase,
   ) {}
 
   /**
@@ -200,8 +212,17 @@ export class LoungeSessionUseCase implements ILoungeSessionUseCase {
     request: LoungeSendMessageRequestDto,
     clientGeo?: ResolvedClientGeo,
     traceHeader?: string,
+    attachment?: LoungeUploadedAttachmentInput,
   ): Promise<LoungeSendMessageResponseDto> {
-    const { content } = parseAndValidateSendMessageRequest(request);
+    const { content } = parseAndValidateSendMessageRequest(request, Boolean(attachment));
+    let processedAttachment: ProcessedLoungeAttachment | null = null;
+    if (attachment) {
+      if (!this.attachmentUseCase) {
+        throw new Error('Attachment upload requested without configured attachment use case');
+      }
+      // Validate magic bytes, dimensions, EXIF strip, and WebP conversion BEFORE reserving quota.
+      processedAttachment = validateAndConvertUserAttachmentToWebp(attachment.buffer);
+    }
 
     const todayUtc = new Date().toISOString().slice(0, 10);
     if (todayUtc !== this.dailyTurnUtcDate) {
@@ -219,6 +240,7 @@ export class LoungeSessionUseCase implements ILoungeSessionUseCase {
     this.dailyTurnCount += 1;
     this.inFlightUids.add(uid);
     let reservationReceipt: Awaited<ReturnType<ILoungeAccountRepository['reserveTurnForSession']>> | null = null;
+    let storedAttachmentMeta: { readonly id: string; readonly gcsPath: string } | null = null;
     let turnCommitted = false;
 
     try {
@@ -253,18 +275,48 @@ export class LoungeSessionUseCase implements ILoungeSessionUseCase {
         : LOUNGE_DAILY_SEARCH_LIMITS.FREE;
       const allowWebSearch = reservationReceipt.todaysSearchCount < maxSearchPerDay;
 
-      const [queryEmbedding, recentMessagesRaw, existingSession] = await Promise.all([
-        this.embeddingPort.embedQuery(content),
-        this.sessionRepository.listRecentMessages(uid, 20),
-        this.sessionRepository.findSessionByUid(uid),
-      ]);
+      const preallocatedUserMessageId = processedAttachment
+        ? `msg_${Date.now()}_u_${randomUUID().slice(0, 8)}`
+        : undefined;
+      const preallocatedAttachmentId = processedAttachment ? randomUUID() : undefined;
+      const nowIso = new Date().toISOString();
+
+      const [queryEmbedding, recentMessagesRaw, existingSession, storedAttachment] =
+        await Promise.all([
+          content.trim().length > 0
+            ? this.embeddingPort.embedQuery(content)
+            : Promise.resolve<number[]>([]),
+          this.sessionRepository.listRecentMessages(uid, 20),
+          this.sessionRepository.findSessionByUid(uid),
+          processedAttachment &&
+          preallocatedUserMessageId &&
+          preallocatedAttachmentId &&
+          this.attachmentUseCase
+            ? this.attachmentUseCase.storeProcessedAttachment({
+                uid,
+                sessionId: uid,
+                messageId: preallocatedUserMessageId,
+                attachmentId: preallocatedAttachmentId,
+                processed: processedAttachment,
+                nowIso,
+              })
+            : Promise.resolve(null),
+        ]);
+      if (storedAttachment) {
+        storedAttachmentMeta = {
+          id: storedAttachment.id,
+          gcsPath: storedAttachment.gcsPath,
+        };
+      }
       const recentMessages = sliceRecentMessagesByCharBudget(
         recentMessagesRaw,
         MAX_LOUNGE_HISTORY_WINDOW_CHARS,
       );
 
       const [privateRagMemories, publicXMemory] = await Promise.all([
-        this.sessionRepository.searchPrivateRagMemoriesByVector(uid, queryEmbedding, 4),
+        queryEmbedding.length > 0
+          ? this.sessionRepository.searchPrivateRagMemoriesByVector(uid, queryEmbedding, 4)
+          : Promise.resolve([]),
         this.publicXMemoryPort.readPublicXMemorySnapshot(
           user.xUserId,
           queryEmbedding,
@@ -302,6 +354,14 @@ export class LoungeSessionUseCase implements ILoungeSessionUseCase {
         uid,
         session,
         userPrompt: content,
+        ...(processedAttachment
+          ? {
+              attachedImage: {
+                base64: processedAttachment.webpBuffer.toString('base64'),
+                mimeType: 'image/webp' as const,
+              },
+            }
+          : {}),
         userDisplayName: user.displayName,
         userXHandle: user.xHandle,
         queryEmbedding,
@@ -342,8 +402,18 @@ export class LoungeSessionUseCase implements ILoungeSessionUseCase {
       const persisted = await this.sessionRepository.appendMessagePair({
         uid,
         sessionId: session.id,
+        ...(preallocatedUserMessageId ? { userMessageId: preallocatedUserMessageId } : {}),
         userContent: content,
         userEmotion: 'NEUTRAL',
+        ...(storedAttachment
+          ? {
+              userAttachmentId: storedAttachment.id,
+              userAttachmentMimeType: storedAttachment.mimeType,
+            }
+          : {}),
+        ...(pipelineResult.imageSummary
+          ? { userAttachmentSummary: pipelineResult.imageSummary }
+          : {}),
         assistantContent: pipelineResult.replyText,
         assistantThought: pipelineResult.thought,
         assistantEmotion,
@@ -359,7 +429,11 @@ export class LoungeSessionUseCase implements ILoungeSessionUseCase {
 
       const persistedImageAssetId = persisted.assistantMessage.imageAssetId;
       const persistedImageUrl = persisted.assistantMessage.imageUrl;
-      const turnSummary = `User: ${content.slice(0, 300)}\nAssistant: ${pipelineResult.replyText.slice(0, 300)}`;
+      const summaryAttachmentPart = pipelineResult.imageSummary
+        ? `[Attachment: ${pipelineResult.imageSummary}]`
+        : '';
+      const ragUserText = [content, summaryAttachmentPart].filter(Boolean).join(' ');
+      const turnSummary = `User: ${ragUserText.slice(0, 380)}\nAssistant: ${pipelineResult.replyText.slice(0, 300)}`;
       const turnTimestamp = persisted.assistantMessage.createdAt;
 
       const [unlockedGalleryItem, refreshedSub] = await Promise.all([
@@ -413,7 +487,7 @@ export class LoungeSessionUseCase implements ILoungeSessionUseCase {
               summary: turnSummary,
               embedding: turnEmbedding,
               episodicEntries: createTurnPair(
-                content,
+                ragUserText,
                 pipelineResult.replyText,
                 pipelineResult.thought,
                 turnTimestamp,
@@ -447,6 +521,13 @@ export class LoungeSessionUseCase implements ILoungeSessionUseCase {
     } catch (err) {
       if (!turnCommitted) {
         this.dailyTurnCount = Math.max(0, this.dailyTurnCount - 1);
+      }
+      if (!turnCommitted && storedAttachmentMeta && this.attachmentUseCase) {
+        await this.attachmentUseCase.rollbackAttachment(
+          uid,
+          storedAttachmentMeta.id,
+          storedAttachmentMeta.gcsPath,
+        );
       }
       if (reservationReceipt) {
         await this.accountRepository

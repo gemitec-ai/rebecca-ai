@@ -4,7 +4,6 @@ import {
   type LoungeAuthenticatedRequest,
 } from '../../../middleware/loungeAuth';
 import {
-  DEFAULT_TRUSTED_GEO_HEADER,
   resolveClientGeo,
   type TrustedGeoHeaderName,
 } from '../../../utils/clientGeo';
@@ -22,8 +21,8 @@ import type { ILoungeGalleryUseCase } from '../usecases/loungeGallery.usecase';
 export class LoungeGalleryController {
   constructor(
     private readonly galleryUseCase: ILoungeGalleryUseCase,
-    private readonly defaultGeoCountryCode: string = 'JP',
-    private readonly trustedGeoHeader: TrustedGeoHeaderName = DEFAULT_TRUSTED_GEO_HEADER,
+    private readonly defaultGeoCountryCode: string,
+    private readonly trustedGeoHeader: TrustedGeoHeaderName,
   ) {}
 
   /** Handles `GET /api/v1/lounge/gallery`. */

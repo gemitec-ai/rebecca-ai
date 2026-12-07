@@ -4,7 +4,6 @@ import {
   type LoungeAuthenticatedRequest,
 } from '../../../middleware/loungeAuth';
 import {
-  DEFAULT_TRUSTED_GEO_HEADER,
   resolveClientGeo,
   type TrustedGeoHeaderName,
 } from '../../../utils/clientGeo';
@@ -23,8 +22,8 @@ import {
 export class LoungeAuthController {
   constructor(
     private readonly authUseCase: ILoungeAuthUseCase,
-    private readonly defaultGeoCountryCode: string = 'JP',
-    private readonly trustedGeoHeader: TrustedGeoHeaderName = DEFAULT_TRUSTED_GEO_HEADER,
+    private readonly defaultGeoCountryCode: string,
+    private readonly trustedGeoHeader: TrustedGeoHeaderName,
     private readonly allowedOrigins: readonly string[] = [],
     private readonly localEmulatorOAuth2?: LocalEmulatorXOAuth2Adapter,
   ) {}

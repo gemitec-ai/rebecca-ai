@@ -1,11 +1,10 @@
-import {
-  CURRENT_LOUNGE_DISCLAIMER_VERSION,
-  type LoungeAccountSummaryDto,
-  type LoungeDeleteAccountRequestDto,
-  type LoungePersonaBranding,
-  type LoungeUpdateDisclaimerConsentRequestDto,
-  type LoungeUpdatePreferencesRequestDto,
-  type LoungeUser,
+import type {
+  LoungeAccountSummaryDto,
+  LoungeDeleteAccountRequestDto,
+  LoungePersonaBranding,
+  LoungeUpdateDisclaimerConsentRequestDto,
+  LoungeUpdatePreferencesRequestDto,
+  LoungeUser,
 } from '@rebecca/types';
 import { requireActiveGeoEligibleUser } from '../../../domain/loungeAccessPolicy';
 import { toPublicLoungeUser } from '../../../domain/loungeUser.domain';
@@ -20,6 +19,7 @@ import {
 } from '../../../utils/errors';
 import { loungeLogger } from '../../../utils/logger';
 import type { ILoungeAuthRepository } from '../../auth/repositories/loungeAuth.repository';
+import type { ILoungeAttachmentUseCase } from '../../attachments/usecases/loungeAttachment.usecase';
 import type { ILoungeGalleryRepository } from '../../gallery/repositories/loungeGallery.repository';
 import type { ILoungeSessionRepository } from '../../sessions/repositories/loungeSession.repository';
 import type { IStripeCustomerWithdrawalCleanupPort } from '../ports/stripeCustomerCleanup.port';
@@ -73,13 +73,14 @@ export class LoungeAccountUseCase implements ILoungeAccountUseCase {
     private readonly sessionRepository: ILoungeSessionRepository,
     private readonly appVersion: string,
     private readonly stripeWithdrawalCleanup: IStripeCustomerWithdrawalCleanupPort,
-    private readonly personaBranding?: LoungePersonaBranding,
-    private readonly disclaimerVersion: number = CURRENT_LOUNGE_DISCLAIMER_VERSION,
-    private readonly phase2EeaEnabled: boolean = false,
-    private readonly geoPolicy: LoungeGeoCompliancePolicy = {
-      phase2EeaEnabled,
-      allowDefaultGeoFallback: true,
-    },
+    private readonly personaBranding: LoungePersonaBranding,
+    private readonly disclaimerVersion: number,
+    private readonly phase2EeaEnabled: boolean,
+    private readonly geoPolicy: LoungeGeoCompliancePolicy,
+    private readonly attachmentCleaner?: Pick<
+      ILoungeAttachmentUseCase,
+      'deleteAllUserAttachments'
+    >,
   ) {}
 
   /**
@@ -109,7 +110,7 @@ export class LoungeAccountUseCase implements ILoungeAccountUseCase {
     return {
       user: toPublicLoungeUser(user),
       subscription,
-      ...(this.personaBranding ? { persona: this.personaBranding } : {}),
+      persona: this.personaBranding,
       unlockedGalleryCount: galleryPage.summary.unlockedCount,
       totalGalleryCount: galleryPage.summary.totalCount,
       appVersion: this.appVersion,
@@ -218,6 +219,9 @@ export class LoungeAccountUseCase implements ILoungeAccountUseCase {
       this.sessionRepository.deleteAllUserSessionData(uid),
       this.galleryRepository.deleteAllUserGalleryItems(uid),
       this.accountRepository.deleteSubscription(uid),
+      ...(this.attachmentCleaner
+        ? [this.attachmentCleaner.deleteAllUserAttachments(uid)]
+        : []),
     ]);
     await this.authRepository.revokeSession(uid);
     await this.authRepository.deleteUser(uid);

@@ -9,16 +9,26 @@ export const MAX_LOUNGE_MESSAGE_LENGTH = 1500;
  *
  * @throws LoungeValidationError When payload is non-object, missing `content`, blank, or exceeds `MAX_LOUNGE_MESSAGE_LENGTH`.
  */
-export function parseAndValidateSendMessageRequest(raw: unknown): LoungeSendMessageRequestDto {
+export function parseAndValidateSendMessageRequest(
+  raw: unknown,
+  hasAttachment = false,
+): LoungeSendMessageRequestDto {
+  if (hasAttachment && (raw === undefined || raw === null)) {
+    return { content: '' };
+  }
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
     throw new LoungeValidationError('Request payload must be a JSON object');
   }
   const candidate = raw as Record<string, unknown>;
-  if (typeof candidate['content'] !== 'string') {
+  const rawContent = candidate['content'];
+  if (rawContent === undefined && hasAttachment) {
+    return { content: '' };
+  }
+  if (typeof rawContent !== 'string') {
     throw new LoungeValidationError('Field "content" must be a string');
   }
-  const trimmed = candidate['content'].trim();
-  if (!trimmed) {
+  const trimmed = rawContent.trim();
+  if (!trimmed && !hasAttachment) {
     throw new LoungeValidationError('Message content must not be empty');
   }
   if (trimmed.length > MAX_LOUNGE_MESSAGE_LENGTH) {

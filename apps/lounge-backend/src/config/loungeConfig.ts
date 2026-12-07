@@ -312,6 +312,8 @@ export interface LoungeRuntimeEnvironmentConfig {
   readonly imageSimilarityThreshold: number;
   readonly globalDailySignupCap: number;
   readonly globalDailyTurnCap: number;
+  /** Optional dedicated private GCS bucket storing user-uploaded chat thumbnails (`image/webp`). */
+  readonly attachmentBucketName?: string;
 }
 
 /**
@@ -574,6 +576,10 @@ export function loadLoungeRuntimeConfig(
     );
   }
   const firebaseServiceAccountId = readOptionalEnv(env, 'FIREBASE_SERVICE_ACCOUNT_ID');
+  const attachmentBucketName = readOptionalEnv(env, 'LOUNGE_ATTACHMENT_BUCKET_NAME');
+  if (!isLocalEmulatorMode && !attachmentBucketName) {
+    throw new Error('LOUNGE_ATTACHMENT_BUCKET_NAME is required outside local emulator mode');
+  }
 
   return {
     port: parsePositiveIntEnv(env, 'PORT', 8083),
@@ -624,5 +630,6 @@ export function loadLoungeRuntimeConfig(
     imageSimilarityThreshold: parseUnitIntervalEnv(env, 'LOUNGE_IMAGE_SIMILARITY_THRESHOLD', 0.55),
     globalDailySignupCap: parsePositiveIntEnv(env, 'LOUNGE_GLOBAL_DAILY_SIGNUP_CAP', 2000),
     globalDailyTurnCap: parsePositiveIntEnv(env, 'LOUNGE_GLOBAL_DAILY_TURN_CAP', 50000),
+    ...(attachmentBucketName ? { attachmentBucketName } : {}),
   };
 }
