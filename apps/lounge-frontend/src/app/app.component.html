@@ -229,22 +229,7 @@
 
           <div class="topbar-brand">
             <img src="assets/gemitec_icon.svg" alt="" class="topbar-crest" aria-hidden="true" />
-            <span class="topbar-title">
-              @switch (facade.activeView()) {
-                @case ('GALLERY') {
-                  {{ facade.t('galleryTitle') }}
-                }
-                @case ('BILLING') {
-                  {{ facade.t('billingTitle') }}
-                }
-                @case ('OPTIONS') {
-                  {{ facade.t('optionsTitle') }}
-                }
-                @default {
-                  {{ facade.personaBranding().brandName }}
-                }
-              }
-            </span>
+            <span class="topbar-title">{{ facade.personaBranding().brandName }}</span>
           </div>
         </div>
 
