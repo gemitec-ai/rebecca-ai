@@ -269,6 +269,6 @@ export const LOUNGE_COPY_EN: LoungeLocaleCopy = {
   errorAttachmentUnsupportedType: 'Only JPEG, PNG, and WebP image files are supported (SVG and GIF are not allowed).',
   errorAttachmentTooManyFiles: 'Only one image attachment can be sent per message.',
   errorAttachmentCorrupt: 'The image file could not be read cleanly. Please try another file.',
-  errorAttachmentDimensionsExceeded: 'Image dimensions are too large (maximum 4096×4096 pixels).',
+  errorAttachmentDimensionsExceeded: 'Image dimensions are too large (maximum 6000×6000 pixels).',
   errorAttachmentNotFound: 'The attachment could not be found or is unavailable.',
 };

@@ -269,6 +269,6 @@ export const LOUNGE_COPY_JA: LoungeLocaleCopy = {
   errorAttachmentUnsupportedType: 'JPEG・PNG・WebP 形式の画像ファイルのみ送信できます（SVG・GIFは非対応です）。',
   errorAttachmentTooManyFiles: '1回の送信で添付できる画像は1枚までです。',
   errorAttachmentCorrupt: '画像ファイルを正常に読み込めませんでした。別の画像でお試しください。',
-  errorAttachmentDimensionsExceeded: '画像の解像度が大きすぎます（縦横 4096px 以内の画像を選択してください）。',
+  errorAttachmentDimensionsExceeded: '画像の解像度が大きすぎます（縦横 6000px 以内の画像を選択してください）。',
   errorAttachmentNotFound: '画像が見つからないか、アクセス権限がありません。',
 };

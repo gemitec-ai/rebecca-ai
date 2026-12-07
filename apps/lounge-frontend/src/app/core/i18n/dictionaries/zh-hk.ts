@@ -269,6 +269,6 @@ export const LOUNGE_COPY_ZH_HK: LoungeLocaleCopy = {
   errorAttachmentUnsupportedType: '僅支援 JPEG、PNG 及 WebP 圖片格式（不支援 SVG／GIF）。',
   errorAttachmentTooManyFiles: '每次傳送最多只可附加 1 張圖片。',
   errorAttachmentCorrupt: '無法正常讀取此圖片檔案，請改用其他圖片重試。',
-  errorAttachmentDimensionsExceeded: '圖片解像度過大（請選擇長寬 4096×4096 像素以內之圖片）。',
+  errorAttachmentDimensionsExceeded: '圖片解像度過大（請選擇長寬 6000×6000 像素以內之圖片）。',
   errorAttachmentNotFound: '找不到該圖片或目前無權限瀏覽。',
 };

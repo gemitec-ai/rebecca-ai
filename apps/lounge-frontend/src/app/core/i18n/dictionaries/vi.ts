@@ -269,6 +269,6 @@ export const LOUNGE_COPY_VI: LoungeLocaleCopy = {
   errorAttachmentUnsupportedType: 'Chỉ hỗ trợ tệp ảnh JPEG, PNG và WebP (không hỗ trợ SVG/GIF).',
   errorAttachmentTooManyFiles: 'Mỗi tin nhắn chỉ được đính kèm tối đa 1 hình ảnh.',
   errorAttachmentCorrupt: 'Không thể đọc tệp hình ảnh này. Vui lòng thử lại với ảnh khác.',
-  errorAttachmentDimensionsExceeded: 'Kích thước ảnh vượt quá giới hạn tối đa 4096×4096 pixel.',
+  errorAttachmentDimensionsExceeded: 'Kích thước ảnh vượt quá giới hạn tối đa 6000×6000 pixel.',
   errorAttachmentNotFound: 'Không tìm thấy tệp đính kèm hoặc bạn không có quyền truy cập.',
 };

@@ -269,6 +269,6 @@ export const LOUNGE_COPY_DE: LoungeLocaleCopy = {
   errorAttachmentUnsupportedType: 'Nur JPEG-, PNG- und WebP-Bilder werden unterstützt (kein SVG/GIF).',
   errorAttachmentTooManyFiles: 'Pro Nachricht kann höchstens ein Bild angehängt werden.',
   errorAttachmentCorrupt: 'Die Bilddatei konnte nicht gelesen werden. Bitte wähle eine andere Datei.',
-  errorAttachmentDimensionsExceeded: 'Die Bildauflösung überschreitet das Maximum von 4096×4096 Pixeln.',
+  errorAttachmentDimensionsExceeded: 'Die Bildauflösung überschreitet das Maximum von 6000×6000 Pixeln.',
   errorAttachmentNotFound: 'Der Bildanhang wurde nicht gefunden oder ist nicht verfügbar.',
 };

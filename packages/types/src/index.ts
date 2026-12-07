@@ -1152,7 +1152,7 @@ export const LOUNGE_ERROR_CODE_ATTACHMENT_TOO_MANY_FILES =
 /** Machine-readable error code emitted when an uploaded image fails header or decoder integrity verification. */
 export const LOUNGE_ERROR_CODE_ATTACHMENT_CORRUPT = 'ATTACHMENT_CORRUPT' as const;
 
-/** Machine-readable error code emitted when an uploaded image exceeds 4096x4096 dimensions before decoding. */
+/** Machine-readable error code emitted when an uploaded image exceeds 6000x6000 dimensions before decoding. */
 export const LOUNGE_ERROR_CODE_ATTACHMENT_DIMENSIONS_EXCEEDED =
   'ATTACHMENT_DIMENSIONS_EXCEEDED' as const;
 
@@ -1167,9 +1167,9 @@ export const LOUNGE_ATTACHMENT_MAX_BYTES = 5 * 1024 * 1024;
 export const LOUNGE_ATTACHMENT_MAX_FILES_PER_TURN = 1;
 
 /** Maximum image edge width or height (px) inspected before pixel decoding to prevent memory-exhaustion DoS. */
-export const LOUNGE_ATTACHMENT_MAX_PIXEL_EDGE = 4096;
+export const LOUNGE_ATTACHMENT_MAX_PIXEL_EDGE = 6000;
 
-/** Maximum total decoded pixels (`4096 * 4096`) allowed prior to WebP thumbnail conversion. */
+/** Maximum total decoded pixels (`6000 * 6000`) allowed prior to WebP thumbnail conversion. */
 export const LOUNGE_ATTACHMENT_MAX_PIXELS =
   LOUNGE_ATTACHMENT_MAX_PIXEL_EDGE * LOUNGE_ATTACHMENT_MAX_PIXEL_EDGE;
 

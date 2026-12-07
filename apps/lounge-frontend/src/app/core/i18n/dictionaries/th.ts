@@ -269,6 +269,6 @@ export const LOUNGE_COPY_TH: LoungeLocaleCopy = {
   errorAttachmentUnsupportedType: 'รองรับเฉพาะไฟล์ภาพ JPEG, PNG และ WebP เท่านั้น (ไม่รองรับ SVG/GIF)',
   errorAttachmentTooManyFiles: 'สามารถแนบรูปภาพได้สูงสุด 1 ภาพต่อหนึ่งข้อความ',
   errorAttachmentCorrupt: 'ไม่สามารถอ่านไฟล์รูปภาพได้ กรุณาลองใช้ไฟล์อื่น',
-  errorAttachmentDimensionsExceeded: 'ความละเอียดของภาพเกินขนาดสูงสุด 4096×4096 พิกเซล',
+  errorAttachmentDimensionsExceeded: 'ความละเอียดของภาพเกินขนาดสูงสุด 6000×6000 พิกเซล',
   errorAttachmentNotFound: 'ไม่พบรูปภาพที่แนบหรือไม่มีสิทธิ์เข้าถึง',
 };

@@ -269,6 +269,6 @@ export const LOUNGE_COPY_PT: LoungeLocaleCopy = {
   errorAttachmentUnsupportedType: 'Apenas imagens JPEG, PNG e WebP são aceitas (SVG e GIF não são permitidos).',
   errorAttachmentTooManyFiles: 'É permitido enviar apenas uma imagem por mensagem.',
   errorAttachmentCorrupt: 'Não foi possível ler o arquivo de imagem. Tente outro arquivo.',
-  errorAttachmentDimensionsExceeded: 'As dimensões da imagem excedem o limite máximo de 4096×4096 pixels.',
+  errorAttachmentDimensionsExceeded: 'As dimensões da imagem excedem o limite máximo de 6000×6000 pixels.',
   errorAttachmentNotFound: 'O anexo não foi encontrado ou está indisponível.',
 };
