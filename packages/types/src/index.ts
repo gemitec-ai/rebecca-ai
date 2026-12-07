@@ -1137,6 +1137,59 @@ export const CURRENT_LOUNGE_DISCLAIMER_VERSION = 1;
 export const LOUNGE_ERROR_CODE_DISCLAIMER_RECONSENT_REQUIRED =
   'DISCLAIMER_RECONSENT_REQUIRED' as const;
 
+/** Machine-readable error code emitted when a user attachment exceeds the 5 MB raw upload ceiling. */
+export const LOUNGE_ERROR_CODE_ATTACHMENT_TOO_LARGE =
+  'ATTACHMENT_TOO_LARGE' as const;
+
+/** Machine-readable error code emitted when an uploaded file is not a supported raster image (JPEG, PNG, WebP). */
+export const LOUNGE_ERROR_CODE_ATTACHMENT_UNSUPPORTED_TYPE =
+  'ATTACHMENT_UNSUPPORTED_TYPE' as const;
+
+/** Machine-readable error code emitted when more than one image file is attached in a single turn. */
+export const LOUNGE_ERROR_CODE_ATTACHMENT_TOO_MANY_FILES =
+  'ATTACHMENT_TOO_MANY_FILES' as const;
+
+/** Machine-readable error code emitted when an uploaded image fails header or decoder integrity verification. */
+export const LOUNGE_ERROR_CODE_ATTACHMENT_CORRUPT = 'ATTACHMENT_CORRUPT' as const;
+
+/** Machine-readable error code emitted when an uploaded image exceeds 4096x4096 dimensions before decoding. */
+export const LOUNGE_ERROR_CODE_ATTACHMENT_DIMENSIONS_EXCEEDED =
+  'ATTACHMENT_DIMENSIONS_EXCEEDED' as const;
+
+/** Machine-readable error code emitted when an attachment does not exist or is not owned by the caller. */
+export const LOUNGE_ERROR_CODE_ATTACHMENT_NOT_FOUND =
+  'ATTACHMENT_NOT_FOUND' as const;
+
+/** Maximum raw image upload size in bytes permitted per Private Lounge chat turn (5 MiB). */
+export const LOUNGE_ATTACHMENT_MAX_BYTES = 5 * 1024 * 1024;
+
+/** Maximum number of uploaded images permitted in a single Private Lounge chat turn. */
+export const LOUNGE_ATTACHMENT_MAX_FILES_PER_TURN = 1;
+
+/** Maximum image edge width or height (px) inspected before pixel decoding to prevent memory-exhaustion DoS. */
+export const LOUNGE_ATTACHMENT_MAX_PIXEL_EDGE = 4096;
+
+/** Maximum total decoded pixels (`4096 * 4096`) allowed prior to WebP thumbnail conversion. */
+export const LOUNGE_ATTACHMENT_MAX_PIXELS =
+  LOUNGE_ATTACHMENT_MAX_PIXEL_EDGE * LOUNGE_ATTACHMENT_MAX_PIXEL_EDGE;
+
+/** Maximum long-edge dimension (px) for persisted WebP chat thumbnails. */
+export const LOUNGE_ATTACHMENT_THUMB_MAX_EDGE = 800;
+
+/** Retention period (days) before uploaded Lounge attachments are eligible for automatic TTL cleanup. */
+export const LOUNGE_ATTACHMENT_RETENTION_DAYS = 180;
+
+/** Allowed MIME types accepted by client and server upload validators (SVG/GIF explicitly excluded). */
+export const LOUNGE_ATTACHMENT_ALLOWED_MIME_TYPES = [
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+] as const;
+
+/** Union of supported user-uploadable image MIME types in Private Lounge. */
+export type LoungeAttachmentAllowedMimeType =
+  (typeof LOUNGE_ATTACHMENT_ALLOWED_MIME_TYPES)[number];
+
 /**
  * Structured error payload returned by Private Lounge BFF endpoints.
  */
@@ -1363,6 +1416,10 @@ export interface LoungeMessage {
   role: LoungeSenderRole;
   content: string;
   emotion: LoungeEmotionState;
+  /** Associated user-uploaded attachment ID fetched via authenticated BFF proxy. */
+  attachmentId?: string;
+  /** Stored thumbnail MIME type (e.g. `image/webp`) when `attachmentId` is present. */
+  attachmentMimeType?: string;
   imageAssetId?: string;
   imageUrl?: string;
   tokenUsage?: LoungeTokenUsage;
@@ -1375,10 +1432,29 @@ export interface LoungeMessage {
 export interface LoungeMessageDoc extends LoungeMessage {
   /** Optional internal persona inner monologue stored for working-memory continuity (stripped from public DTOs). */
   thought?: string;
+  /** Internal structured visual summary of the user's attached image stored for multi-turn text continuity (stripped from public DTOs). */
+  attachmentSummary?: string;
 }
 
 /**
- * Projects an internal `LoungeMessageDoc` into a public `LoungeMessage` DTO without exposing internal thoughts.
+ * Persisted Firestore metadata for user-uploaded chat thumbnails in `lounge_attachments` (`180d` TTL).
+ */
+export interface LoungeAttachmentDoc {
+  id: string;
+  uid: string;
+  sessionId: string;
+  messageId: string;
+  gcsPath: string;
+  mimeType: 'image/webp';
+  width: number;
+  height: number;
+  byteSize: number;
+  createdAt: string;
+  expireAt: string;
+}
+
+/**
+ * Projects an internal `LoungeMessageDoc` into a public `LoungeMessage` DTO without exposing internal thoughts or summaries.
  */
 export function toPublicLoungeMessage(doc: LoungeMessageDoc): LoungeMessage {
   return {
@@ -1388,6 +1464,10 @@ export function toPublicLoungeMessage(doc: LoungeMessageDoc): LoungeMessage {
     role: doc.role,
     content: doc.content,
     emotion: doc.emotion,
+    ...(doc.attachmentId !== undefined ? { attachmentId: doc.attachmentId } : {}),
+    ...(doc.attachmentMimeType !== undefined
+      ? { attachmentMimeType: doc.attachmentMimeType }
+      : {}),
     ...(doc.imageAssetId !== undefined ? { imageAssetId: doc.imageAssetId } : {}),
     ...(doc.imageUrl !== undefined ? { imageUrl: doc.imageUrl } : {}),
     ...(doc.tokenUsage !== undefined ? { tokenUsage: doc.tokenUsage } : {}),

@@ -146,6 +146,10 @@ export const COLLECTIONS = {
    * Non-PII HMAC anti-fraud grant registry preventing welcome/trial abuse across re-registrations.
    */
   LOUNGE_TRIAL_GRANTS: 'lounge_trial_grants',
+  /**
+   * Isolated Private Lounge user-uploaded WebP thumbnail ownership metadata (180-day TTL).
+   */
+  LOUNGE_ATTACHMENTS: 'lounge_attachments',
 } as const;
 
 /** Union type of all canonical Firestore collection names managed by `@rebecca/db`. */
@@ -273,6 +277,7 @@ export type {
   ConversationLogEntry,
   UserCoreProfile,
   LoungeAccountStatus,
+  LoungeAttachmentDoc,
   LoungeCreditCurrency,
   LoungeCreditLot,
   LoungeCreditLotDoc,

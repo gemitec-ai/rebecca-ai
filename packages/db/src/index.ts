@@ -53,6 +53,7 @@ import {
   type RewardImageDoc,
   type SupportTransactionDoc,
   type LoungeAccountStatus,
+  type LoungeAttachmentDoc,
   type LoungeCreditCurrency,
   type LoungeCreditLotDoc,
   type LoungeCreditLotStatus,
@@ -1266,6 +1267,15 @@ const loungeMessageConverter: FirestoreDataConverter<LoungeMessageDoc> = {
       emotion: message.emotion,
       createdAt: toRequiredFirestoreTimestamp(message.createdAt, 'createdAt'),
     };
+    if (message.attachmentId !== undefined) {
+      data['attachmentId'] = message.attachmentId;
+    }
+    if (message.attachmentMimeType !== undefined) {
+      data['attachmentMimeType'] = message.attachmentMimeType;
+    }
+    if (message.attachmentSummary !== undefined) {
+      data['attachmentSummary'] = message.attachmentSummary;
+    }
     if (message.imageAssetId !== undefined) {
       data['imageAssetId'] = message.imageAssetId;
     }
@@ -1298,6 +1308,24 @@ const loungeMessageConverter: FirestoreDataConverter<LoungeMessageDoc> = {
         totalTokens: toRequiredNumber(u['totalTokens'], COLLECTIONS.LOUNGE_MESSAGES, id, 'tokenUsage.totalTokens'),
       };
     }
+    const attachmentId = toOptionalString(
+      data['attachmentId'],
+      COLLECTIONS.LOUNGE_MESSAGES,
+      id,
+      'attachmentId',
+    );
+    const attachmentMimeType = toOptionalString(
+      data['attachmentMimeType'],
+      COLLECTIONS.LOUNGE_MESSAGES,
+      id,
+      'attachmentMimeType',
+    );
+    const attachmentSummary = toOptionalString(
+      data['attachmentSummary'],
+      COLLECTIONS.LOUNGE_MESSAGES,
+      id,
+      'attachmentSummary',
+    );
     const thought = toOptionalString(data['thought'], COLLECTIONS.LOUNGE_MESSAGES, id, 'thought');
     return {
       id,
@@ -1306,6 +1334,9 @@ const loungeMessageConverter: FirestoreDataConverter<LoungeMessageDoc> = {
       role: toRequiredEnum(data['role'], LOUNGE_SENDER_ROLES, COLLECTIONS.LOUNGE_MESSAGES, id, 'role'),
       content: toValidatedString(data['content'], COLLECTIONS.LOUNGE_MESSAGES, id, 'content'),
       emotion: toRequiredEnum(data['emotion'], LOUNGE_EMOTION_STATES, COLLECTIONS.LOUNGE_MESSAGES, id, 'emotion'),
+      ...(attachmentId !== undefined ? { attachmentId } : {}),
+      ...(attachmentMimeType !== undefined ? { attachmentMimeType } : {}),
+      ...(attachmentSummary !== undefined ? { attachmentSummary } : {}),
       imageAssetId: toOptionalString(data['imageAssetId'], COLLECTIONS.LOUNGE_MESSAGES, id, 'imageAssetId'),
       imageUrl: toOptionalString(data['imageUrl'], COLLECTIONS.LOUNGE_MESSAGES, id, 'imageUrl'),
       tokenUsage,
@@ -1680,6 +1711,51 @@ const loungeTrialGrantConverter: FirestoreDataConverter<LoungeTrialGrantDoc> = {
   },
 };
 
+const LOUNGE_ATTACHMENT_STORED_MIMES = ['image/webp'] as const;
+
+/**
+ * Converter for isolated `lounge_attachments` user-uploaded WebP thumbnail ownership records.
+ */
+const loungeAttachmentConverter: FirestoreDataConverter<LoungeAttachmentDoc> = {
+  toFirestore(attachment: LoungeAttachmentDoc): DocumentData {
+    return {
+      uid: attachment.uid,
+      sessionId: attachment.sessionId,
+      messageId: attachment.messageId,
+      gcsPath: attachment.gcsPath,
+      mimeType: attachment.mimeType,
+      width: attachment.width,
+      height: attachment.height,
+      byteSize: attachment.byteSize,
+      createdAt: toRequiredFirestoreTimestamp(attachment.createdAt, 'createdAt'),
+      expireAt: toRequiredFirestoreTimestamp(attachment.expireAt, 'expireAt'),
+    };
+  },
+  fromFirestore(snapshot: QueryDocumentSnapshot): LoungeAttachmentDoc {
+    const data = snapshot.data();
+    const id = snapshot.id;
+    return {
+      id,
+      uid: toRequiredString(data['uid'], COLLECTIONS.LOUNGE_ATTACHMENTS, id, 'uid'),
+      sessionId: toRequiredString(data['sessionId'], COLLECTIONS.LOUNGE_ATTACHMENTS, id, 'sessionId'),
+      messageId: toRequiredString(data['messageId'], COLLECTIONS.LOUNGE_ATTACHMENTS, id, 'messageId'),
+      gcsPath: toRequiredString(data['gcsPath'], COLLECTIONS.LOUNGE_ATTACHMENTS, id, 'gcsPath'),
+      mimeType: toRequiredEnum(
+        data['mimeType'],
+        LOUNGE_ATTACHMENT_STORED_MIMES,
+        COLLECTIONS.LOUNGE_ATTACHMENTS,
+        id,
+        'mimeType',
+      ),
+      width: toPositiveInteger(data['width'], COLLECTIONS.LOUNGE_ATTACHMENTS, id, 'width'),
+      height: toPositiveInteger(data['height'], COLLECTIONS.LOUNGE_ATTACHMENTS, id, 'height'),
+      byteSize: toPositiveInteger(data['byteSize'], COLLECTIONS.LOUNGE_ATTACHMENTS, id, 'byteSize'),
+      createdAt: toRequiredLoungeIso(data['createdAt'], COLLECTIONS.LOUNGE_ATTACHMENTS, id, 'createdAt'),
+      expireAt: toRequiredLoungeIso(data['expireAt'], COLLECTIONS.LOUNGE_ATTACHMENTS, id, 'expireAt'),
+    };
+  },
+};
+
 // ---------------------------------------------------------------------------
 // Public API: getCollections()
 // ---------------------------------------------------------------------------
@@ -1856,6 +1932,10 @@ export function getCollections(db: Firestore) {
     loungeTrialGrants: db
       .collection(COLLECTIONS.LOUNGE_TRIAL_GRANTS)
       .withConverter(loungeTrialGrantConverter),
+    /** Typed isolated Private Lounge user attachment ownership records (`lounge_attachments`). */
+    loungeAttachments: db
+      .collection(COLLECTIONS.LOUNGE_ATTACHMENTS)
+      .withConverter(loungeAttachmentConverter),
   } as const;
 }
 
@@ -1962,6 +2042,26 @@ export function createUserScopedLoungeSessionDb(
 }
 
 /**
+ * Creates a strictly tenant-scoped accessor for Private Lounge Attachment ownership documents.
+ *
+ * @throws Error When `uid` is empty or whitespace.
+ */
+export function createUserScopedLoungeAttachmentDb(
+  collections: Pick<DbCollections, 'loungeUsers' | 'loungeAttachments'>,
+  uid: string,
+) {
+  const scopedUid = normalizeScopedLoungeUid(uid);
+  return {
+    uid: scopedUid,
+    userDoc: () => collections.loungeUsers.doc(scopedUid),
+    attachmentDoc: (attachmentId: string) => collections.loungeAttachments.doc(attachmentId),
+    attachmentsQuery: () => collections.loungeAttachments.where('uid', '==', scopedUid),
+    assertOwned: <T extends { uid: string }>(record: T, collectionName: string): T =>
+      assertLoungeRecordOwnedByUid(record, scopedUid, collectionName),
+  };
+}
+
+/**
  * Creates a strictly tenant-scoped accessor over isolated `lounge_*` collections so repositories
  * cannot execute unscoped queries or access another user's records accidentally.
  *
@@ -2023,6 +2123,7 @@ export {
   loungeCreditLotConverter,
   loungeQuotaLedgerConverter,
   loungeTrialGrantConverter,
+  loungeAttachmentConverter,
 };
 
 // Re-export all schema models and collection constants.

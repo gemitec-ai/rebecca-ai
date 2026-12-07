@@ -324,6 +324,12 @@
       "fieldPath": "retainUntil",
       "ttl": true,
       "indexes": []
+    },
+    {
+      "collectionGroup": "lounge_attachments",
+      "fieldPath": "expireAt",
+      "ttl": true,
+      "indexes": []
     }
   ]
 }

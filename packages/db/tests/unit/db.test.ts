@@ -3,6 +3,7 @@ import {
   COLLECTIONS,
   assertLoungeRecordOwnedByUid,
   createUserScopedLoungeAccountDb,
+  createUserScopedLoungeAttachmentDb,
   createUserScopedLoungeDb,
   createUserScopedLoungeGalleryDb,
   createUserScopedLoungeSessionDb,
@@ -29,6 +30,7 @@ import {
   loungeCreditLotConverter,
   loungeQuotaLedgerConverter,
   loungeTrialGrantConverter,
+  loungeAttachmentConverter,
 } from '../../src/index';
 import {
   UserStatus,
@@ -39,6 +41,7 @@ import {
   ImageDoc,
   ProcessedFollower,
   CampaignDoc,
+  LoungeAttachmentDoc,
   LoungeUserDoc,
   LoungeSubscriptionDoc,
   LoungeSessionDoc,
@@ -662,6 +665,7 @@ describe('@rebecca/db Unit Tests', () => {
       expect(mockCollection).toHaveBeenCalledWith(COLLECTIONS.LOUNGE_CREDIT_LOTS);
       expect(mockCollection).toHaveBeenCalledWith(COLLECTIONS.LOUNGE_QUOTA_LEDGER);
       expect(mockCollection).toHaveBeenCalledWith(COLLECTIONS.LOUNGE_TRIAL_GRANTS);
+      expect(mockCollection).toHaveBeenCalledWith(COLLECTIONS.LOUNGE_ATTACHMENTS);
 
       expect(collections.users).toEqual({ converter: userConverter });
       expect(collections.adminUsers).toEqual({ converter: adminUserConverter });
@@ -675,6 +679,7 @@ describe('@rebecca/db Unit Tests', () => {
       expect(collections.loungeCreditLots).toEqual({ converter: loungeCreditLotConverter });
       expect(collections.loungeQuotaLedger).toEqual({ converter: loungeQuotaLedgerConverter });
       expect(collections.loungeTrialGrants).toEqual({ converter: loungeTrialGrantConverter });
+      expect(collections.loungeAttachments).toEqual({ converter: loungeAttachmentConverter });
     });
   });
 
@@ -1007,9 +1012,70 @@ describe('@rebecca/db Unit Tests', () => {
       expect('tokenUsage' in rawMinimalMsg).toBe(false);
       expect('imageAssetId' in rawMinimalMsg).toBe(false);
       expect('imageUrl' in rawMinimalMsg).toBe(false);
+      expect('attachmentId' in rawMinimalMsg).toBe(false);
+      expect('attachmentMimeType' in rawMinimalMsg).toBe(false);
+      expect('attachmentSummary' in rawMinimalMsg).toBe(false);
       expect(
         loungeMessageConverter.fromFirestore({ id: 'msg_002', data: () => rawMinimalMsg } as any),
       ).toEqual(minimalMsg);
+
+      const attachedUserMsg: LoungeMessageDoc = {
+        id: 'msg_003',
+        sessionId: 'sess_001',
+        uid: 'uid_lounge_001',
+        role: 'USER',
+        content: '',
+        emotion: 'NEUTRAL',
+        attachmentId: 'att_001',
+        attachmentMimeType: 'image/webp',
+        attachmentSummary: '青髪ツインテールのキャラクターが笑顔で手を振っているイラスト。',
+        createdAt: '2026-11-22T12:02:30.000Z',
+      };
+      const rawAttachedMsg = loungeMessageConverter.toFirestore(attachedUserMsg);
+      const roundTripAttached = loungeMessageConverter.fromFirestore({
+        id: 'msg_003',
+        data: () => rawAttachedMsg,
+      } as any);
+      expect(roundTripAttached).toEqual(attachedUserMsg);
+      const publicAttachedMsg = toPublicLoungeMessage(roundTripAttached);
+      expect(publicAttachedMsg.attachmentId).toBe('att_001');
+      expect(publicAttachedMsg.attachmentMimeType).toBe('image/webp');
+      expect('attachmentSummary' in publicAttachedMsg).toBe(false);
+
+      const attachmentDoc: LoungeAttachmentDoc = {
+        id: 'att_001',
+        uid: 'uid_lounge_001',
+        sessionId: 'sess_001',
+        messageId: 'msg_003',
+        gcsPath: 'lounge-attachments/uid_lounge_001/att_001.webp',
+        mimeType: 'image/webp',
+        width: 800,
+        height: 600,
+        byteSize: 42150,
+        createdAt: '2026-11-22T12:02:30.000Z',
+        expireAt: '2027-05-21T12:02:30.000Z',
+      };
+      const rawAttachment = loungeAttachmentConverter.toFirestore(attachmentDoc);
+      expect(rawAttachment['createdAt']).toBeInstanceOf(Timestamp);
+      expect(rawAttachment['expireAt']).toBeInstanceOf(Timestamp);
+      expect(
+        loungeAttachmentConverter.fromFirestore({
+          id: 'att_001',
+          data: () => rawAttachment,
+        } as any),
+      ).toEqual(attachmentDoc);
+      expect(() =>
+        loungeAttachmentConverter.fromFirestore({
+          id: 'att_bad_mime',
+          data: () => ({ ...rawAttachment, mimeType: 'image/svg+xml' }),
+        } as any),
+      ).toThrow(/mimeType/);
+      expect(() =>
+        loungeAttachmentConverter.fromFirestore({
+          id: 'att_bad_width',
+          data: () => ({ ...rawAttachment, width: 0 }),
+        } as any),
+      ).toThrow(/width/);
 
       const rag: LoungeRagMemoryDoc = {
         id: 'mem_001',
@@ -1385,9 +1451,36 @@ describe('@rebecca/db Unit Tests', () => {
       const sessionScoped = createUserScopedLoungeSessionDb(scopedCollections, 'uid_owner_01');
       expect(sessionScoped.userDoc()).toEqual({ docId: 'uid_owner_01' });
       expect(sessionScoped.sessionDoc()).toEqual({ docId: 'uid_owner_01' });
+
+      const attachmentCollections = {
+        loungeUsers: { doc: mockDoc } as any,
+        loungeAttachments: { doc: mockDoc, where: mockWhere } as any,
+      };
+      const attachmentScoped = createUserScopedLoungeAttachmentDb(
+        attachmentCollections,
+        'uid_owner_01',
+      );
+      expect(attachmentScoped.attachmentDoc('att_01')).toEqual({ docId: 'att_01' });
+      expect(attachmentScoped.attachmentsQuery()).toEqual({ scoped: true });
+      expect(
+        attachmentScoped.assertOwned(
+          { uid: 'uid_owner_01', id: 'att_01' },
+          COLLECTIONS.LOUNGE_ATTACHMENTS,
+        ),
+      ).toEqual({ uid: 'uid_owner_01', id: 'att_01' });
+      expect(() =>
+        attachmentScoped.assertOwned(
+          { uid: 'uid_other_02', id: 'att_01' },
+          COLLECTIONS.LOUNGE_ATTACHMENTS,
+        ),
+      ).toThrow(/Cross-tenant access blocked/);
+
       expect(() => createUserScopedLoungeAccountDb(scopedCollections, '')).toThrow(/empty uid/);
       expect(() => createUserScopedLoungeGalleryDb(scopedCollections, ' ')).toThrow(/empty uid/);
       expect(() => createUserScopedLoungeSessionDb(scopedCollections, '')).toThrow(/empty uid/);
+      expect(() =>
+        createUserScopedLoungeAttachmentDb(attachmentCollections, '  '),
+      ).toThrow(/empty uid/);
     });
   });
 });
