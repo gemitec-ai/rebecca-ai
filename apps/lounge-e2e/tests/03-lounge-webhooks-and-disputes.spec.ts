@@ -42,7 +42,7 @@ test.describe('Private Lounge CUJ 03: Signed Stripe Webhooks & Dispute Isolation
     const uniqueXId = `e2e_hook_${Date.now()}`;
     await completeSignUpAndOnboarding(page, uniqueXId);
 
-    // Purchase Charge Ticket (+100) and subscribe to Standard Monthly (+100 daily)
+    // Purchase Charge Ticket (+100) and subscribe to Standard Monthly (+50 daily)
     await page.locator('#btn-topbar-billing').click();
     await page.locator('#btn-select-product-CHARGE_TICKET_100').click();
     await page.locator('#chk-precheckout-disclosure').check();
@@ -56,7 +56,7 @@ test.describe('Private Lounge CUJ 03: Signed Stripe Webhooks & Dispute Isolation
     await page.locator('#chk-precheckout-autorenew').check();
     await page.locator('#chk-precheckout-adult').check();
     await page.locator('#btn-precheckout-proceed').click();
-    await expect(page.locator('#topbar-turns-value')).toHaveText(/^\s*220\s+\S+/, {
+    await expect(page.locator('#topbar-turns-value')).toHaveText(/^\s*170\s+\S+/, {
       timeout: 15000,
     });
 

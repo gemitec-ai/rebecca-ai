@@ -54,7 +54,7 @@ test.describe('Private Lounge CUJ 02: Billing Catalog, ASCT Checkout, History Re
     await expect(receiptPopup).toHaveURL(/^https:\/\/pay\.stripe\.com\/receipts\//);
     await receiptPopup.close();
 
-    // Subscribe to Standard Monthly (100 daily allowance -> 100 daily + 120 purchased = 220 total)
+    // Subscribe to Standard Monthly (50 daily allowance -> 50 daily + 120 purchased = 170 total)
     await page.locator('#billing-tab-plans').click();
     await page.locator('#btn-select-product-STANDARD_MONTHLY').click();
     await page.locator('#chk-precheckout-disclosure').check();
@@ -63,7 +63,7 @@ test.describe('Private Lounge CUJ 02: Billing Catalog, ASCT Checkout, History Re
     await page.locator('#btn-precheckout-proceed').click();
 
     await expect(page.locator('#billing-view')).toBeVisible({ timeout: 20000 });
-    await expect(page.locator('#topbar-turns-value')).toHaveText(/^\s*220\s+\S+/, {
+    await expect(page.locator('#topbar-turns-value')).toHaveText(/^\s*170\s+\S+/, {
       timeout: 15000,
     });
 
@@ -73,7 +73,7 @@ test.describe('Private Lounge CUJ 02: Billing Catalog, ASCT Checkout, History Re
       timeout: 15000,
     });
     await expect(page.locator('#sub-status-value')).toHaveAttribute('data-status', 'ACTIVE');
-    await expect(page.locator('#sub-daily-bucket-value')).toContainText('100 / 100');
+    await expect(page.locator('#sub-daily-bucket-value')).toContainText('50 / 50');
     await expect(page.locator('#sub-purchased-bucket-value')).toContainText('120');
     await page.screenshot({ path: 'screenshots/lounge_07_subscription_detail.png' });
 
