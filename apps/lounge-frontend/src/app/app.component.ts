@@ -43,6 +43,12 @@ export const LOUNGE_BILLING_TOAST_EXIT_MS = 240;
 export const LOUNGE_OPTIONS_TOAST_DURATION_MS = 4000;
 /** Exit animation duration synchronized with `styles.css` unified status toast transitions. */
 export const LOUNGE_OPTIONS_TOAST_EXIT_MS = 240;
+/** Minimum random jitter (2s) added after `nextDailyResetAt` to avoid clock-skew races and 00:00 spikes. */
+export const LOUNGE_DAILY_RESET_JITTER_MIN_MS = 2000;
+/** Maximum random jitter (7s) added after `nextDailyResetAt` for one-shot quota refresh. */
+export const LOUNGE_DAILY_RESET_JITTER_MAX_MS = 7000;
+
+const MAX_SET_TIMEOUT_DELAY_MS = 2_147_483_647;
 
 /**
  * Root presentation shell orchestrating Boot/Config error chrome, Topbar, Slide-Over Sidebar
@@ -169,6 +175,8 @@ export class AppComponent {
 
   private lastLightboxTriggerEl: HTMLElement | null = null;
   private wasSidebarOpen = false;
+  private dailyResetTimerId: ReturnType<typeof setTimeout> | null = null;
+  private attemptedResetAnchor: string | null = null;
 
   constructor() {
     this.destroyRef.onDestroy(() => {
@@ -176,6 +184,41 @@ export class AppComponent {
       this.unlockToast.clearTimers();
       this.billingToast.clearTimers();
       this.optionsToast.clearTimers();
+      this.clearDailyResetTimer();
+    });
+
+    effect((onCleanup) => {
+      const isAuth = this.isAuthenticatedShell();
+      const nextResetIso = this.facade.accountSummary()?.subscription.nextDailyResetAt ?? null;
+      this.clearDailyResetTimer();
+      if (!isAuth || !nextResetIso) {
+        this.attemptedResetAnchor = null;
+        return;
+      }
+      const resetMs = Date.parse(nextResetIso);
+      if (!Number.isFinite(resetMs)) {
+        return;
+      }
+      const remainingMs = resetMs - Date.now();
+      if (remainingMs > MAX_SET_TIMEOUT_DELAY_MS) {
+        return;
+      }
+      if (remainingMs <= 0 && this.attemptedResetAnchor === nextResetIso) {
+        return;
+      }
+      const jitterSpan = LOUNGE_DAILY_RESET_JITTER_MAX_MS - LOUNGE_DAILY_RESET_JITTER_MIN_MS;
+      const jitterMs = LOUNGE_DAILY_RESET_JITTER_MIN_MS + Math.floor(Math.random() * jitterSpan);
+      const delayMs = Math.max(0, remainingMs) + jitterMs;
+
+      this.dailyResetTimerId = setTimeout(() => {
+        this.dailyResetTimerId = null;
+        this.attemptedResetAnchor = nextResetIso;
+        void this.facade.refreshSubscriptionSummarySilently();
+      }, delayMs);
+
+      onCleanup(() => {
+        this.clearDailyResetTimer();
+      });
     });
 
     effect(() => {
@@ -216,6 +259,24 @@ export class AppComponent {
       this.optionsToast,
       (savedMsg) => savedMsg,
     );
+  }
+
+  /**
+   * Silently refreshes account quota when returning to a visible browser tab across a daily reset
+   * anchor or after the background cooldown elapses.
+   */
+  @HostListener('document:visibilitychange')
+  public onDocumentVisibilityChange(): void {
+    if (
+      typeof document === 'undefined' ||
+      document.visibilityState !== 'visible' ||
+      !this.isAuthenticatedShell()
+    ) {
+      return;
+    }
+    if (this.facade.shouldSyncSubscriptionOnVisibility()) {
+      void this.facade.refreshSubscriptionSummarySilently();
+    }
   }
 
   /**
@@ -306,6 +367,13 @@ export class AppComponent {
   public openGalleryFromUnlockToast(): void {
     this.unlockToast.dismissNow();
     this.facade.navigateTo('GALLERY');
+  }
+
+  private clearDailyResetTimer(): void {
+    if (this.dailyResetTimerId !== null) {
+      clearTimeout(this.dailyResetTimerId);
+      this.dailyResetTimerId = null;
+    }
   }
 
   private bindToastEffect<T>(

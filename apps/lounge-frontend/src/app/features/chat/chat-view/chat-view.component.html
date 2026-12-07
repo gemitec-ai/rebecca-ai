@@ -185,7 +185,7 @@
 
     @if (facade.isLowQuotaNudge()) {
       <div id="chat-low-quota-nudge" class="low-quota-banner" role="status">
-        <span class="material-icons" aria-hidden="true">bolt</span>
+        <span class="material-icons hud-banner-icon" aria-hidden="true">bolt</span>
         <span class="hud-banner-text">{{ facade.t('lowQuotaNudgeBanner') }}</span>
         <button
           id="btn-low-quota-view-plans"
@@ -194,6 +194,15 @@
           (click)="facade.openBilling('PLANS')"
         >
           {{ facade.t('lowQuotaBuyBtn') }}
+        </button>
+        <button
+          id="btn-dismiss-low-quota-nudge"
+          type="button"
+          class="hud-banner-close-btn"
+          [attr.aria-label]="facade.t('dismissLowQuotaNudgeAria')"
+          (click)="facade.dismissLowQuotaNudge()"
+        >
+          <span class="material-icons" aria-hidden="true">close</span>
         </button>
       </div>
     }

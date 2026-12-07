@@ -14,6 +14,9 @@ import { LoungeShellStore } from './lounge-shell.store';
 /** Low-turns soft upsell threshold triggering a subtle non-blocking prompt in chat. */
 export const LOW_QUOTA_NUDGE_THRESHOLD = 2;
 
+/** Minimum interval between routine tab-visibility background quota syncs when daily reset has not yet passed. */
+export const LOUNGE_SILENT_REFRESH_COOLDOWN_MS = 60_000;
+
 function isStripeCancellationFailedError(err: unknown): boolean {
   return (
     typeof err === 'object' &&
@@ -35,14 +38,24 @@ export class LoungeAccountOptionsStore {
 
   private languageUpdateSeq = 0;
   private timezoneUpdateSeq = 0;
+  private resetSeq = 0;
+  private silentRefreshSeq = 0;
+  private lastSummarySyncAtMs = 0;
+  private silentRefreshPromise: Promise<void> | null = null;
 
   public readonly accountSummary = signal<LoungeAccountSummaryDto | null>(null);
   public readonly optionsSavedNotice = signal<string | null>(null);
+  private readonly lowQuotaNudgeDismissed = signal<boolean>(false);
   public readonly deleteAccountStep = signal<0 | 1 | 2>(0);
 
   /** Clears any transient options-saved confirmation toast notice. */
   public dismissOptionsSavedNotice(): void {
     this.optionsSavedNotice.set(null);
+  }
+
+  /** Dismisses the low-quota upsell banner until quota is replenished above the threshold or session resets. */
+  public dismissLowQuotaNudge(): void {
+    this.lowQuotaNudgeDismissed.set(true);
   }
   public readonly deleteConfirmIrreversible = signal<boolean>(false);
   public readonly deleteConfirmNoRefund = signal<boolean>(false);
@@ -78,6 +91,9 @@ export class LoungeAccountOptionsStore {
   });
 
   public readonly isLowQuotaNudge = computed(() => {
+    if (this.lowQuotaNudgeDismissed()) {
+      return false;
+    }
     const sub = this.accountSummary()?.subscription;
     return Boolean(sub && sub.remainingChatTurns > 0 && sub.remainingChatTurns <= LOW_QUOTA_NUDGE_THRESHOLD);
   });
@@ -88,6 +104,10 @@ export class LoungeAccountOptionsStore {
 
   /** Applies an authoritative account summary loaded during Lounge session hydration. */
   public applyHydratedSummary(summary: LoungeAccountSummaryDto, catalogTotal: number): void {
+    this.lastSummarySyncAtMs = Date.now();
+    if (summary.subscription.remainingChatTurns > LOW_QUOTA_NUDGE_THRESHOLD) {
+      this.lowQuotaNudgeDismissed.set(false);
+    }
     this.accountSummary.set({
       ...summary,
       totalGalleryCount: catalogTotal,
@@ -107,7 +127,57 @@ export class LoungeAccountOptionsStore {
 
   /** Synchronizes subscription bucket counters from Billing Hub responses. */
   public syncSubscriptionSummary(subscription: LoungeSubscription): void {
+    this.lastSummarySyncAtMs = Date.now();
+    if (subscription.remainingChatTurns > LOW_QUOTA_NUDGE_THRESHOLD) {
+      this.lowQuotaNudgeDismissed.set(false);
+    }
     this.accountSummary.update((prev) => (prev ? { ...prev, subscription } : prev));
+  }
+
+  /** Returns whether returning to the visible browser tab should trigger a silent quota sync. */
+  public shouldSyncSubscriptionOnVisibility(nowMs: number = Date.now()): boolean {
+    const sub = this.accountSummary()?.subscription;
+    if (!sub) {
+      return false;
+    }
+    const resetDueMs = Date.parse(sub.nextDailyResetAt);
+    if (Number.isFinite(resetDueMs) && nowMs >= resetDueMs) {
+      return true;
+    }
+    return nowMs - this.lastSummarySyncAtMs >= LOUNGE_SILENT_REFRESH_COOLDOWN_MS;
+  }
+
+  /**
+   * Silently re-fetches `/account/summary` in the background to pick up daily midnight rollovers or
+   * external purchases without interrupting user typing, scroll state, or surfacing error toasts.
+   */
+  public async refreshSubscriptionSummarySilently(): Promise<void> {
+    if (!this.accountSummary()) {
+      return;
+    }
+    if (this.silentRefreshPromise) {
+      return this.silentRefreshPromise;
+    }
+    const currentResetSeq = this.resetSeq;
+    const refreshSeq = ++this.silentRefreshSeq;
+    const run = (async () => {
+      try {
+        const summary = await this.accountPort.getAccountSummary();
+        if (currentResetSeq !== this.resetSeq || !this.accountSummary()) {
+          return;
+        }
+        this.syncSubscriptionSummary(summary.subscription);
+        this.syncGalleryTotals(summary.unlockedGalleryCount, summary.totalGalleryCount);
+      } catch {
+        // Fault-isolation: silent background quota sync never surfaces error toasts or blocks chat UX.
+      } finally {
+        if (this.silentRefreshSeq === refreshSeq) {
+          this.silentRefreshPromise = null;
+        }
+      }
+    })();
+    this.silentRefreshPromise = run;
+    return run;
   }
 
   /** Synchronizes gallery totals inside `accountSummary` when Gallery pages load. */
@@ -130,6 +200,11 @@ export class LoungeAccountOptionsStore {
     remainingChatTurns: number,
     subscription?: LoungeSubscription,
   ): void {
+    this.lastSummarySyncAtMs = Date.now();
+    const effectiveRemainingTurns = subscription?.remainingChatTurns ?? remainingChatTurns;
+    if (effectiveRemainingTurns > LOW_QUOTA_NUDGE_THRESHOLD) {
+      this.lowQuotaNudgeDismissed.set(false);
+    }
     this.accountSummary.update((prev) => {
       if (!prev) {
         return prev;
@@ -312,8 +387,12 @@ export class LoungeAccountOptionsStore {
   public reset(): void {
     this.languageUpdateSeq += 1;
     this.timezoneUpdateSeq += 1;
+    this.resetSeq += 1;
+    this.lastSummarySyncAtMs = 0;
+    this.silentRefreshPromise = null;
     this.accountSummary.set(null);
     this.optionsSavedNotice.set(null);
+    this.lowQuotaNudgeDismissed.set(false);
     this.closeDeleteAccountModal();
   }
 }

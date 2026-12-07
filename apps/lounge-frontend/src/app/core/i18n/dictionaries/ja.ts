@@ -113,6 +113,7 @@ export const LOUNGE_COPY_JA: LoungeLocaleCopy = {
   pastDueUpdateCardBtn: 'お支払い方法を更新',
   lowQuotaNudgeBanner: '残り会話回数が少なくなっています。追加チケットまたはスタンダードプランをご検討ください。',
   lowQuotaBuyBtn: 'プランを見る',
+  dismissLowQuotaNudgeAria: '残り回数のお知らせを閉じる',
   quotaCountdownHint: '次回リセット:',
   billingTitle: 'プラン・利用状況',
   billingSubtitle: '無料枠（毎日5回＋初回+20回）に加え、都度チケットや月額プランで{name}との会話枠を拡張できます',

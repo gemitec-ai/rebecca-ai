@@ -113,6 +113,7 @@ export interface LoungeLocaleCopy {
   readonly pastDueUpdateCardBtn: string;
   readonly lowQuotaNudgeBanner: string;
   readonly lowQuotaBuyBtn: string;
+  readonly dismissLowQuotaNudgeAria: string;
   readonly quotaCountdownHint: string;
   readonly billingTitle: string;
   readonly billingSubtitle: string;

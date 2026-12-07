@@ -1597,26 +1597,96 @@ dialog.lightbox-dialog::backdrop {
 }
 
 .low-quota-banner {
+  margin: 0 1rem 0.65rem;
+  padding: 0.55rem 0.7rem 0.55rem 0.9rem;
   background: rgba(124, 58, 237, 0.14);
   border: 1px solid var(--border-purple);
   color: var(--text-primary);
 }
 
+.hud-banner-icon {
+  flex-shrink: 0;
+  font-size: 1.15rem;
+  color: var(--gemitec-purple-light);
+}
+
 .hud-banner-text {
-  flex: 1;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: break-word;
+  word-break: normal;
+  text-wrap: pretty;
 }
 
 .hud-banner-btn {
-  min-height: 36px;
-  padding: 0.35rem 0.75rem;
+  position: relative;
+  min-block-size: 36px;
+  padding: 0.35rem 0.85rem;
   border-radius: 0.6rem;
   border: 1px solid var(--border-purple);
   background: var(--bg-surface-elevated);
   color: var(--text-primary);
-  font-size: 0.78rem;
+  font-size: 0.78125rem;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
+  flex-shrink: 0;
+  transition: border-color 0.18s ease, background-color 0.18s ease;
+}
+
+.hud-banner-btn:hover {
+  background: rgba(139, 92, 246, 0.18);
+  border-color: rgba(167, 139, 250, 0.55);
+}
+
+.hud-banner-btn:focus-visible {
+  outline: 2px solid var(--gemitec-purple-light);
+  outline-offset: 2px;
+}
+
+.hud-banner-close-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 28px;
+  min-block-size: 28px;
+  border: none;
+  border-radius: 0.5rem;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: color 0.18s ease, background-color 0.18s ease;
+}
+
+.hud-banner-close-btn .material-icons {
+  font-size: 1.125rem;
+  line-height: 1;
+}
+
+.hud-banner-close-btn:hover {
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.hud-banner-close-btn:focus-visible {
+  outline: 2px solid var(--gemitec-purple-light);
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  .hud-banner-close-btn::after {
+    content: '';
+    position: absolute;
+    inset: -8px;
+  }
+
+  .hud-banner-btn::after {
+    content: '';
+    position: absolute;
+    inset: -4px 0;
+  }
 }
 
 @media (max-width: 960px) {
@@ -1628,5 +1698,51 @@ dialog.lightbox-dialog::backdrop {
   .view-header {
     margin-bottom: 0.9rem;
     gap: 0.65rem;
+  }
+
+  .low-quota-banner {
+    margin: 0 0.75rem 0.55rem;
+  }
+}
+
+@media (max-width: 600px) {
+  .low-quota-banner {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: start;
+    column-gap: 0.45rem;
+    row-gap: 0.5rem;
+    padding: 0.65rem 0.7rem;
+  }
+
+  .low-quota-banner .hud-banner-icon {
+    grid-column: 1;
+    grid-row: 1;
+    font-size: 1.05rem;
+    margin-top: 0.12rem;
+  }
+
+  .low-quota-banner .hud-banner-text {
+    grid-column: 2;
+    grid-row: 1;
+    font-size: 0.75rem;
+    line-height: 1.48;
+  }
+
+  .low-quota-banner .hud-banner-close-btn {
+    grid-column: 3;
+    grid-row: 1;
+    min-inline-size: 26px;
+    min-block-size: 26px;
+    margin: -0.15rem -0.15rem 0 0;
+  }
+
+  .low-quota-banner .hud-banner-btn {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-self: end;
+    min-block-size: 32px;
+    padding: 0.3rem 0.85rem;
+    font-size: 0.75rem;
   }
 }

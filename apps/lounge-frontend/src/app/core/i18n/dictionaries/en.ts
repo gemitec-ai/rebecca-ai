@@ -113,6 +113,7 @@ export const LOUNGE_COPY_EN: LoungeLocaleCopy = {
   pastDueUpdateCardBtn: 'Update Card',
   lowQuotaNudgeBanner: 'Running low on turns. Add a Charge Ticket or upgrade to Standard to keep chatting.',
   lowQuotaBuyBtn: 'View Plans',
+  dismissLowQuotaNudgeAria: 'Dismiss low-turns notice',
   quotaCountdownHint: 'Next daily reset:',
   billingTitle: 'Plans & Usage',
   billingSubtitle: 'Expand your private conversations with {name} beyond Free (5/day + 20 welcome turns)',

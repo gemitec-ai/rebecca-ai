@@ -23,6 +23,7 @@ import {
   assertValidReconsentSubmission,
   assertValidSignUpConsent,
 } from '../validators/lounge-business.validator';
+import { LOUNGE_SILENT_REFRESH_COOLDOWN_MS } from '../stores/lounge-account-options.store';
 import { LoungeAuthService } from './lounge-auth.service';
 import { LoungeFacadeService } from './lounge-facade.service';
 import {
@@ -805,5 +806,241 @@ describe('LoungeFacadeService', () => {
         confirmedAdultOrParentalConsent: true,
       }),
     ).toThrow(/pre-checkout disclosures/);
+  });
+
+  it('tracks low-quota nudge boundaries (0, 1, 2, 3), keeps dismissal across turn decrements, and resets on replenishment or logout', async () => {
+    const facade = setupTestBed();
+    await facade.ready;
+    await facade.submitLoginWithX();
+    const currentSub = facade.accountSummary()?.subscription;
+    if (!currentSub) {
+      throw new Error('Expected hydrated account subscription');
+    }
+
+    // Above threshold (remainingChatTurns = 3): nudge stays hidden
+    facade.accountSummary.update((prev) =>
+      prev
+        ? {
+            ...prev,
+            subscription: { ...prev.subscription, remainingChatTurns: 3, dailyRemainingTurns: 3 },
+          }
+        : prev,
+    );
+    expect(facade.isLowQuotaNudge()).toBe(false);
+
+    // At threshold (remainingChatTurns = 2): nudge becomes visible
+    facade.accountSummary.update((prev) =>
+      prev
+        ? {
+            ...prev,
+            subscription: { ...prev.subscription, remainingChatTurns: 2, dailyRemainingTurns: 2 },
+          }
+        : prev,
+    );
+    expect(facade.isLowQuotaNudge()).toBe(true);
+
+    // Dismissing hides the nudge immediately and stays dismissed when remaining turns drops from 2 -> 1
+    facade.dismissLowQuotaNudge();
+    expect(facade.isLowQuotaNudge()).toBe(false);
+
+    sessionMock.sendMessage.mockResolvedValueOnce({
+      session: {
+        id: 'uid_fac_1',
+        uid: 'uid_fac_1',
+        title: 'Private Lounge',
+        messageCount: 2,
+        currentEmotion: 'HAPPY',
+        createdAt: '2026-11-24T00:00:00.000Z',
+        updatedAt: '2026-11-24T00:01:00.000Z',
+      },
+      userMessage: {
+        id: 'u_low_1',
+        sessionId: 'uid_fac_1',
+        uid: 'uid_fac_1',
+        role: 'USER',
+        content: 'hello',
+        emotion: 'NEUTRAL',
+        createdAt: '2026-11-24T00:01:00.000Z',
+      },
+      assistantMessage: {
+        id: 'a_low_1',
+        sessionId: 'uid_fac_1',
+        uid: 'uid_fac_1',
+        role: 'ASSISTANT',
+        content: 'hi',
+        emotion: 'HAPPY',
+        createdAt: '2026-11-24T00:01:01.000Z',
+      },
+      remainingChatTurns: 1,
+    });
+    await facade.sendMessage('hello');
+    expect(facade.accountSummary()?.subscription.remainingChatTurns).toBe(1);
+    expect(facade.isLowQuotaNudge()).toBe(false);
+
+    // Replenishing above threshold resets dismissal so dropping back to <= 2 surfaces it again
+    billingMock.getSubscriptionDetail.mockResolvedValueOnce({
+      subscription: { ...currentSub, remainingChatTurns: 10, purchasedRemainingTurns: 10 },
+      quotaBreakdown: {
+        dailyTurnQuota: 5,
+        dailyRemainingTurns: 0,
+        purchasedRemainingTurns: 10,
+        remainingChatTurns: 10,
+        activeLots: [],
+        nextDailyResetAt: null,
+        consumptionOrder: ['DAILY', 'LOT_FIFO'],
+        phase2EuWithdrawalEligible: false,
+      },
+    });
+    await facade.openBilling('SUBSCRIPTION');
+    expect(facade.isLowQuotaNudge()).toBe(false);
+
+    facade.accountSummary.update((prev) =>
+      prev
+        ? {
+            ...prev,
+            subscription: { ...prev.subscription, remainingChatTurns: 1, dailyRemainingTurns: 1 },
+          }
+        : prev,
+    );
+    expect(facade.isLowQuotaNudge()).toBe(true);
+
+    // Quota exhausted (0): low-quota nudge hides cleanly in favor of quota-exhausted banner
+    facade.accountSummary.update((prev) =>
+      prev
+        ? {
+            ...prev,
+            subscription: { ...prev.subscription, remainingChatTurns: 0, dailyRemainingTurns: 0 },
+          }
+        : prev,
+    );
+    expect(facade.isLowQuotaNudge()).toBe(false);
+
+    // Dismissing then logging out clears dismissal state cleanly for the next login
+    facade.accountSummary.update((prev) =>
+      prev
+        ? {
+            ...prev,
+            subscription: { ...prev.subscription, remainingChatTurns: 2, dailyRemainingTurns: 2 },
+          }
+        : prev,
+    );
+    facade.dismissLowQuotaNudge();
+    expect(facade.isLowQuotaNudge()).toBe(false);
+
+    await facade.logout();
+    accountMock.getAccountSummary.mockResolvedValueOnce({
+      user: baseUser,
+      subscription: { ...currentSub, remainingChatTurns: 2, dailyRemainingTurns: 2 },
+      persona: runtimeConfig.persona,
+      unlockedGalleryCount: 0,
+      totalGalleryCount: 0,
+      appVersion: 'v1.46.0',
+    });
+    await facade.submitLoginWithX();
+    expect(facade.isLowQuotaNudge()).toBe(true);
+  });
+
+  it('evaluates visibility cooldown and nextDailyResetAt boundaries and deduplicates silent quota refreshes', async () => {
+    const facade = setupTestBed();
+    await facade.ready;
+
+    // Unauthenticated shell never schedules visibility sync
+    expect(facade.shouldSyncSubscriptionOnVisibility(Date.now())).toBe(false);
+    await facade.refreshSubscriptionSummarySilently();
+    expect(accountMock.getAccountSummary).not.toHaveBeenCalled();
+
+    const baseNow = Date.parse('2026-12-06T23:55:00.000Z');
+    const dateNowSpy = jest.spyOn(Date, 'now').mockReturnValue(baseNow);
+    const futureResetIso = '2026-12-07T00:00:00.000Z';
+    try {
+      accountMock.getAccountSummary.mockResolvedValueOnce({
+        user: baseUser,
+        subscription: {
+          ...baseSubscription,
+          remainingChatTurns: 0,
+          dailyRemainingTurns: 0,
+          purchasedRemainingTurns: 0,
+          nextDailyResetAt: futureResetIso,
+        },
+        persona: runtimeConfig.persona,
+        unlockedGalleryCount: 0,
+        totalGalleryCount: 0,
+        appVersion: 'v1.46.0',
+      });
+      await facade.submitLoginWithX();
+      accountMock.getAccountSummary.mockClear();
+
+      // Within cooldown before nextDailyResetAt: false at N-1, true at exact N
+      expect(facade.shouldSyncSubscriptionOnVisibility(baseNow + LOUNGE_SILENT_REFRESH_COOLDOWN_MS - 1)).toBe(
+        false,
+      );
+      expect(facade.shouldSyncSubscriptionOnVisibility(baseNow + LOUNGE_SILENT_REFRESH_COOLDOWN_MS)).toBe(
+        true,
+      );
+      // Even 1ms after nextDailyResetAt: true immediately regardless of cooldown
+      expect(facade.shouldSyncSubscriptionOnVisibility(Date.parse(futureResetIso))).toBe(true);
+
+      // Concurrent silent refreshes collapse into one network call and update quota without loading/error chrome
+      let resolveRefresh!: (summary: LoungeAccountSummaryDto) => void;
+      accountMock.getAccountSummary.mockImplementationOnce(
+        () =>
+          new Promise<LoungeAccountSummaryDto>((resolve) => {
+            resolveRefresh = resolve;
+          }),
+      );
+      const p1 = facade.refreshSubscriptionSummarySilently();
+      const p2 = facade.refreshSubscriptionSummarySilently();
+      expect(accountMock.getAccountSummary).toHaveBeenCalledTimes(1);
+      expect(facade.isLoading()).toBe(false);
+
+      resolveRefresh({
+        user: baseUser,
+        subscription: {
+          ...baseSubscription,
+          remainingChatTurns: 5,
+          dailyRemainingTurns: 5,
+          purchasedRemainingTurns: 0,
+          nextDailyResetAt: '2026-12-08T00:00:00.000Z',
+        },
+        persona: runtimeConfig.persona,
+        unlockedGalleryCount: 2,
+        totalGalleryCount: 5,
+        appVersion: 'v1.46.0',
+      });
+      await Promise.all([p1, p2]);
+      expect(facade.accountSummary()?.subscription.remainingChatTurns).toBe(5);
+      expect(facade.isQuotaExhausted()).toBe(false);
+      expect(facade.errorMessage()).toBeNull();
+
+      // Transient network failures stay silent without triggering error toast
+      accountMock.getAccountSummary.mockRejectedValueOnce(new Error('Offline'));
+      await facade.refreshSubscriptionSummarySilently();
+      expect(facade.errorMessage()).toBeNull();
+      expect(facade.accountSummary()?.subscription.remainingChatTurns).toBe(5);
+
+      // In-flight silent refresh resolving after logout never resurrects accountSummary
+      let resolvePostLogout!: (summary: LoungeAccountSummaryDto) => void;
+      accountMock.getAccountSummary.mockImplementationOnce(
+        () =>
+          new Promise<LoungeAccountSummaryDto>((resolve) => {
+            resolvePostLogout = resolve;
+          }),
+      );
+      const inflight = facade.refreshSubscriptionSummarySilently();
+      await facade.logout();
+      expect(facade.accountSummary()).toBeNull();
+      resolvePostLogout({
+        user: baseUser,
+        subscription: baseSubscription,
+        persona: runtimeConfig.persona,
+        unlockedGalleryCount: 0,
+        totalGalleryCount: 0,
+        appVersion: 'v1.46.0',
+      });
+      await inflight;
+      expect(facade.accountSummary()).toBeNull();
+    } finally {
+      dateNowSpy.mockRestore();
+    }
   });
 });

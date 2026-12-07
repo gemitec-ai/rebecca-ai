@@ -113,6 +113,7 @@ export const LOUNGE_COPY_ES: LoungeLocaleCopy = {
   pastDueUpdateCardBtn: 'Actualizar Tarjeta',
   lowQuotaNudgeBanner: 'Quedan pocos turnos. Añade un Ticket o suscríbete al plan Standard para seguir conversando.',
   lowQuotaBuyBtn: 'Ver Planes',
+  dismissLowQuotaNudgeAria: 'Cerrar aviso de turnos restantes',
   quotaCountdownHint: 'Próximo reinicio:',
   billingTitle: 'Planes y Uso',
   billingSubtitle: 'Amplía tus charlas privadas con {name} más allá de Gratis (5/día + 20 iniciales)',

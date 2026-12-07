@@ -113,6 +113,7 @@ export const LOUNGE_COPY_DE: LoungeLocaleCopy = {
   pastDueUpdateCardBtn: 'Karte aktualisieren',
   lowQuotaNudgeBanner: 'Wenige Nachrichten übrig. Laden Sie ein Charge-Ticket auf oder wechseln Sie auf Standard.',
   lowQuotaBuyBtn: 'Tarife ansehen',
+  dismissLowQuotaNudgeAria: 'Hinweis zu verbleibenden Nachrichten schließen',
   quotaCountdownHint: 'Nächster Reset:',
   billingTitle: 'Tarife & Nutzung',
   billingSubtitle: 'Erweitern Sie Ihre Gespräche mit {name} über Free (5/Tag + 20 Willkommensnachrichten) hinaus',

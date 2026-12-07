@@ -425,6 +425,21 @@ export class LoungeFacadeService {
     this.galleryStore.dismissUnlockedGalleryNotice();
   }
 
+  /** Dismisses the low-quota soft upsell banner inside Chat view. */
+  public dismissLowQuotaNudge(): void {
+    this.accountStore.dismissLowQuotaNudge();
+  }
+
+  /** Returns whether returning to a visible browser tab should sync account quota silently. */
+  public shouldSyncSubscriptionOnVisibility(nowMs?: number): boolean {
+    return this.accountStore.shouldSyncSubscriptionOnVisibility(nowMs);
+  }
+
+  /** Silently refreshes subscription quota counters in the background without blocking chat UI. */
+  public refreshSubscriptionSummarySilently(): Promise<void> {
+    return this.accountStore.refreshSubscriptionSummarySilently();
+  }
+
   /** Returns whether the given Bot asset ID was unlocked during the active session turn. */
   public isNewlyUnlockedAsset(assetId?: string): boolean {
     return this.galleryStore.isNewlyUnlockedAsset(assetId);

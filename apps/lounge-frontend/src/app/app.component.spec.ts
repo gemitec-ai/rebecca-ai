@@ -24,6 +24,8 @@ import {
   AppComponent,
   LOUNGE_BILLING_TOAST_DURATION_MS,
   LOUNGE_BILLING_TOAST_EXIT_MS,
+  LOUNGE_DAILY_RESET_JITTER_MAX_MS,
+  LOUNGE_DAILY_RESET_JITTER_MIN_MS,
   LOUNGE_ERROR_TOAST_DURATION_MS,
   LOUNGE_ERROR_TOAST_EXIT_MS,
   LOUNGE_OPTIONS_TOAST_DURATION_MS,
@@ -2315,6 +2317,142 @@ describe('Rebecca Private Lounge Root Shell (AppComponent)', () => {
     expect(facade.composerDraft()).toBe('送信失敗時の復元確認');
     expect(textarea.value).toBe('送信失敗時の復元確認');
     failSpy.mockRestore();
+  });
+
+  it('allows dismissing #chat-low-quota-nudge with #btn-dismiss-low-quota-nudge and persists dismissal across view switches', async () => {
+    await facade.submitLoginWithX();
+    facade.accountSummary.update((prev) =>
+      prev
+        ? {
+            ...prev,
+            subscription: { ...prev.subscription, remainingChatTurns: 2, dailyRemainingTurns: 2 },
+          }
+        : prev,
+    );
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('#chat-low-quota-nudge')).toBeTruthy();
+    const dismissBtn = query<HTMLButtonElement>('#btn-dismiss-low-quota-nudge');
+    expect(dismissBtn.getAttribute('aria-label')).toBe(facade.t('dismissLowQuotaNudgeAria'));
+
+    dismissBtn.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('#chat-low-quota-nudge')).toBeNull();
+
+    // Navigating across views keeps both the nudge dismissed and .topbar-title fixed at brandName
+    for (const view of ['GALLERY', 'BILLING', 'OPTIONS', 'CHAT'] as const) {
+      facade.navigateTo(view);
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(query<HTMLElement>('.topbar-title').textContent?.trim()).toBe('Rebecca Private Lounge');
+    }
+    expect(fixture.nativeElement.querySelector('#chat-low-quota-nudge')).toBeNull();
+  });
+
+  it('silently refreshes quota on visibilitychange return and after nextDailyResetAt + jitter timer', async () => {
+    await facade.submitLoginWithX();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    jest.useFakeTimers();
+    const initialNow = Date.parse('2026-12-06T23:59:50.000Z');
+    jest.setSystemTime(initialNow);
+
+    const visibilityDescriptor = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+    const baseSummary = await fakeBff.getAccountSummary();
+    const summarySpy = jest.spyOn(fakeBff, 'getAccountSummary');
+    try {
+      facade.accountSummary.update((prev) =>
+        prev
+          ? {
+              ...prev,
+              subscription: {
+                ...prev.subscription,
+                remainingChatTurns: 0,
+                dailyRemainingTurns: 0,
+                purchasedRemainingTurns: 0,
+                nextDailyResetAt: '2026-12-07T00:00:00.000Z',
+              },
+            }
+          : prev,
+      );
+      fixture.detectChanges();
+      summarySpy.mockClear();
+
+      expect(query<HTMLElement>('#chat-quota-exhausted-banner')).toBeTruthy();
+      expect(query<HTMLTextAreaElement>('#chat-composer-input').disabled).toBe(true);
+
+      // 1. Before nextDailyResetAt (+0ms .. 10s + minJitter-1ms), one-shot timer must NOT fire early
+      jest.advanceTimersByTime(10_000 + LOUNGE_DAILY_RESET_JITTER_MIN_MS - 1);
+      expect(summarySpy).not.toHaveBeenCalled();
+
+      // Prepare rolled-over quota for when timer completes jitter window
+      summarySpy.mockResolvedValueOnce({
+        ...baseSummary,
+        subscription: {
+          ...baseSummary.subscription,
+          remainingChatTurns: 5,
+          dailyTurnQuota: 5,
+          dailyRemainingTurns: 5,
+          purchasedRemainingTurns: 0,
+          nextDailyResetAt: '2026-12-08T00:00:00.000Z',
+        },
+      });
+      jest.advanceTimersByTime(LOUNGE_DAILY_RESET_JITTER_MAX_MS);
+      await flushMicrotasks();
+      fixture.detectChanges();
+
+      expect(summarySpy).toHaveBeenCalledTimes(1);
+      expect(query<HTMLElement>('#topbar-turns-value').textContent?.trim()).toMatch(/^5\s/);
+      expect(fixture.nativeElement.querySelector('#chat-quota-exhausted-banner')).toBeNull();
+      expect(query<HTMLTextAreaElement>('#chat-composer-input').disabled).toBe(false);
+
+      // 2. Hidden tab visibilitychange does nothing; visible return within cooldown does nothing
+      summarySpy.mockClear();
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(summarySpy).not.toHaveBeenCalled();
+
+      // Visible return once nextDailyResetAt has passed triggers silent refresh immediately
+      jest.setSystemTime(Date.parse('2026-12-08T00:00:01.000Z'));
+      summarySpy.mockResolvedValueOnce({
+        ...baseSummary,
+        subscription: {
+          ...baseSummary.subscription,
+          remainingChatTurns: 100,
+          dailyTurnQuota: 100,
+          dailyRemainingTurns: 100,
+          purchasedRemainingTurns: 0,
+          nextDailyResetAt: '2026-12-09T00:00:00.000Z',
+        },
+      });
+      document.dispatchEvent(new Event('visibilitychange'));
+      await flushMicrotasks();
+      fixture.detectChanges();
+
+      expect(summarySpy).toHaveBeenCalledTimes(1);
+      expect(query<HTMLElement>('#topbar-turns-value').textContent?.trim()).toMatch(/^100\s/);
+
+      // Unauthenticated visibilitychange after logout triggers no API calls
+      summarySpy.mockClear();
+      await facade.logout();
+      await flushMicrotasks();
+      fixture.detectChanges();
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(summarySpy).not.toHaveBeenCalled();
+    } finally {
+      if (visibilityDescriptor) {
+        Object.defineProperty(document, 'visibilityState', visibilityDescriptor);
+      } else {
+        delete (document as unknown as { visibilityState?: unknown }).visibilityState;
+      }
+      summarySpy.mockRestore();
+      jest.useRealTimers();
+    }
   });
 });
 

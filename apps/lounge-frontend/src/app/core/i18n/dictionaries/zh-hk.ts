@@ -113,6 +113,7 @@ export const LOUNGE_COPY_ZH_HK: LoungeLocaleCopy = {
   pastDueUpdateCardBtn: '更新付款方式',
   lowQuotaNudgeBanner: '剩餘對話次數偏低。歡迎購買儲值票券或升級標準方案繼續暢聊。',
   lowQuotaBuyBtn: '查看方案',
+  dismissLowQuotaNudgeAria: '關閉剩餘次數提醒',
   quotaCountdownHint: '下次重設：',
   billingTitle: '方案與使用狀態',
   billingSubtitle: '在免費額度（每日5次＋註冊首贈20次）之外，彈性擴充與 {name} 的專屬對話空間',

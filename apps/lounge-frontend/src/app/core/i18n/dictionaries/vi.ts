@@ -113,6 +113,7 @@ export const LOUNGE_COPY_VI: LoungeLocaleCopy = {
   pastDueUpdateCardBtn: 'Cập nhật thẻ',
   lowQuotaNudgeBanner: 'Số lượt trò chuyện sắp hết. Thêm vé hoặc nâng cấp gói Standard để tiếp tục.',
   lowQuotaBuyBtn: 'Xem gói',
+  dismissLowQuotaNudgeAria: 'Đóng thông báo sắp hết lượt',
   quotaCountdownHint: 'Đặt lại kế tiếp:',
   billingTitle: 'Gói & Hạn mức',
   billingSubtitle: 'Mở rộng trò chuyện riêng với {name} ngoài gói Miễn phí (5/ngày + 20 lượt chào mừng)',

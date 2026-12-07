@@ -113,6 +113,7 @@ export const LOUNGE_COPY_TH: LoungeLocaleCopy = {
   pastDueUpdateCardBtn: 'อัปเดตบัตร',
   lowQuotaNudgeBanner: 'สิทธิ์สนทนาใกล้หมดแล้ว ซื้อตั๋วเพิ่มหรืออัปเกรดเป็น Standard เพื่อคุยต่อได้เลย',
   lowQuotaBuyBtn: 'ดูแพ็กเกจ',
+  dismissLowQuotaNudgeAria: 'ปิดการแจ้งเตือนสิทธิ์สนทนาใกล้หมด',
   quotaCountdownHint: 'รีเซ็ตถัดไป:',
   billingTitle: 'แพ็กเกจและการใช้งาน',
   billingSubtitle: 'ขยายสิทธิ์คุยส่วนตัวกับ {name} เพิ่มจากแพ็กเกจฟรี (5/วัน + โบนัสเริ่มต้น 20 ครั้ง)',
