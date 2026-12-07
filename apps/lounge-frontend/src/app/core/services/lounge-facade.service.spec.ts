@@ -566,7 +566,7 @@ describe('LoungeFacadeService', () => {
       for (const value of Object.values(dict)) {
         expect(value.trim().length).toBeGreaterThan(0);
       }
-      expect(dict.billingStandardDesc).toMatch(/3/);
+      expect(dict.billingStandardDesc).toMatch(/50/);
       expect(dict.subExpiringSoonWarning).toContain('{name}');
       if (locale !== 'en') {
         expect(dict.newGalleryBadge).not.toBe('NEW GALLERY');

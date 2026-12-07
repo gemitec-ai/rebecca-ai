@@ -91,10 +91,10 @@ class InMemoryBillingAppFake
     tier: 'STANDARD',
     status: 'ACTIVE',
     billingCurrency: 'JPY',
-    dailyTurnQuota: 100,
-    dailyRemainingTurns: 80,
+    dailyTurnQuota: 50,
+    dailyRemainingTurns: 40,
     purchasedRemainingTurns: 100,
-    remainingChatTurns: 180,
+    remainingChatTurns: 140,
     earliestLotExpiresAt: '2026-12-01T00:00:00.000Z',
     lastDailyResetAt: '2026-11-24T00:00:00.000Z',
     lastQuotaResetTimezone: 'Asia/Tokyo',
@@ -144,9 +144,9 @@ class InMemoryBillingAppFake
         productId: 'STANDARD_MONTHLY',
         mode: 'subscription',
         currency: 'JPY',
-        unitAmountMinor: 1980,
-        formattedPrice: '¥1,980',
-        grantedTurns: 100,
+        unitAmountMinor: 1500,
+        formattedPrice: '¥1,500',
+        grantedTurns: 50,
         validityDays: null,
         taxInclusive: true,
         promotionCodesAllowed: false,
@@ -162,7 +162,7 @@ class InMemoryBillingAppFake
       chargeId: 'ch_ord_001',
       productId: 'STANDARD_MONTHLY',
       status: 'COMPLETED',
-      amountMinor: 1980,
+      amountMinor: 1500,
       refundedAmountMinor: 0,
       currency: 'JPY',
       createdAt: '2026-11-24T01:00:00.000Z',
@@ -443,7 +443,7 @@ class InMemoryBillingAppFake
     return {
       withdrawnAt: '2026-11-24T02:00:00.000Z',
       refundId: 're_mock_1',
-      refundedAmountMinor: 1980,
+      refundedAmountMinor: 1500,
       currency: 'JPY',
       revokedTurns: 20,
       confirmationChannel: 'STRIPE_RECEIPT_AND_IN_APP',
@@ -687,7 +687,7 @@ describe('BillingHubComponent, PreCheckoutModalComponent & AppComponent Billing 
     expect(query<HTMLElement>('#sub-tier-value').textContent?.trim()).toBe(facade.t('tierStandardLabel'));
     expect(query<HTMLElement>('#sub-tier-value').getAttribute('data-tier')).toBe('STANDARD');
     expect(query<HTMLElement>('#sub-status-value').getAttribute('data-status')).toBe('ACTIVE');
-    expect(query<HTMLElement>('#sub-daily-bucket-value').textContent).toContain('80 / 100');
+    expect(query<HTMLElement>('#sub-daily-bucket-value').textContent).toContain('40 / 50');
     expect(query<HTMLElement>('#billing-expiring-lot-warning')).toBeTruthy();
 
     query<HTMLButtonElement>('#btn-portal-payment-method').click();
@@ -715,7 +715,7 @@ describe('BillingHubComponent, PreCheckoutModalComponent & AppComponent Billing 
     fixture.detectChanges();
 
     const rowsText = fixture.nativeElement.textContent ?? '';
-    expect(rowsText).toMatch(/[¥￥]1,980/);
+    expect(rowsText).toMatch(/[¥￥]1,500/);
     expect(rowsText).toContain('$3.50');
 
     // Cursor load more orders appends remaining rows cleanly

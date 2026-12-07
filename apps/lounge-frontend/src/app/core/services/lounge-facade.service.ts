@@ -195,7 +195,7 @@ export class LoungeFacadeService {
     return this.shell.getProductTitle(productId);
   }
 
-  /** Formats localized product price (`¥1,980/月` vs `¥500`). */
+  /** Formats localized product price (`¥1,500/月` vs `¥500`). */
   public formatProductPrice(
     product: Pick<LoungeBillingProductDto, 'mode' | 'formattedPrice'>,
   ): string {
