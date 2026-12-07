@@ -1953,6 +1953,35 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
       expect(enWithSearch).toContain('search_web');
       expect(enNoSearch).toContain('Search Budget Reached');
 
+      // Content safety & PG-13 romance boundary + graceful deflection rules (JA/EN)
+      expect(jaWithSearch).toContain('【コンテンツ健全性・R-18境界ルール（絶対遵守）】');
+      expect(jaWithSearch).toContain('【R-18要求の「やんわりいなす」対応原則】');
+      expect(jaWithSearch).toContain(persona.metadata.localizedTone.ja);
+      expect(jaWithSearch).toContain(persona.metadata.userCallsign.ja);
+      expect(enWithSearch).toContain('[Content Safety & PG-13 Romance Boundary (Strict Compliance)]');
+      expect(enWithSearch).toContain('[Graceful In-Character Deflection Protocol]');
+      expect(enWithSearch).toContain(persona.metadata.localizedTone.en);
+      expect(enWithSearch).toContain(persona.metadata.userCallsign.en);
+
+      // Character-agnostic parameterization check (no hardcoded persona lore leaked)
+      const customGuidelinesJa = buildLoungeChannelGuidelines(
+        {
+          metadata: {
+            ...persona.metadata,
+            displayName: 'カスタム機',
+            englishName: 'CustomUnit',
+            userCallsign: { ja: 'ユーザー殿', en: 'Traveler' },
+            localizedTone: { ja: '丁寧な執事口調', en: 'composed butler tone' },
+          },
+        },
+        'ja',
+        'ja',
+        true,
+      );
+      expect(customGuidelinesJa).toContain('ユーザー殿');
+      expect(customGuidelinesJa).toContain('丁寧な執事口調');
+      expect(customGuidelinesJa).not.toContain('レベッカ');
+
       const embedderMock = jest.fn(async () => [0.25, 0.5]);
       const composedEn = await composeLoungeDialoguePrompt({
         input: {
@@ -2086,6 +2115,7 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
         embedQuery: embedderMock,
       });
       expect(composedJa.systemInstruction).toContain('プライベートラウンジ');
+      expect(composedJa.systemInstruction).toContain('【コンテンツ健全性・R-18境界ルール（絶対遵守）】');
       expect(composedJa.systemInstruction).toContain('【1対1 対話ダイナミクス・自然なキャッチボール原則】');
       expect(
         composedJa.systemInstruction.indexOf('【1対1 対話ダイナミクス・自然なキャッチボール原則】'),
