@@ -94,10 +94,15 @@ test.describe('Private Lounge CUJ 01: Scroll-Gated Onboarding, Empty States, Cha
     await expect(page.locator('#options-view')).toBeVisible({ timeout: 10000 });
     await expect(page.locator('#chk-analytics-optin')).toHaveCount(0);
 
+    const langTriggerLabel = page.locator('#options-lang-dropdown .dropdown-label-text');
+    const currentLangLabel = (await langTriggerLabel.textContent()) ?? '';
+    const nextLangLabel = currentLangLabel.includes('English') ? '日本語 (JA)' : 'English (EN)';
+    const nextLangPattern = nextLangLabel.includes('English') ? /English/ : /日本語/;
+
     await page.locator('#options-lang-dropdown .dropdown-trigger').click();
     await page
       .locator('#options-lang-dropdown [role="option"]')
-      .filter({ hasText: 'English' })
+      .filter({ hasText: nextLangLabel })
       .click();
     await expect(page.locator('#options-saved-banner')).toBeVisible({ timeout: 10000 });
     await page.screenshot({ path: 'screenshots/lounge_03_options_saved.png' });
@@ -108,7 +113,7 @@ test.describe('Private Lounge CUJ 01: Scroll-Gated Onboarding, Empty States, Cha
 
     await page.locator('#btn-hamburger').click();
     await page.locator('#nav-btn-options').click();
-    await expect(page.locator('#options-lang-dropdown .dropdown-label-text')).toHaveText(/English/, {
+    await expect(langTriggerLabel).toHaveText(nextLangPattern, {
       timeout: 10000,
     });
 
