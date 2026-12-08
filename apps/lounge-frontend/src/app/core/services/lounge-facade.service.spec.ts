@@ -1156,4 +1156,119 @@ describe('LoungeFacadeService', () => {
       URL.revokeObjectURL = origRevoke;
     }
   });
+
+  it('reconciles server-persisted turns on status-0 mobile sleep disconnect and acquires/releases Screen Wake Lock', async () => {
+    const facade = setupTestBed();
+    await facade.ready;
+    await facade.submitLoginWithX();
+
+    const releaseSpy = jest.fn<Promise<void>, []>().mockResolvedValue(undefined);
+    const requestWakeLockSpy = jest
+      .fn<Promise<{ release: () => Promise<void> }>, [string]>()
+      .mockResolvedValue({ release: releaseSpy });
+    const origWakeLock = Object.getOwnPropertyDescriptor(navigator, 'wakeLock');
+    Object.defineProperty(navigator, 'wakeLock', {
+      value: { request: requestWakeLockSpy },
+      configurable: true,
+    });
+
+    try {
+      sessionMock.sendMessage.mockRejectedValueOnce(
+        new LoungeClientApiError(0, 'Network request failed'),
+      );
+      sessionMock.getSession.mockResolvedValueOnce({
+        id: 'uid_fac_1',
+        uid: 'uid_fac_1',
+        title: 'Private Lounge',
+        messageCount: 2,
+        currentEmotion: 'HAPPY',
+        createdAt: '2026-11-24T00:00:00.000Z',
+        updatedAt: '2026-12-08T10:00:05.000Z',
+      });
+      sessionMock.listMessages.mockResolvedValueOnce({
+        data: [
+          {
+            id: 'u_reconciled_1',
+            sessionId: 'uid_fac_1',
+            uid: 'uid_fac_1',
+            role: 'USER',
+            content: 'Lunch calories?',
+            emotion: 'NEUTRAL',
+            createdAt: '2026-12-08T10:00:00.000Z',
+          },
+          {
+            id: 'a_reconciled_1',
+            sessionId: 'uid_fac_1',
+            uid: 'uid_fac_1',
+            role: 'ASSISTANT',
+            content: 'Looks like around 650 kcal!',
+            emotion: 'HAPPY',
+            createdAt: '2026-12-08T10:00:05.000Z',
+          },
+        ],
+        meta: { page: 1, limit: 20, totalItems: 2, hasMore: false, nextCursor: null },
+      });
+
+      await facade.sendMessage('Lunch calories?');
+
+      expect(requestWakeLockSpy).toHaveBeenCalledWith('screen');
+      expect(releaseSpy).toHaveBeenCalledTimes(1);
+      expect(facade.errorMessage()).toBeNull();
+      expect(facade.composerDraft()).toBe('');
+      expect(facade.messages().map((m) => m.id)).toEqual(['u_reconciled_1', 'a_reconciled_1']);
+      expect(facade.messagesTotalItems()).toBe(2);
+    } finally {
+      if (origWakeLock) {
+        Object.defineProperty(navigator, 'wakeLock', origWakeLock);
+      } else {
+        delete (navigator as unknown as Record<string, unknown>)['wakeLock'];
+      }
+    }
+  });
+
+  it('rolls back draft on status-0 disconnect only when bounded reconcile finds no persisted turn, and syncs on resume after cooldown', async () => {
+    jest.useFakeTimers();
+    try {
+      const facade = setupTestBed();
+      await facade.ready;
+      await facade.submitLoginWithX();
+
+      sessionMock.sendMessage.mockRejectedValueOnce(
+        new LoungeClientApiError(0, 'Network request failed'),
+      );
+      sessionMock.listMessages.mockResolvedValue({
+        data: [],
+        meta: { page: 1, limit: 20, totalItems: 0, hasMore: false, nextCursor: null },
+      });
+
+      const sendPromise = facade.sendMessage('Lost before reaching server');
+      await jest.advanceTimersByTimeAsync(10_000);
+      await sendPromise;
+
+      expect(facade.composerDraft()).toBe('Lost before reaching server');
+      expect(facade.messages()).toEqual([]);
+      expect(facade.errorMessage()).toBeTruthy();
+
+      // Resume sync after cooldown picks up newly persisted server turns silently
+      sessionMock.listMessages.mockResolvedValueOnce({
+        data: [
+          {
+            id: 'u_resume_1',
+            sessionId: 'uid_fac_1',
+            uid: 'uid_fac_1',
+            role: 'USER',
+            content: 'From another wake',
+            emotion: 'NEUTRAL',
+            createdAt: '2026-12-08T10:10:00.000Z',
+          },
+        ],
+        meta: { page: 1, limit: 20, totalItems: 1, hasMore: false, nextCursor: null },
+      });
+      await facade.syncLatestChatOnResume(Date.now() + 5_000);
+      expect(facade.messages().map((m) => m.id)).toEqual(['u_resume_1']);
+      expect(facade.messagesTotalItems()).toBe(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });

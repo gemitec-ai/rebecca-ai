@@ -445,6 +445,11 @@ export class LoungeFacadeService {
     return this.accountStore.refreshSubscriptionSummarySilently();
   }
 
+  /** Silently reconciles latest chat messages when returning from mobile sleep or background tab. */
+  public syncLatestChatOnResume(nowMs?: number): Promise<void> {
+    return this.chatStore.syncLatestMessagesOnResume(nowMs);
+  }
+
   /** Returns whether the given Bot asset ID was unlocked during the active session turn. */
   public isNewlyUnlockedAsset(assetId?: string): boolean {
     return this.galleryStore.isNewlyUnlockedAsset(assetId);

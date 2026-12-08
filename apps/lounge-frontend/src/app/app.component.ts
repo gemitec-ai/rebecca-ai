@@ -277,6 +277,9 @@ export class AppComponent {
     if (this.facade.shouldSyncSubscriptionOnVisibility()) {
       void this.facade.refreshSubscriptionSummarySilently();
     }
+    if (this.facade.activeView() === 'CHAT') {
+      void this.facade.syncLatestChatOnResume();
+    }
   }
 
   /**
