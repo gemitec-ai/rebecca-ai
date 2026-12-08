@@ -305,6 +305,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Upstream AI provider is transiently rate-limited or unavailable (`AI_TEMPORARILY_UNAVAILABLE`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
   /attachments/{attachmentId}/image:
     get:
