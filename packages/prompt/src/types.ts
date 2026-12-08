@@ -34,7 +34,11 @@ export type TimeContextPeriod =
  */
 export interface PromptTimeResolver {
   getZonedDateParts(date?: Date, timezone?: string): ZonedDateParts;
-  formatZonedDateTime(isoOrDate?: string | Date | null, timezone?: string): string;
+  formatZonedDateTime(
+    isoOrDate?: string | Date | null,
+    timezone?: string,
+    lang?: 'ja' | 'en',
+  ): string;
 }
 
 /**
