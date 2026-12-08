@@ -11,7 +11,7 @@ import { computeCosineSimilarity } from '../repositories/loungeSession.repositor
 
 /**
  * Vector candidate searcher querying `collections.images` (excluding recent session illustrations)
- * for Stage 2 of the 3-stage autonomous image-matching pipeline.
+ * for Stage 1 of the 2-stage top-1 autonomous image-matching pipeline.
  */
 export class FirestoreBotImageVectorSearchAdapter implements IBotImageAssetSearchPort {
   constructor(
@@ -22,11 +22,11 @@ export class FirestoreBotImageVectorSearchAdapter implements IBotImageAssetSearc
     private readonly isEmulator: boolean = false,
   ) {}
 
-  /** Returns top semantic illustration candidates above `similarityThreshold` not in `excludeAssetIds`. */
+  /** Returns top semantic illustration candidates above `similarityThreshold` not in `excludeAssetIds` (defaults to top-1). */
   public async findCandidateImages(
     searchQuery: string,
     excludeAssetIds: ReadonlySet<string>,
-    limit = 3,
+    limit = 1,
   ): Promise<MatchedBotImageAsset[]> {
     const queryVector = await this.embeddingPort.embedQuery(searchQuery.trim().slice(0, 300));
     if (queryVector.length === 0) {

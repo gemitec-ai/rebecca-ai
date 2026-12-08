@@ -38,24 +38,7 @@ export interface IPublicXMemoryReadPort {
 }
 
 /**
- * Hexagonal port for classifying the assistant's post-reply emotional state for avatar expressions.
- */
-export interface ILoungeEmotionClassifierPort {
-  /**
-   * Selects the matching Lounge avatar expression emotion for a completed turn and reports token usage.
-   *
-   * @throws Error When the classifier returns malformed or unrecognized JSON output.
-   */
-  classifyEmotion(input: {
-    readonly userPrompt: string;
-    readonly thought: string;
-    readonly replyText: string;
-    readonly onTokenUsage?: (usage: LoungeTokenUsage) => void;
-  }): Promise<LoungeEmotionState>;
-}
-
-/**
- * Matched Bot illustration candidate (`images` collection) returned during 3-stage image matching.
+ * Matched Bot illustration candidate (`images` collection) returned during 2-stage image matching.
  */
 export interface MatchedBotImageAsset {
   readonly assetId: string;
@@ -77,24 +60,13 @@ export interface IBotImageAssetSearchPort {
 }
 
 /**
- * Hexagonal port performing LLM Stage 1 query inference and Stage 3 semantic image relevance verification.
+ * Hexagonal port performing single-candidate semantic image relevance verification.
  */
-export interface ILoungeImageMatcherPort {
+export interface ILoungeImageRelevanceVerifierPort {
   /**
-   * Infers whether an illustration enhances the reply and returns a concise query or `null`.
+   * Verifies semantic consistency between the top-1 candidate illustration caption and reply context.
    *
-   * @throws Error When planner output JSON is missing or malformed.
-   */
-  planImageSearch(input: {
-    readonly userPrompt: string;
-    readonly thought: string;
-    readonly replyText: string;
-    readonly onTokenUsage?: (usage: LoungeTokenUsage) => void;
-  }): Promise<string | null>;
-
-  /**
-   * Verifies semantic consistency between candidate illustration caption and reply context.
-   *
+   * @throws LoungeUpstreamUnavailableError When the upstream AI provider is transiently unavailable or rate-limited.
    * @throws Error When verifier output JSON is missing or malformed.
    */
   verifyImageRelevance(input: {
@@ -138,10 +110,17 @@ export interface LoungeChatPipelineInput {
 export interface LoungeChatPipelineOutput {
   readonly thought: string;
   readonly replyText: string;
+  /** Assistant avatar expression state selected simultaneously during structured reply synthesis. */
+  readonly emotion: LoungeEmotionState;
+  /**
+   * Concise Japanese illustration scene query when attaching an illustration enhances the reply;
+   * empty string (`""`) when no illustration should be searched.
+   */
+  readonly imageQuery: string;
   /** Optional structured visual summary (180–240 chars target) extracted only on image turns. */
   readonly imageSummary?: string;
   readonly tokenUsage: LoungeTokenUsage;
-  readonly usedWebSearch?: boolean;
+  readonly usedWebSearch: boolean;
 }
 
 /**
@@ -149,8 +128,10 @@ export interface LoungeChatPipelineOutput {
  */
 export interface ILoungeChatPipelinePort {
   /**
-   * Composes persona/memory prompts and generates structured `{ thought, replyText }` output plus metering.
+   * Composes persona/memory prompts and generates structured `{ thought, replyText, emotion, imageQuery }`
+   * output plus token metering.
    *
+   * @throws LoungeUpstreamUnavailableError When the upstream AI provider is transiently unavailable or rate-limited.
    * @throws Error When the dialogue model returns empty or malformed structured output.
    */
   generateReply(input: LoungeChatPipelineInput): Promise<LoungeChatPipelineOutput>;

@@ -723,6 +723,8 @@ describe('Private Lounge User Image Attachment Architecture', () => {
       text: JSON.stringify({
         thought: '明るいイラストでほっこりするな。',
         reply: 'わあ、すごく素敵な絵だね！色使いがとても綺麗。',
+        emotion: 'HAPPY',
+        imageQuery: '',
         imageSummary: '青空の下で白ワンピースの少女が笑顔で麦わら帽子を押さえているアニメ調カラーイラスト。',
       }),
       usageMetadata: { promptTokenCount: 900, candidatesTokenCount: 140, totalTokenCount: 1040 },
@@ -827,6 +829,8 @@ describe('Private Lounge User Image Attachment Architecture', () => {
       userTimezone: 'Asia/Tokyo',
     });
 
+    expect(result.emotion).toBe('HAPPY');
+    expect(result.imageQuery).toBe('');
     expect(result.imageSummary).toContain('白ワンピースの少女');
     const callArg = generateContentMock.mock.calls[0]![0] as {
       contents: Array<{ role: string; parts: Part[] }>;
@@ -867,7 +871,41 @@ describe('Private Lounge User Image Attachment Architecture', () => {
       responseLanguage: 'ja',
       userTimezone: 'Asia/Tokyo',
     });
+    expect(emuOut.emotion).toBe('NEUTRAL');
+    expect(emuOut.imageQuery).toBe('');
     expect(emuOut.imageSummary).toBeTruthy();
+
+    // Missing imageSummary on image turn rejects fail-fast rather than defaulting silently
+    generateContentMock.mockResolvedValueOnce({
+      text: JSON.stringify({
+        thought: 'イラスト可愛い',
+        reply: '素敵な絵だね！',
+        emotion: 'HAPPY',
+        imageQuery: '',
+      }),
+    });
+    await expect(
+      adapter.generateReply({
+        uid: 'uid_a',
+        session: {
+          id: 'uid_a',
+          uid: 'uid_a',
+          title: 'Private Lounge',
+          messageCount: 0,
+          currentEmotion: 'NEUTRAL',
+          publicXMemorySyncedAt: '2026-12-01T00:00:00.000Z',
+          lastMessagePreview: '',
+          createdAt: '2026-12-01T00:00:00.000Z',
+          updatedAt: '2026-12-01T10:00:05.000Z',
+        },
+        userPrompt: '見て！',
+        attachedImage: { base64: 'd2VicA==', mimeType: 'image/webp' },
+        privateMemory: { coreProfile: {}, recentRawMessages: [], vectorMemories: [] },
+        publicXMemory: null,
+        responseLanguage: 'ja',
+        userTimezone: 'Asia/Tokyo',
+      }),
+    ).rejects.toThrow(/empty or malformed structured reply/);
 
     // Standalone repository + rollback checks
     const { firestore } = createInMemoryFirestore();

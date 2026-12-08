@@ -34,7 +34,6 @@ import type { ILoungeIllustrationMatcherService } from '../domain/loungeIllustra
 import type {
   ILoungeChatPipelinePort,
   ILoungeEmbeddingPort,
-  ILoungeEmotionClassifierPort,
   IPublicXMemoryReadPort,
 } from '../ports/loungeAi.port';
 import type { ILoungeSessionRepository } from '../repositories/loungeSession.repository';
@@ -117,8 +116,8 @@ export function sliceRecentMessagesByCharBudget<
 
 /**
  * Coordinates the single persistent Private Lounge thread per user, two-layer memory assembly,
- * autonomous `search_web` loop, post-reply LLM emotion classification, 3-stage illustration matching,
- * and atomic quota reservation/compensation.
+ * autonomous `search_web` loop, single-pass structured emotion & image-query synthesis,
+ * 2-stage top-1 illustration matching, and atomic quota reservation/compensation.
  */
 export class LoungeSessionUseCase implements ILoungeSessionUseCase {
   private readonly inFlightUids = new Set<string>();
@@ -132,7 +131,6 @@ export class LoungeSessionUseCase implements ILoungeSessionUseCase {
     private readonly galleryRepository: ILoungeGalleryRepository,
     private readonly embeddingPort: ILoungeEmbeddingPort,
     private readonly publicXMemoryPort: IPublicXMemoryReadPort,
-    private readonly emotionClassifier: ILoungeEmotionClassifierPort,
     private readonly chatPipeline: ILoungeChatPipelinePort,
     private readonly illustrationMatcher: ILoungeIllustrationMatcherService,
     private readonly requiredDisclaimerVersion: number,
@@ -383,21 +381,14 @@ export class LoungeSessionUseCase implements ILoungeSessionUseCase {
         totalTokenUsage.totalTokens += usage.totalTokens;
       };
 
-      const [assistantEmotion, matchedImage] = await Promise.all([
-        this.emotionClassifier.classifyEmotion({
-          userPrompt: content,
-          thought: pipelineResult.thought,
-          replyText: pipelineResult.replyText,
-          onTokenUsage: addTokenUsage,
-        }),
-        this.illustrationMatcher.matchIllustration({
-          userPrompt: content,
-          thought: pipelineResult.thought,
-          replyText: pipelineResult.replyText,
-          recentMessages,
-          onTokenUsage: addTokenUsage,
-        }),
-      ]);
+      const assistantEmotion = pipelineResult.emotion;
+      const matchedImage = await this.illustrationMatcher.matchIllustration({
+        imageQuery: pipelineResult.imageQuery,
+        thought: pipelineResult.thought,
+        replyText: pipelineResult.replyText,
+        recentMessages,
+        onTokenUsage: addTokenUsage,
+      });
 
       const persisted = await this.sessionRepository.appendMessagePair({
         uid,

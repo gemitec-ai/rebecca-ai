@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import type { GoogleGenAI } from '@google/genai';
+import { ApiError, type GoogleGenAI } from '@google/genai';
 import { Timestamp, type Firestore } from '@google-cloud/firestore';
 import express from 'express';
 import rateLimit from 'express-rate-limit';
@@ -32,12 +32,15 @@ import {
   GeminiLoungeAiAdapter,
   parseAndNormalizeCoreProfile,
 } from '../../src/features/sessions/adapters/geminiLoungeAi.adapter';
+import { executeWithGeminiRetry } from '../../src/features/sessions/adapters/geminiRetry.helpers';
 import {
   buildDeterministicTestEmbedding,
   LocalEmulatorLoungeAiAdapter,
 } from '../../src/features/sessions/adapters/localEmulatorLoungeAi.adapter';
 import { LoungeIllustrationMatcherService } from '../../src/features/sessions/domain/loungeIllustrationMatcher.service';
 import {
+  buildLoungeEmotionSchemaDescription,
+  buildLoungeImageQuerySchemaDescription,
   buildLoungeLanguageLockGuidelines,
   buildLoungeReplySchemaDescriptions,
   buildLoungeSynthesisReminder,
@@ -52,6 +55,7 @@ import {
   LoungeSessionRepository,
 } from '../../src/features/sessions/repositories/loungeSession.repository';
 import { createLoungeBatchAuthMiddleware } from '../../src/middleware/loungeBatchAuth';
+import { LoungeUpstreamUnavailableError } from '../../src/utils/errors';
 import { deleteQueryInBatches } from '../../src/utils/firestoreBatch';
 import { LOUNGE_LANGUAGE_LABELS } from '../../src/utils/locale';
 
@@ -1038,37 +1042,34 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
       expect(await nonEmuBrokenImg.findCandidateImages('Coffee!', new Set(), 3)).toEqual([]);
     });
 
-    it('invokes Gemini Flash-Lite ReAct search_web tool loop without schema collision, post-reply emotion, 3-stage image match, LocalEmulator adapter & Dreaming endpoint', async () => {
+    it('invokes Gemini Flash-Lite ReAct search_web tool loop with single-pass emotion/imageQuery, top-1 image match, retry guards, LocalEmulator adapter & Dreaming endpoint', async () => {
       const embedContent = jest.fn().mockResolvedValue({
         embeddings: [{ values: buildDeterministicTestEmbedding('coffee') }],
       });
       const generateContent = jest
         .fn()
-        // 1) post-reply classifyEmotion response
-        .mockResolvedValueOnce({ text: '{"emotion":"EXCITED"}' })
-        // 2) planImageSearch -> attach image query
-        .mockResolvedValueOnce({ text: '{"shouldAttachImage":true,"searchQuery":"Rebecca smiling outdoors sunny"}' })
-        // 3) verifyImageRelevance -> relevant
+        // 1) verifyImageRelevance -> relevant
         .mockResolvedValueOnce({ text: '{"relevant":true}' })
-        // 4) Round 1 of chat dialogue loop: triggers search_web tool (MUST NOT combine tools + responseSchema)
+        // 2) Round 1 of chat dialogue loop: triggers search_web tool
         .mockResolvedValueOnce({
           functionCalls: [{ name: 'search_web', args: { query: 'Tokyo weather' } }],
           candidates: [{ content: { role: 'model', parts: [{ functionCall: { name: 'search_web' } }] } }],
           usageMetadata: { promptTokenCount: 20, candidatesTokenCount: 5, totalTokenCount: 25 },
         })
-        // 5) executeWebSearch Google Search grounding call
+        // 3) executeWebSearch Google Search grounding call
         .mockResolvedValueOnce({ text: 'Clear skies 18C in Tokyo.' })
-        // 6) Round 2 synthesis structured JSON reply
+        // 4) Round 2 synthesis structured JSON reply including emotion & imageQuery
         .mockResolvedValueOnce({
-          text: '{"thought":"warm reply after checking forecast","reply":"東京は18℃で晴れみたいだよ！"}',
+          text: '{"thought":"warm reply after checking forecast","reply":"東京は18℃で晴れみたいだよ！","emotion":"EXCITED","imageQuery":"Rebecca smiling outdoors sunny"}',
           usageMetadata: { promptTokenCount: 30, candidatesTokenCount: 15, totalTokenCount: 45 },
         })
-        // 7) Dreaming synthesis JSON response
+        // 5) Dreaming synthesis JSON response
         .mockResolvedValueOnce({
           text: '{"attributes":["Tokyo"],"preferences":["City Pop","Weather"],"concerns":[],"important_memories":[]}',
         });
 
       const fakeGenAi = { models: { embedContent, generateContent } } as unknown as GoogleGenAI;
+      const sleepStub = jest.fn<Promise<void>, [number]>(async () => undefined);
       const geminiAdapter = new GeminiLoungeAiAdapter(
         {
           apiKey: 'test-gemini-key',
@@ -1077,6 +1078,8 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
           embeddingModel: 'gemini-embedding-2',
           maxOutputTokens: 450,
           activePersonaId: 'rebecca',
+          retryDelaysMs: [10, 20],
+          sleep: sleepStub,
         },
         fakeGenAi,
       );
@@ -1092,20 +1095,6 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
         createdAt: '2026-11-24T00:00:00.000Z',
         updatedAt: '2026-11-24T00:00:00.000Z',
       };
-      expect(
-        await geminiAdapter.classifyEmotion({
-          userPrompt: 'Yay!',
-          thought: 'happy mood',
-          replyText: 'やったね！',
-        }),
-      ).toBe('EXCITED');
-      expect(
-        await geminiAdapter.planImageSearch({
-          userPrompt: 'Sunny today',
-          thought: 'smiling',
-          replyText: 'いい天気だね！',
-        }),
-      ).toBe('Rebecca smiling outdoors sunny');
       expect(
         await geminiAdapter.verifyImageRelevance({
           candidateCaption: 'Rebecca smiling outside on a bright sunny morning',
@@ -1131,23 +1120,34 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
       expect(reply.usedWebSearch).toBe(true);
       expect(reply.thought).toBe('warm reply after checking forecast');
       expect(reply.replyText).toBe('東京は18℃で晴れみたいだよ！');
+      expect(reply.emotion).toBe('EXCITED');
+      expect(reply.imageQuery).toBe('Rebecca smiling outdoors sunny');
       expect(reply.tokenUsage.totalTokens).toBe(70);
 
-      // Verify ReAct tool round combines tools with structured responseSchema for single-turn completion
-      const toolRoundCallConfig = generateContent.mock.calls[3][0].config;
+      // Verify ReAct tool round combines tools with structured responseSchema including emotion + imageQuery
+      const toolRoundCallConfig = generateContent.mock.calls[1][0].config;
       expect(toolRoundCallConfig.tools).toBeDefined();
       expect(toolRoundCallConfig.responseSchema).toBeDefined();
       expect(toolRoundCallConfig.responseMimeType).toBe('application/json');
-      const synthesisCallConfig = generateContent.mock.calls[5][0].config;
+      const synthesisCallConfig = generateContent.mock.calls[3][0].config;
       expect(synthesisCallConfig.responseMimeType).toBe('application/json');
-      expect(synthesisCallConfig.responseSchema).toBeDefined();
+      expect(synthesisCallConfig.responseSchema.properties.emotion.description).toBe(
+        buildLoungeEmotionSchemaDescription(),
+      );
+      expect(synthesisCallConfig.responseSchema.properties.imageQuery.description).toBe(
+        buildLoungeImageQuerySchemaDescription(),
+      );
+      expect(synthesisCallConfig.responseSchema.required).toEqual([
+        'thought',
+        'reply',
+        'emotion',
+        'imageQuery',
+      ]);
 
       // LocalEmulatorLoungeAiAdapter: neutral, character-agnostic, no regex heuristics
       const localAi = new LocalEmulatorLoungeAiAdapter();
       expect(await localAi.embedQuery('')).toEqual([]);
       expect((await localAi.embedQuery('hello')).length).toBe(768);
-      expect(await localAi.classifyEmotion()).toBe('NEUTRAL');
-      expect(await localAi.planImageSearch()).toBeNull();
       expect(await localAi.verifyImageRelevance()).toBe(true);
       const localReply = await localAi.generateReply({
         uid: 'uid_emu',
@@ -1160,6 +1160,8 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
         publicXMemory: null,
       });
       expect(localReply.usedWebSearch).toBe(false);
+      expect(localReply.emotion).toBe('NEUTRAL');
+      expect(localReply.imageQuery).toBe('');
       expect(localReply.replyText).toContain('[Emulator en]');
 
       // Nightly Batch Dreaming via HTTP /batch/lounge-dreaming route
@@ -1209,7 +1211,7 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
       // Early structured JSON return skips redundant synthesis round; Dreaming fail-fast throws on malformed JSON
       generateContent
         .mockResolvedValueOnce({
-          text: '{"thought":"direct answer","reply":"すぐ答えるよ！"}',
+          text: '{"thought":"direct answer","reply":"すぐ答えるよ！","emotion":"HAPPY","imageQuery":""}',
           usageMetadata: { promptTokenCount: 5, candidatesTokenCount: 5, totalTokenCount: 10 },
         })
         .mockResolvedValueOnce({ text: 'invalid-dreaming-json' });
@@ -1225,6 +1227,8 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
         publicXMemory: null,
       });
       expect(directReply.replyText).toBe('すぐ答えるよ！');
+      expect(directReply.emotion).toBe('HAPPY');
+      expect(directReply.imageQuery).toBe('');
       await expect(
         geminiAdapter.generateDreaming('Prompt', [], { preserved: true }),
       ).rejects.toThrow(/empty or malformed JSON/);
@@ -1247,24 +1251,8 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
       expect(errBatchRes.status).toBe(500);
       expect(errBatchRes.body).toEqual({ error: 'Internal server error' });
 
-      // Fail-fast LLM validation & web search graceful degradation
+      // Fail-fast LLM validation, strict retry/429 handling, and web search graceful degradation
       expect(await geminiAdapter.embedQuery('   ')).toEqual([]);
-      generateContent.mockRejectedValueOnce(new Error('classifier down'));
-      await expect(
-        geminiAdapter.classifyEmotion({ userPrompt: 'Yay!', thought: '', replyText: 'Yay!' }),
-      ).rejects.toThrow(/classifier down/);
-      generateContent.mockResolvedValueOnce({ text: '{"emotion":"BOGUS"}' });
-      await expect(
-        geminiAdapter.classifyEmotion({ userPrompt: 'Yay!', thought: '', replyText: 'Yay!' }),
-      ).rejects.toThrow(/unrecognized emotion/);
-      generateContent.mockResolvedValueOnce({ text: '{"shouldAttachImage":false,"searchQuery":""}' });
-      expect(
-        await geminiAdapter.planImageSearch({ userPrompt: 'Ok', thought: '', replyText: 'Got it!' }),
-      ).toBeNull();
-      generateContent.mockResolvedValueOnce({ text: 'invalid-plan' });
-      await expect(
-        geminiAdapter.planImageSearch({ userPrompt: 'Ok', thought: '', replyText: 'Got it!' }),
-      ).rejects.toThrow(/malformed JSON/);
       expect(
         await geminiAdapter.verifyImageRelevance({ candidateCaption: '  ', thought: '', replyText: 'Hi' }),
       ).toBe(false);
@@ -1272,6 +1260,64 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
       await expect(
         geminiAdapter.verifyImageRelevance({ candidateCaption: 'Rebecca portrait', thought: '', replyText: 'Hi' }),
       ).rejects.toThrow(/malformed JSON/);
+
+      // Bounded 503 retry succeeds on attempt 3; 429 fails fast on attempt 1 with LoungeUpstreamUnavailableError
+      const retrySleep = jest.fn<Promise<void>, [number]>(async () => undefined);
+      const retryRun = jest
+        .fn<Promise<string>, []>()
+        .mockRejectedValueOnce(new ApiError({ message: 'overload 1', status: 503 }))
+        .mockRejectedValueOnce(new ApiError({ message: 'overload 2', status: 503 }))
+        .mockResolvedValueOnce('recovered');
+      await expect(
+        executeWithGeminiRetry({
+          operation: 'testOp',
+          run: retryRun,
+          retryDelaysMs: [10, 20],
+          sleep: retrySleep,
+        }),
+      ).resolves.toBe('recovered');
+      expect(retryRun).toHaveBeenCalledTimes(3);
+      expect(retrySleep).toHaveBeenCalledTimes(2);
+
+      const exhaustedRun = jest
+        .fn<Promise<string>, []>()
+        .mockRejectedValue(new ApiError({ message: 'persistent overload', status: 503 }));
+      await expect(
+        executeWithGeminiRetry({
+          operation: 'testOp',
+          run: exhaustedRun,
+          retryDelaysMs: [5],
+          sleep: retrySleep,
+        }),
+      ).rejects.toThrow(LoungeUpstreamUnavailableError);
+      expect(exhaustedRun).toHaveBeenCalledTimes(2);
+
+      const rateLimitRun = jest
+        .fn<Promise<string>, []>()
+        .mockRejectedValueOnce(new ApiError({ message: '429 quota exceeded', status: 429 }));
+      await expect(
+        executeWithGeminiRetry({
+          operation: 'testOp',
+          run: rateLimitRun,
+          retryDelaysMs: [5, 10],
+          sleep: retrySleep,
+        }),
+      ).rejects.toThrow(LoungeUpstreamUnavailableError);
+      expect(rateLimitRun).toHaveBeenCalledTimes(1);
+
+      const badReqRun = jest
+        .fn<Promise<string>, []>()
+        .mockRejectedValueOnce(new ApiError({ message: 'invalid schema', status: 400 }));
+      await expect(
+        executeWithGeminiRetry({
+          operation: 'testOp',
+          run: badReqRun,
+          retryDelaysMs: [5],
+          sleep: retrySleep,
+        }),
+      ).rejects.toThrow(ApiError);
+      expect(badReqRun).toHaveBeenCalledTimes(1);
+
       expect(await geminiAdapter.executeWebSearch('   ')).toContain('No search query');
       generateContent.mockRejectedValueOnce(new Error('search down'));
       expect(await geminiAdapter.executeWebSearch('Tokyo weather')).toContain('temporary search error');
@@ -1475,7 +1521,7 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
       expect(await prodImgSearch.findCandidateImages('Tea time', new Set(), 3)).toEqual([]);
 
       const generateContent = jest.fn().mockResolvedValueOnce({
-        text: '{"thought":"calm","reply":"こんばんは！"}',
+        text: '{"thought":"calm","reply":"こんばんは！","emotion":"NEUTRAL","imageQuery":""}',
         usageMetadata: { promptTokenCount: 12, candidatesTokenCount: 8, totalTokenCount: 20 },
       });
       const embedContent = jest.fn().mockResolvedValue({
@@ -1575,7 +1621,7 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
 
       // Verify non-ja language lock & synthesis reminder propagation for Thai (cross-language guard)
       generateContent.mockResolvedValueOnce({
-        text: '{"thought":"warm","reply":"สวัสดีนะ"}',
+        text: '{"thought":"warm","reply":"สวัสดีนะ","emotion":"HAPPY","imageQuery":""}',
         usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 6, totalTokenCount: 16 },
       });
       const thReply = await geminiNoTool.generateReply({
@@ -1617,32 +1663,38 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
       );
       expect(thSystemPrompt).not.toMatch(/honne|tatemae/i);
 
-      // JSON leak guard rejects raw serialized reply structures
-      generateContent.mockResolvedValueOnce({
-        text: '{"thought":"t","reply":"{\\"thought\\":\\"leak\\",\\"reply\\":\\"oops\\"}"}',
-      });
-      await expect(
-        geminiNoTool.generateReply({
-          uid: 'uid_no_tool',
-          session: {
-            id: 'uid_no_tool',
+      // Fail-fast rejection on malformed structured reply payloads (leaked JSON, invalid emotion, missing imageQuery)
+      const invalidStructuredCases = [
+        '{"thought":"t","reply":"{\\"thought\\":\\"leak\\",\\"reply\\":\\"oops\\"}","emotion":"NEUTRAL","imageQuery":""}',
+        '{"thought":"t","reply":"ok","emotion":"BOGUS","imageQuery":""}',
+        '{"thought":"t","reply":"ok","emotion":"HAPPY"}',
+        '{"thought":123,"reply":"ok","emotion":"HAPPY","imageQuery":""}',
+      ];
+      for (const badJson of invalidStructuredCases) {
+        generateContent.mockResolvedValueOnce({ text: badJson });
+        await expect(
+          geminiNoTool.generateReply({
             uid: 'uid_no_tool',
-            title: 'Private Lounge',
-            messageCount: 0,
-            currentEmotion: 'NEUTRAL',
-            publicXMemorySyncedAt: '2026-11-24T00:00:00.000Z',
-            lastMessagePreview: '',
-            createdAt: '2026-11-24T00:00:00.000Z',
-            updatedAt: '2026-11-24T00:00:00.000Z',
-          },
-          userPrompt: 'Leak check',
-          responseLanguage: 'en',
-          userTimezone: 'UTC',
-          allowWebSearch: false,
-          privateMemory: { coreProfile: {}, recentRawMessages: [], vectorMemories: [] },
-          publicXMemory: null,
-        }),
-      ).rejects.toThrow(/empty or malformed structured reply/);
+            session: {
+              id: 'uid_no_tool',
+              uid: 'uid_no_tool',
+              title: 'Private Lounge',
+              messageCount: 0,
+              currentEmotion: 'NEUTRAL',
+              publicXMemorySyncedAt: '2026-11-24T00:00:00.000Z',
+              lastMessagePreview: '',
+              createdAt: '2026-11-24T00:00:00.000Z',
+              updatedAt: '2026-11-24T00:00:00.000Z',
+            },
+            userPrompt: 'Leak check',
+            responseLanguage: 'en',
+            userTimezone: 'UTC',
+            allowWebSearch: false,
+            privateMemory: { coreProfile: {}, recentRawMessages: [], vectorMemories: [] },
+            publicXMemory: null,
+          }),
+        ).rejects.toThrow(/empty or malformed structured reply/);
+      }
     });
 
     it('enforces Batch B regressions: cursor pagination, active guards, dreaming starvation/merge, and token metering', async () => {
@@ -1882,17 +1934,13 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
           generateContent: jest
             .fn()
             .mockResolvedValueOnce({
-              text: '{"emotion":"HAPPY"}',
-              usageMetadata: { promptTokenCount: 5, candidatesTokenCount: 3, totalTokenCount: 8 },
-            })
-            .mockResolvedValueOnce({
               functionCalls: [{ name: 'search_web', args: { query: 'news' } }],
               candidates: [{ content: { role: 'model', parts: [{ functionCall: { name: 'search_web' } }] } }],
               usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 2, totalTokenCount: 12 },
             })
             .mockRejectedValueOnce(new Error('Google Search timeout'))
             .mockResolvedValueOnce({
-              text: '{"thought":"fallback cleanly","reply":"Looks like search is unavailable right now!"}',
+              text: '{"thought":"fallback cleanly","reply":"Looks like search is unavailable right now!","emotion":"THOUGHTFUL","imageQuery":""}',
               usageMetadata: { promptTokenCount: 14, candidatesTokenCount: 6, totalTokenCount: 20 },
             }),
         },
@@ -1908,13 +1956,6 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
         },
         searchFailGenAi,
       );
-      await adapterB.classifyEmotion({
-        userPrompt: 'hi',
-        thought: 't',
-        replyText: 'r',
-        onTokenUsage: mockUsage,
-      });
-      expect(mockUsage).toHaveBeenCalledWith({ promptTokens: 5, candidatesTokens: 3, totalTokens: 8 });
       const searchFailReply = await adapterB.generateReply({
         uid: 'uid_b_1',
         session: {
@@ -1936,6 +1977,8 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
         publicXMemory: null,
       });
       expect(searchFailReply.usedWebSearch).toBe(false);
+      expect(searchFailReply.emotion).toBe('THOUGHTFUL');
+      expect(searchFailReply.tokenUsage.totalTokens).toBe(32);
     });
   });
 
@@ -2204,33 +2247,29 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
 
     it('filters recent assets, selects verified match, returns null on none, and propagates search failures', async () => {
       const tokenEvents: number[] = [];
-      const searchMock = jest.fn(async (_query: string, exclude: ReadonlySet<string>) => {
-        expect(exclude.has('img_seen')).toBe(true);
-        return [
-          { assetId: 'img_wrong', imageUrl: 'https://cdn.example/wrong.png', caption: 'snowy ski' },
+      const searchMock = jest
+        .fn()
+        .mockResolvedValueOnce([
           { assetId: 'img_match', imageUrl: 'https://cdn.example/match.png', caption: 'coffee smile' },
-        ];
-      });
-      const planMock = jest
-        .fn<Promise<string | null>, [unknown]>()
-        .mockResolvedValueOnce(null)
-        .mockResolvedValueOnce('coffee smile')
-        .mockResolvedValueOnce('coffee smile');
+        ])
+        .mockResolvedValueOnce([
+          { assetId: 'img_nope', imageUrl: 'https://cdn.example/nope.png', caption: 'off topic' },
+        ])
+        .mockResolvedValueOnce([]);
       const verifyMock = jest
         .fn<Promise<boolean>, [{ readonly candidateCaption: string }]>()
-        .mockResolvedValueOnce(false)
         .mockResolvedValueOnce(true)
-        .mockResolvedValueOnce(false)
         .mockResolvedValueOnce(false);
 
       const service = new LoungeIllustrationMatcherService(
         { findCandidateImages: searchMock },
-        { planImageSearch: planMock, verifyImageRelevance: verifyMock },
+        { verifyImageRelevance: verifyMock },
       );
 
+      // Empty/whitespace imageQuery skips Stage 1 & Stage 2 completely (0 calls)
       await expect(
         service.matchIllustration({
-          userPrompt: 'hi',
+          imageQuery: '   ',
           thought: 'short',
           replyText: 'hey',
           recentMessages: [],
@@ -2238,29 +2277,90 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
       ).resolves.toBeNull();
       expect(searchMock).not.toHaveBeenCalled();
 
+      // Vector top-1 (limit = 1) + single judge approval
       await expect(
         service.matchIllustration({
-          userPrompt: 'coffee!',
+          imageQuery: 'coffee smile',
           thought: 'warm',
           replyText: 'Lets grab coffee!',
           recentMessages: [{ imageAssetId: 'img_seen' }, {}],
-          onTokenUsage: (u) => tokenEvents.push(u.totalTokens),
+          onTokenUsage: (u) => {
+            tokenEvents.push(u.totalTokens);
+          },
         }),
       ).resolves.toEqual({
         assetId: 'img_match',
         imageUrl: 'https://cdn.example/match.png',
         caption: 'coffee smile',
       });
+      expect(searchMock).toHaveBeenCalledWith('coffee smile', new Set(['img_seen']), 1);
+      expect(verifyMock).toHaveBeenCalledTimes(1);
 
+      // Top-1 judge rejection returns null without checking secondary candidates
       await expect(
         service.matchIllustration({
-          userPrompt: 'coffee!',
+          imageQuery: 'coffee smile',
           thought: 'warm',
           replyText: 'Lets grab coffee!',
           recentMessages: [{ imageAssetId: 'img_seen' }],
         }),
       ).resolves.toBeNull();
 
+      // Empty vector candidate result skips judge
+      await expect(
+        service.matchIllustration({
+          imageQuery: 'no vector hit',
+          thought: 'warm',
+          replyText: 'hey',
+          recentMessages: [],
+        }),
+      ).resolves.toBeNull();
+      expect(verifyMock).toHaveBeenCalledTimes(2);
+
+      // Explicit fault isolation: Stage 1 or Stage 2 LoungeUpstreamUnavailableError returns null cleanly
+      const upstreamUnavailableSearchService = new LoungeIllustrationMatcherService(
+        {
+          async findCandidateImages() {
+            throw new LoungeUpstreamUnavailableError('Embedding rate limited', 429);
+          },
+        },
+        {
+          async verifyImageRelevance() {
+            return true;
+          },
+        },
+      );
+      await expect(
+        upstreamUnavailableSearchService.matchIllustration({
+          imageQuery: 'cafe',
+          thought: '',
+          replyText: 'Sure!',
+          recentMessages: [],
+        }),
+      ).resolves.toBeNull();
+
+      const upstreamUnavailableJudgeService = new LoungeIllustrationMatcherService(
+        {
+          async findCandidateImages() {
+            return [{ assetId: 'img_1', imageUrl: 'https://cdn.example/1.png', caption: 'cafe' }];
+          },
+        },
+        {
+          async verifyImageRelevance() {
+            throw new LoungeUpstreamUnavailableError('Judge 503 exhausted', 503);
+          },
+        },
+      );
+      await expect(
+        upstreamUnavailableJudgeService.matchIllustration({
+          imageQuery: 'cafe',
+          thought: '',
+          replyText: 'Sure!',
+          recentMessages: [],
+        }),
+      ).resolves.toBeNull();
+
+      // Non-transient contract error still propagates fail-fast
       const failingService = new LoungeIllustrationMatcherService(
         {
           async findCandidateImages() {
@@ -2268,9 +2368,6 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
           },
         },
         {
-          async planImageSearch() {
-            return 'cafe';
-          },
           async verifyImageRelevance() {
             return true;
           },
@@ -2278,7 +2375,7 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
       );
       await expect(
         failingService.matchIllustration({
-          userPrompt: 'cafe',
+          imageQuery: 'cafe',
           thought: '',
           replyText: 'Sure!',
           recentMessages: [],

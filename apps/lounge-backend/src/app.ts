@@ -65,8 +65,7 @@ import type {
   IBotImageAssetSearchPort,
   ILoungeChatPipelinePort,
   ILoungeEmbeddingPort,
-  ILoungeEmotionClassifierPort,
-  ILoungeImageMatcherPort,
+  ILoungeImageRelevanceVerifierPort,
   IPublicXMemoryReadPort,
 } from './features/sessions/ports/loungeAi.port';
 import { LoungeSessionController } from './features/sessions/controllers/loungeSession.controller';
@@ -234,9 +233,8 @@ export function createProductionLoungeDependencies(
   }
 
   const embeddingPort: ILoungeEmbeddingPort = aiAdapter;
-  const emotionClassifier: ILoungeEmotionClassifierPort = aiAdapter;
   const chatPipeline: ILoungeChatPipelinePort = aiAdapter;
-  const imageMatcher: ILoungeImageMatcherPort = aiAdapter;
+  const imageVerifier: ILoungeImageRelevanceVerifierPort = aiAdapter;
 
   const publicXMemoryPort: IPublicXMemoryReadPort = new FirestorePublicXMemoryReadAdapter(
     firestore,
@@ -252,7 +250,7 @@ export function createProductionLoungeDependencies(
   );
   const illustrationMatcher = new LoungeIllustrationMatcherService(
     botImageSearchPort,
-    imageMatcher,
+    imageVerifier,
   );
 
   let stripeGateway: ILoungeStripeGatewayPort;
@@ -365,7 +363,6 @@ export function createProductionLoungeDependencies(
       galleryRepository,
       embeddingPort,
       publicXMemoryPort,
-      emotionClassifier,
       chatPipeline,
       illustrationMatcher,
       config.disclaimerVersion,

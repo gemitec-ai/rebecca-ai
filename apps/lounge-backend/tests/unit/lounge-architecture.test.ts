@@ -51,8 +51,7 @@ import type {
   IBotImageAssetSearchPort,
   ILoungeChatPipelinePort,
   ILoungeEmbeddingPort,
-  ILoungeEmotionClassifierPort,
-  ILoungeImageMatcherPort,
+  ILoungeImageRelevanceVerifierPort,
   IPublicXMemoryReadPort,
   LoungeChatPipelineInput,
   MatchedBotImageAsset,
@@ -82,12 +81,14 @@ import {
   requireActiveLoungeUser,
 } from '../../src/domain/loungeAccessPolicy';
 import {
+  handleLoungeControllerError,
   LoungeAuthError,
   LoungeConflictError,
   LoungeForbiddenError,
   LoungeHttpError,
   LoungeNotFoundError,
   LoungeQuotaExhaustedError,
+  LoungeUpstreamUnavailableError,
   extractTraceHeader,
   normalizePaginationLimit,
   normalizePaginationPage,
@@ -627,22 +628,21 @@ function buildFakeDeps(
     },
   };
 
-  const emotionClassifier: ILoungeEmotionClassifierPort = {
-    async classifyEmotion(input) {
-      input.onTokenUsage?.({ promptTokens: 10, candidatesTokens: 2, totalTokens: 12 });
-      return 'SURPRISED';
-    },
-  };
-
   const chatPipeline: ILoungeChatPipelinePort = {
     async generateReply(input) {
       pipelineCallCount += 1;
       lastPipelineInput = input;
+      let imageQuery = '';
+      if (overrides.matchedImage || overrides.failImageSearch === true) {
+        imageQuery = 'rebecca smiling evening coffee lounge';
+      }
       return {
         thought: '嬉しい報告を聞いたときの反応を考え中',
         replyText: 'えっ、ほんと！？それすごく嬉しいじゃん！',
+        emotion: 'SURPRISED',
+        imageQuery,
         tokenUsage: { promptTokens: 210, candidatesTokens: 48, totalTokens: 258 },
-        ...(overrides.usedWebSearch !== undefined ? { usedWebSearch: overrides.usedWebSearch } : {}),
+        usedWebSearch: Boolean(overrides.usedWebSearch),
       };
     },
   };
@@ -652,16 +652,14 @@ function buildFakeDeps(
       if (overrides.failImageSearch) {
         throw new Error('Vector image search temporarily unavailable');
       }
-      return overrides.matchedImage ? [overrides.matchedImage] : [];
+      if (overrides.matchedImage) {
+        return [overrides.matchedImage];
+      }
+      return [];
     },
   };
 
-  const imageMatcher: ILoungeImageMatcherPort = {
-    async planImageSearch() {
-      return overrides.matchedImage || overrides.failImageSearch
-        ? 'rebecca smiling evening coffee lounge'
-        : null;
-    },
+  const imageVerifier: ILoungeImageRelevanceVerifierPort = {
     async verifyImageRelevance() {
       return true;
     },
@@ -707,9 +705,8 @@ function buildFakeDeps(
       galleryRepository,
       embeddingPort,
       publicXMemoryPort,
-      emotionClassifier,
       chatPipeline,
-      new LoungeIllustrationMatcherService(botImageSearchPort, imageMatcher),
+      new LoungeIllustrationMatcherService(botImageSearchPort, imageVerifier),
       requiredDisclaimerVersion,
       overrides.globalDailyTurnCap ?? 50000,
       geoPolicy,
@@ -1366,7 +1363,7 @@ describe('Rebecca Private Lounge BFF Architecture', () => {
     expect(sendRes.body.assistantMessage.emotion).toBe('SURPRISED');
     expect(sendRes.body.assistantMessage.imageAssetId).toBe('bot_img_8649');
     expect(sendRes.body.unlockedGalleryItem?.assetId).toBe('bot_img_8649');
-    expect(sendRes.body.assistantMessage.tokenUsage.totalTokens).toBe(270);
+    expect(sendRes.body.assistantMessage.tokenUsage.totalTokens).toBe(258);
     expect(sendRes.body.session.publicXMemorySyncedAt).toBe('2026-11-22T12:00:00.000Z');
     expect(getDownstreamCallCounts().publicXReadCount).toBe(1);
 
@@ -1868,6 +1865,28 @@ describe('Rebecca Private Lounge BFF Architecture', () => {
       send: jest.fn(),
     } as unknown as Response;
     await authController.logout({ headers: {} } as unknown as LoungeAuthenticatedRequest, mockRes);
+
+    // Upstream AI unavailability maps to HTTP 503 with WARNING severity (never 500 ERROR fatigue)
+    const warnSpy = jest.spyOn(loungeLogger, 'warn').mockImplementation(() => undefined);
+    const errorSpy = jest.spyOn(loungeLogger, 'error').mockImplementation(() => undefined);
+    warnSpy.mockClear();
+    errorSpy.mockClear();
+    const upstreamRes = {
+      status: jest.fn().mockReturnThis(),
+      json: jest.fn(),
+    } as unknown as Response;
+    handleLoungeControllerError(
+      upstreamRes,
+      new LoungeUpstreamUnavailableError('AI temporarily overloaded', 503),
+      'POST /session/messages',
+    );
+    expect(upstreamRes.status).toHaveBeenCalledWith(503);
+    expect(upstreamRes.json).toHaveBeenCalledWith({
+      error: 'AI temporarily overloaded',
+      code: 'AI_TEMPORARILY_UNAVAILABLE',
+    });
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    expect(errorSpy).not.toHaveBeenCalled();
     expect(mockRes.status).toHaveBeenCalledWith(401);
     expect(toSingleLineLog('hello\r\nforged')).toBe('hello forged');
 
