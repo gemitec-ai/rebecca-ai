@@ -2071,6 +2071,9 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
       });
 
       expect(composedEn.systemInstruction).toContain('[Recent Public X Posts (Chronological Reference)]');
+      expect(composedEn.systemInstruction).toMatch(
+        /\[Current Time\]\n\d{4}-\d{2}-\d{2} \d{2}:\d{2} [^\n]+ \((Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\)/,
+      );
       expect(composedEn.systemInstruction).toContain(
         '[1-on-1 Conversational Dynamics & Natural Turn-Taking]',
       );
@@ -2115,6 +2118,9 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
         embedQuery: embedderMock,
       });
       expect(composedJa.systemInstruction).toContain('プライベートラウンジ');
+      expect(composedJa.systemInstruction).toMatch(
+        /【現在時刻】\n\d{4}-\d{2}-\d{2} \d{2}:\d{2} [^\n]+ \((月|火|水|木|金|土|日)曜日\)/,
+      );
       expect(composedJa.systemInstruction).toContain('【コンテンツ健全性・R-18境界ルール（絶対遵守）】');
       expect(composedJa.systemInstruction).toContain('【1対1 対話ダイナミクス・自然なキャッチボール原則】');
       expect(

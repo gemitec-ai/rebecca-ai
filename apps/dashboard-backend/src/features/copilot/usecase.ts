@@ -217,7 +217,7 @@ export class CopilotUseCase {
         targetTimezone,
         targetLang,
       );
-      const userInput = `[Active View: ${currentContext}] [Current Time: ${formatZonedDateTime(new Date(), targetTimezone)}]\n\n${userMessage}`;
+      const userInput = `[Active View: ${currentContext}] [Current Time: ${formatZonedDateTime(new Date(), targetTimezone, targetLang)}]\n\n${userMessage}`;
 
       const accumulatedAttachments: CopilotAttachment[] = [];
       let proposedAction: CopilotAction | null = null;

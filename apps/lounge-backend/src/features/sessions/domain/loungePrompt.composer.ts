@@ -160,7 +160,7 @@ export async function composeLoungeDialoguePrompt(params: {
       if (!cleanSummary) {
         return '';
       }
-      const formattedTs = formatZonedDateTime(m.createdAt, safeTimezone);
+      const formattedTs = formatZonedDateTime(m.createdAt, safeTimezone, langForPrompt);
       return formattedTs ? `[${formattedTs}] ${cleanSummary}` : cleanSummary;
     })
     .filter((item) => item.length > 0);
