@@ -130,6 +130,31 @@ export class LoungeQuotaExhaustedError extends LoungeHttpError {
 }
 
 /**
+ * Raised when an upstream AI provider is transiently unavailable (`503`) or rate-limited (`429`)
+ * after bounded retry attempts are exhausted (HTTP 503, logged at WARNING severity).
+ */
+export class LoungeUpstreamUnavailableError extends LoungeHttpError {
+  public readonly upstreamStatus: number;
+
+  constructor(
+    message: string,
+    upstreamStatus: number,
+    options?: { readonly code?: string; readonly cause?: unknown },
+  ) {
+    let resolvedCode = 'AI_TEMPORARILY_UNAVAILABLE';
+    if (options && options.code !== undefined) {
+      resolvedCode = options.code;
+    }
+    super(503, message, {
+      code: resolvedCode,
+      ...(options && options.cause !== undefined ? { cause: options.cause } : {}),
+    });
+    this.name = 'LoungeUpstreamUnavailableError';
+    this.upstreamStatus = upstreamStatus;
+  }
+}
+
+/**
  * Clamps pagination page numbers to finite positive integers (`>= 1`, default `1`).
  *
  * @throws LoungeValidationError When a provided `page` parameter is not a positive integer.
@@ -201,6 +226,22 @@ export function handleLoungeControllerError(
   const safeOperation = toSingleLineLog(operation);
   const safeReason =
     err instanceof Error ? toSingleLineLog(err.message) : toSingleLineLog(String(err));
+
+  if (err instanceof LoungeUpstreamUnavailableError) {
+    const responseBody: { error: string; code?: string } = { error: err.message };
+    const logMeta: Record<string, unknown> = {
+      statusCode: err.statusCode,
+      upstreamStatus: err.upstreamStatus,
+      reason: safeReason,
+    };
+    if (err.code !== undefined) {
+      responseBody.code = err.code;
+      logMeta['code'] = err.code;
+    }
+    loungeLogger.warn(`Transient upstream AI unavailability in ${safeOperation}`, logMeta, traceHeader);
+    res.status(err.statusCode).json(responseBody);
+    return;
+  }
 
   if (err instanceof LoungeHttpError && err.statusCode < 500) {
     loungeLogger.warn(
