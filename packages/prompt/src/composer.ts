@@ -11,7 +11,11 @@ import {
   formatReadOnlyOverlaySection,
   formatTimeBracketSection,
 } from './sections';
-import { DEFAULT_APP_TIMEZONE, formatZonedDateTime, getZonedDateParts } from './time';
+import {
+  DEFAULT_APP_TIMEZONE,
+  formatZonedDateTime,
+  getZonedDateParts,
+} from './time';
 import type {
   ComposedSystemPrompt,
   PromptSection,
@@ -101,7 +105,7 @@ export const composeSystemPrompt = async (
   const resolveFormatted = temporal?.timeResolver?.formatZonedDateTime ?? formatZonedDateTime;
 
   const temporalParts = temporal ? resolveParts(now, timezone) : null;
-  const formattedCurrentTime = temporal ? resolveFormatted(now, timezone) : '';
+  const formattedCurrentTime = temporal ? resolveFormatted(now, timezone, lang) : '';
 
   const userData = memory?.userData ?? null;
   const callsign =

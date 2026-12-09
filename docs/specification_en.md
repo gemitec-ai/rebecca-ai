@@ -18,7 +18,7 @@ This system is built with a highly scalable, fully serverless architecture that 
 - **Scheduled Batch Processing**: Cloud Scheduler
 - **LLM Engine**: 
   - Main Conversation, Memory Consolidation, Inference: `gemini-3.5-flash-lite` (Thinking Level: `MEDIUM`, Temperature: `1.20`, Top-P: `0.95`)
-  - Web Search Grounding (Google Search Grounding): `gemini-2.5-flash` (`GEMINI_SEARCH_MODEL`)
+  - Web Search Grounding (Google Search Grounding): `gemini-3.5-flash-lite` (`GEMINI_SEARCH_MODEL`)
   - News Post Structuring: `gemini-3.5-flash-lite`
   - Image Recognition (Vision): `gemini-3.5-flash-lite`
   - Language Detection & Safety Audit (LLM-as-a-Judge): `gemini-3.1-flash-lite`
@@ -51,10 +51,10 @@ The core bot service (`bot-backend`) exposes authenticated `/batch/*` routes tri
 | `/worker/reply` | `POST` | Cloud Tasks (1-3 min delay) | - | Generates structured `{ thought, reply }` response and posts reply to X. |
 
 ## 2. Character Specification & Persona
-Rebecca is officially specified as an Autonomous Personal AI (Flagship Model **Unit-001**) developed by **Gemitec Inc.** Her official master data is maintained as a strongly typed Single Source of Truth (`PersonaMetadata`: `profile` / `visuals` / `hardware` / `stance`) inside `@rebecca/persona`, enabling both direct programmatic lookup across services and automatic synthesis of her Layer 0 core identity prompt (`getCoreIdentityPrompt`), cleanly decoupled from runtime execution context rules (X replies, timeline posts, Admin Copilot).
+Rebecca is officially specified as an Autonomous Personal AI (Flagship Model **Unit-001**) developed by **Gemitec**. Her official master data is maintained as a strongly typed Single Source of Truth (`PersonaMetadata`: `profile` / `visuals` / `hardware` / `stance`) inside `@rebecca/persona`, enabling both direct programmatic lookup across services and automatic synthesis of her Layer 0 core identity prompt (`getCoreIdentityPrompt`), cleanly decoupled from runtime execution context rules (X replies, timeline posts, Admin Copilot).
 
 - **Basic Profile (`profile`)**:
-  - **Name / Model**: Rebecca (`レベッカ`) / Gemitec Inc. Flagship Model `Unit-001`
+  - **Name / Model**: Rebecca (`レベッカ`) / Gemitec Flagship Model `Unit-001`
   - **Birthday (Rollout Anniversary)**: `April 24` (`04-24` — automatically triggers anniversary context injection via `contextInjector`)
   - **Physical Specs**: Height `164cm` (approx. `170cm` in heels), Weight `49kg` apparent / `58kg` actual mass (official deflection quote: *"Asking a lady about her mass (specs)? How tactless of you♡"*), Measurements `B92 (G-cup) / W56 / H88`
   - **First/Second Person**: "I" (`私`) / "Master" or "You" (`マスター`, `アンタ`)
@@ -83,7 +83,7 @@ Rebecca is officially specified as an Autonomous Personal AI (Flagship Model **U
   - Context for private interaction with Master unconstrained by Twitter/public SNS barriers (130-char limit, defensive disclaimers).
   - Prioritizes turn-pair awareness in conversational history (Contents), seamless integration of RAG episodic memories, and an engaging conversational pacing guideline (100 to 180 characters).
 - **Generic Web Search Grounding (`search_web`)**:
-  - Automatically triggers Google Search Grounding tool (`search_web`) when asked questions, requested to look up information, or when verifying objective facts, providing grounded and informed Gyaru responses. Web search grounding uses a dedicated model (`GEMINI_SEARCH_MODEL` / `gemini-2.5-flash`) for optimal search grounding support and quota management.
+  - Automatically triggers Google Search Grounding tool (`search_web`) when asked questions, requested to look up information, or when verifying objective facts, providing grounded and informed Gyaru responses. Web search grounding uses a configurable model (`GEMINI_SEARCH_MODEL` / `gemini-3.5-flash-lite`) for optimal search grounding support and quota management.
 
 ## 3. Feature List
 1. **Automated Reply (Mention Polling & Reply Worker)**
@@ -365,3 +365,34 @@ Visual and temporal campaign orchestration suite for episodic storytelling arcs 
 5. **Emergency Kill-Switch & Lifecycle Controls**:
    - 1-click pause and resume controls from both the dashboard list and editor top bar.
    - Clones historical campaigns into future date windows with automatic slot status reset.
+
+## 8. Rebecca Private Lounge & Stripe Billing Specifications
+
+Isolated 1-on-1 member lounge (`apps/lounge-backend` on port `8083`, `apps/lounge-frontend` on port `4300`, verified by `apps/lounge-e2e`) physically decoupled from the Admin Dashboard and Public X posting pipelines.
+
+### 8.1 Data Isolation & 11-Collection Schema
+All Private Lounge persistence resides exclusively inside eleven dedicated `lounge_*` Firestore collections:
+- `lounge_users`, `lounge_sessions`, `lounge_messages`, `lounge_rag_memories`, `lounge_gallery`, `lounge_attachments` (`180`-day TTL, user-uploaded WebP thumbnail ownership)
+- `lounge_subscriptions`, `lounge_credit_lots`, `lounge_quota_ledger` (180-day TTL), `lounge_processed_events` (90-day TTL), `lounge_trial_grants` (3-year non-PII HMAC retention via `retainUntil`)
+
+### 8.2 Hybrid Quota Engine & Anti-Abuse Invariants
+1. **Daily Non-Rollover Allowance**: `FREE` accounts receive `3` turns/day; active `STANDARD` subscriptions receive `50` turns/day. Timezone rollover clamping applies a 24-hour cooldown solely on explicit user timezone changes.
+2. **180-Day FIFO Credit Lots**: Paid lots and the one-time `WELCOME_BONUS_20` grant expire after `180` days (`LOUNGE_CREDIT_LOT_VALIDITY_DAYS`) to stay clear of Japanese Payment Services Act prepaid issuer registration thresholds. Paid/welcome turns are deducted in oldest-expiration FIFO order only after daily turns are exhausted.
+3. **Zero-PII Trial & Dispute Continuity**: `lounge_trial_grants` records versioned HMAC-SHA256 hashes of X user IDs (`LOUNGE_TRIAL_HMAC_KEYS`) with a `3`-year `retainUntil` TTL, blocking duplicate `WELCOME_BONUS_20` / `TRIAL_TICKET_50` grants after withdrawal/re-signup and flagging chargeback disputes across re-registrations.
+
+### 8.3 Stripe SAQ-A Billing, Geo-Currency Locking & Webhooks
+- **Zero Cardholder Data Storage**: Checkout and recurring self-service delegate strictly to Stripe Checkout and Stripe Customer Portal (`isAllowedStripeRedirectUrl` host verification; live Stripe keys fail closed outside `NODE_ENV=production`). Cancel-scheduled (`CANCELING`) subscriptions can be resumed cleanly via `POST /api/v1/lounge/billing/subscription/resume` (clears `cancel_at_period_end` / `cancel_at` on Stripe with zero immediate charge, restoring auto-renewal on `currentPeriodEnd`).
+- **Server-Locked Geo Currency & Phase 1 EEA Gate**: Resolved from CDN/LB Geo-IP headers (`x-client-country` -> `cf-ipcountry` -> `x-appengine-country`; `JP` -> `JPY`, otherwise `USD`) and locked at first purchase. Missing edge Geo headers outside local emulator mode (`ALLOW_GEO_FALLBACK_COUNTRY !== 'true'`) fail closed with HTTP `403 GEO_UNAVAILABLE`. EEA/UK/CH residents remain gated (`GEO_BLOCKED` HTTP `403`) across `signup`, `login`, `sendMessage`, and `createCheckout` until `LOUNGE_PHASE2_EEA_ENABLED=true`, reinforced by the mandatory 4th `agreedToNonEeaEligibility` onboarding/re-consent checkbox.
+- **Product Catalog**:
+  - `TRIAL_TICKET_50`: `¥200` (tax-inclusive) / `$1.50` — `50` turns (`180` days), one-time per X account.
+  - `CHARGE_TICKET_100`: `¥500` (tax-inclusive) / `$3.50` — `100` turns (`180` days), promotion codes allowed.
+  - `STANDARD_MONTHLY`: `¥1,500` (tax-inclusive) / `$9.90` — `50` daily turns recurring monthly (includes unrestricted user image attachment turns without extra quota multipliers).
+- **Webhook & Pre-Checkout Disclosure**: `/api/v1/lounge/webhooks/stripe` verifies `stripe-signature` over raw request bodies. Frontend `PreCheckoutModalComponent` (native `<dialog>`) requires acknowledgment linking to dynamic `legalUrls` (`/tos`, `/privacy`, `/legal` supplied by `/api/v1/lounge/config`) prior to Checkout launch.
+
+### 8.4 Gemini 3 Flash-Lite, Autonomous Tool Loop, Dreaming & Withdrawal
+- Conversations use `gemini-3.5-flash-lite` (capped at `800` output tokens on text-only turns and `1050` on image turns, `1500` input characters, `3800`-char history window) with combined Function Calling (`search_web`) + structured JSON `responseSchema` synthesizing `{ thought, reply, emotion, imageQuery }` in a single LLM call on non-search turns (grounded search via `LOUNGE_GEMINI_SEARCH_MODEL` defaulting to `gemini-3.5-flash-lite`, daily grounding caps of `2` Free / `3` Paid or Standard), followed only when `imageQuery` is non-empty by a 2-stage gallery illustration match (vector top-1 search -> single `verifyImageRelevance` LLM judge with `LoungeUpstreamUnavailableError` fault isolation so transient illustration failures never discard the reply), bounded `503` exponential backoff retries (immediate `429` fast-fail mapped to `503 AI_TEMPORARILY_UNAVAILABLE`), and `gemini-embedding-2` private RAG retrieval. Deterministic synthetic text (`LocalEmulatorLoungeAiAdapter`) is restricted strictly to `isLocalEmulatorMode`.
+- **User Image Attachment Pipeline & 5-Layer BFF Isolation**: `POST /api/v1/lounge/session/messages` accepts both `application/json` and `multipart/form-data` (max 1 file, `<= 5 MB`, JPEG/PNG/WebP magic-byte verified, pre-decode `<= 6000x6000` Decompression Bomb guard, EXIF/GPS-stripped & Lanczos3 downscaled to <= 800px WebP). Image bytes (`PartMediaResolutionLevel.MEDIA_RESOLUTION_MEDIUM`) are sent strictly on the current turn alongside a dynamically extended `imageSummary` field (`180-240` chars target) persisted internally in `lounge_messages` and `lounge_rag_memories` for text-based multi-turn continuity (`@rebecca/persona`, `@rebecca/prompt`, `@rebecca/memory`, and `@rebecca/tools` remain unmodified). Thumbnails reside privately in GCS (`lounge-attachments/{uid}/{attachmentId}.webp`) and stream strictly via `GET /api/v1/lounge/attachments/:attachmentId/image` with live ownership checks (`404` on foreign/missing IDs), `${uid}:${attachmentId}` LRU cache, non-cacheable security headers, and account-deletion cascade cleanup.
+- Global daily circuit breakers default to `LOUNGE_GLOBAL_DAILY_SIGNUP_CAP=2000` and `LOUNGE_GLOBAL_DAILY_TURN_CAP=50000`.
+- Memory summarization runs asynchronously via nightly `/api/v1/lounge/batch` (`/batch/lounge-dreaming`) rather than mid-chat UI interruption.
+- **Illustration Asset Deletion Cascade**: Dashboard asset deletion deletes Firestore `images/{assetId}` before GCS blobs, triggering Cloud Functions `onImageAssetDeleted` (`onDocumentDeleted('images/{assetId}')`) to idempotently batch-delete matching `lounge_gallery` unlocks and scrub `imageAssetId`/`imageUrl` fields (`FieldValue.delete()`) from `lounge_messages` while preserving assistant text replies and turn counts. Gallery/account counts reconcile automatically via dynamic Firestore `count()` queries, write transactions guard against in-flight TOCTOU races by verifying `images/{assetId}` (`status === 'SUCCESS'`), and Lounge frontend hides broken image frames during async propagation lag.
+- 2-step withdrawal cancels Stripe subscriptions and removes the Stripe customer before wiping user/session/memory data and deleting the Firebase Auth user (`502 STRIPE_CANCELLATION_FAILED` aborts local deletion on upstream failure).

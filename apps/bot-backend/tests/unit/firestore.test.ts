@@ -513,7 +513,7 @@ describe('Firestore Service Unit Tests', () => {
       const memories = await firestoreService.findRagMemories('u1', [0.1, 0.2], 3);
       expect(memories).toHaveLength(1);
       expect(memories[0]).toContain('Fact: Loves coffee');
-      expect(memories[0]).toMatch(/\[\d{4}-\d{2}-\d{2} \d{2}:\d{2} JST\]/);
+      expect(memories[0]).toContain('[2026-09-04 06:27 JST (金曜日)]');
     });
 
     it('getLastMentionId and setLastMentionId', async () => {

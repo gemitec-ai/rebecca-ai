@@ -3,6 +3,7 @@ import {
   createTurnPair,
   formatHistoryWithInnerThought,
   formatTurnWithInnerThought,
+  formatZonedDateTime,
   getWorkingMemory,
   IMemoryEpisodicStore,
   saveInteraction,
@@ -116,12 +117,13 @@ describe('workingMemory and Tatemae/Honne reconstruction', () => {
       const formatted = formatHistoryWithInnerThought(turns, 'UTC');
       expect(formatted).toHaveLength(3);
       expect(formatted[0]?.role).toBe('user');
-      expect(formatted[0]?.text).toMatch(/^\[2026-05-01 00:00 UTC\] How are you\?$/);
+      expect(formatted[0]?.text).toBe('[2026-05-01 00:00 UTC (金曜日)] How are you?');
       expect(formatted[1]?.role).toBe('model');
       expect(formatted[1]?.text).toContain('【思考・本音】Actually thrilled they asked.\n【発話】Doing great!');
       expect(formatted[2]).toEqual({ role: 'model', text: 'Still here.' });
 
       const formattedEn = formatHistoryWithInnerThought(turns, 'UTC', 'en');
+      expect(formattedEn[0]?.text).toBe('[2026-05-01 00:00 UTC (Friday)] How are you?');
       expect(formattedEn[1]?.text).toContain('[Inner Thought]Actually thrilled they asked.\n[Spoken Reply]Doing great!');
     });
 
@@ -137,6 +139,18 @@ describe('workingMemory and Tatemae/Honne reconstruction', () => {
       const turn: ConversationLogEntry = { role: 'user', content: 'ping', timestamp: '2026-05-01T00:00:00.000Z' };
       expect(() => formatTurnWithInnerThought(turn, 'Invalid/Timezone_XYZ')).toThrow(RangeError);
       expect(() => formatHistoryWithInnerThought([turn], 'Invalid/Timezone_XYZ')).toThrow(RangeError);
+    });
+
+    it('formats zoned date-time with localized weekday cleanly via formatZonedDateTime', () => {
+      expect(formatZonedDateTime(undefined)).toBe('');
+      expect(formatZonedDateTime(null)).toBe('');
+      expect(formatZonedDateTime('')).toBe('');
+      expect(formatZonedDateTime('bad-date')).toBe('');
+      expect(formatZonedDateTime('2026-12-07T23:30:00.000Z')).toBe('2026-12-08 08:30 JST (火曜日)');
+      expect(formatZonedDateTime(new Date('2026-12-07T23:30:00.000Z'), 'UTC', 'en')).toBe(
+        '2026-12-07 23:30 UTC (Monday)',
+      );
+      expect(() => formatZonedDateTime('2026-12-07T23:30:00.000Z', 'Invalid/Timezone_XYZ')).toThrow(RangeError);
     });
   });
 });

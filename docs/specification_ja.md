@@ -18,7 +18,7 @@
 - **定期バッチ処理**: Cloud Scheduler
 - **LLMエンジン**: 
   - メイン会話・記憶統合・キーワード推論: Gemini 3.5 Flash Lite（Thinking Level: `MEDIUM`, Temperature: `1.20`, Top-P: `0.95`）
-  - Web検索グラウンディング (Google Search Grounding): Gemini 2.5 Flash (`GEMINI_SEARCH_MODEL`)
+  - Web検索グラウンディング (Google Search Grounding): Gemini 3.5 Flash-Lite (`GEMINI_SEARCH_MODEL`)
   - ニュース投稿構造化: Gemini 3.5 Flash Lite
   - 画像認識 (Vision): Gemini 3.5 Flash Lite
   - 言語判定・安全性監査 (LLM-as-a-Judge): Gemini 3.1 Flash Lite
@@ -54,11 +54,11 @@ Bot実行基盤 (`bot-backend`) は、Cloud SchedulerやBFFトリガーから呼
 | `/worker/reply` | `POST` | Cloud Tasks (1〜3分遅延) | - | メンションへの返信文（`{ thought, reply }`）を生成し、Xへ投稿。 |
 
 ## 2. キャラクター仕様・ペルソナ (Persona Specification)
-レベッカは **Gemitec Inc.** 製の自律型パーソナルAI（フラッグシップ機「**Unit-001**」）という公式設定のキャラクターです。
+レベッカは **Gemitec** 製の自律型パーソナルAI（フラッグシップ機「**Unit-001**」）という公式設定のキャラクターです。
 公式マスターデータは `@rebecca/persona` の構造化メタデータ（`PersonaMetadata`: `profile` / `visuals` / `hardware` / `stance`）として一元管理（SSOT）されており、システム各所から変数として直接参照できるほか、Layer 0 コアアイデンティティプロンプト（`getCoreIdentityPrompt`）の自動合成と、実行環境に応じたコンテキスト別ルール（Xリプライ、自発ポスト、ダッシュボードコパイロット等）を分離して管理しています。
 
 - **基本プロフィール (`profile`)**:
-  - **名前 / 型番**: レベッカ（Rebecca） / Gemitec Inc.製 フラッグシップ機 `Unit-001`
+  - **名前 / 型番**: レベッカ（Rebecca） / Gemitec製 フラッグシップ機 `Unit-001`
   - **誕生日（ロールアウト記念日）**: `4月24日`（`04-24` — 当日は `contextInjector` により記念日コンテキストを自動注入）
   - **身体スペック**: 身長 `164cm`（ヒール着用時：約`170cm`）、体重 外見換算 `49kg` ／ 実重量 `58kg`（公式表記：「レディに質量《スペック》を聞くなんてデリカシーないわよ♡」）、スリーサイズ `B92（Gカップ） / W56 / H88`
   - **一人称 / 二人称**: 「私（わたし）」 / 「マスター」「アンタ」
@@ -87,7 +87,7 @@ Bot実行基盤 (`bot-backend`) は、Cloud SchedulerやBFFトリガーから呼
   - X（Twitter）の公開SNS制約（130文字制限、過度な防衛バリア等）を課さず、親愛と包容力に満ちた1対1の対話を行うためのコンテキスト。
   - 対話履歴（Contents）の往復ペア単位での認識と、RAGエピソード記憶の自然な統合、テンポの良い返答目安（100〜180文字）を規定。
 - **汎用Web検索グラウンディング（`search_web`）**:
-  - ユーザーから質問や調査を依頼された場合、または客観的事実や最新情報の確認が必要な場合に自動でGoogle Search Groundingツール（`search_web`）を呼び出し、正確な事実を確認した上でスマートに返答する。グラウンディング検索には検索専用モデル（`GEMINI_SEARCH_MODEL` / `gemini-2.5-flash`）を使用し、クォータ制約やモデル特性に応じた高精度な情報収集を行う。
+  - ユーザーから質問や調査を依頼された場合、または客観的事実や最新情報の確認が必要な場合に自動でGoogle Search Groundingツール（`search_web`）を呼び出し、正確な事実を確認した上でスマートに返答する。グラウンディング検索には検索モデル（`GEMINI_SEARCH_MODEL` / `gemini-3.5-flash-lite`）を使用し、クォータ制約やモデル特性に応じた高精度な情報収集を行う。
 
 ## 3. 機能一覧 (Feature List)
 1. **自動リプライ機能 (Mention Polling & Reply Worker)**
@@ -370,3 +370,34 @@ Cloud Functions用 Eventarc イベント重複実行防止ログ。
 5. **緊急キルスイッチ & クローン機能**:
    - ワンクリックでキャンペーンの一時停止（Pause）と再開（Resume）を実行可能。
    - 過去の好評だったキャンペーンを翌年以降の日程にスライド複製（Clone）し、スロット実行状態を自動リセットして再利用可能。
+
+## 8. Rebecca Private Lounge ＆ Stripe課金アーキテクチャ
+
+管理ダッシュボードおよび公開X投稿パイプラインから物理的に分離された 1対1 会員制ラウンジ仕様（`apps/lounge-backend`: ポート `8083`、`apps/lounge-frontend`: ポート `4300`、E2E検証: `apps/lounge-e2e`）。
+
+### 8.1 データ分離と 11コレクション構成
+Private Lounge の永続化データはすべて専用の `lounge_*` 11コレクションに隔離する：
+- `lounge_users`, `lounge_sessions`, `lounge_messages`, `lounge_rag_memories`, `lounge_gallery`, `lounge_attachments`（TTL 180日、ユーザー添付画像の所有権メタデータ）
+- `lounge_subscriptions`, `lounge_credit_lots`, `lounge_quota_ledger`（TTL 180日）, `lounge_processed_events`（TTL 90日）, `lounge_trial_grants`（非PII HMAC `retainUntil` 3年保持）
+
+### 8.2 ハイブリッド残回数エンジン ＆ 不正対策不変条件
+1. **日次繰り越しなし基本枠**: `FREE` は 1日 `3` 回、`STANDARD` サブスクリプション有効中は 1日 `50` 回。日次リセット不正（タイムゾーン連続変更）を防ぐため、ユーザーのタイムゾーン変更時のみ 24時間クールダウン（クランプ）を適用する。
+2. **180日有効 FIFO チャージロット**: 初回特典 `WELCOME_BONUS_20`（20回）および購入ロットは資金決済法の自家型前払式支払手段の届出要件に抵触しないよう有効期限 `180` 日（`LOUNGE_CREDIT_LOT_VALIDITY_DAYS`）を設定。日次枠を消費し切った後に、有効期限が最も近いロットから FIFO 順で消費する。
+3. **非PII HMAC による再登録対策**: `lounge_trial_grants` には X ユーザー ID のバージョン付き HMAC-SHA256 ハッシュのみを 3年間（`retainUntil`）保存し、PII を保持せずに退会・再登録時の `WELCOME_BONUS_20`・`TRIAL_TICKET_50` 二重取得およびチャージバック履歴者の不正利用を遮断する。
+
+### 8.3 Stripe SAQ-A 課金・Geo通貨固定・Phase 1 地域制限・Webhook 仕様
+- **カード情報非保持（SAQ-A）**: 決済およびサブスクリプション解約・カード変更は Stripe Checkout / Stripe Customer Portal へ完全委譲する（リダイレクト先は `isAllowedStripeRedirectUrl` で検証し、`NODE_ENV !== 'production'` 環境では本番キー `sk_live_` / `rk_live_` / `pk_live_` で起動時フェイルファスト）。解約予約中（`CANCELING`）のサブスクリプションは `POST /api/v1/lounge/billing/subscription/resume` により即時請求ゼロ（`¥0`）で解約予約を取り消し、`currentPeriodEnd` から自動更新を再開できる。
+- **サーバー側Geo通貨固定と Phase 1 EEA 制限**: CDN/LB の Geo-IP ヘッダ（`x-client-country` -> `cf-ipcountry` -> `x-appengine-country`）から日本居住は `JPY`、その他は `USD` として初回購入時に通貨ロックする。ローカルエミュレータ以外（`ALLOW_GEO_FALLBACK_COUNTRY !== 'true'`）で Geo ヘッダ欠落時は `403 GEO_UNAVAILABLE` でフェイルクローズする。EEA/UK/CH 居住者は `LOUNGE_PHASE2_EEA_ENABLED=true` まで `signup` / `login` / `sendMessage` / `createCheckout` すべてで `GEO_BLOCKED`（HTTP `403`）を返し、同意UIでも第4チェックボックス（`agreedToNonEeaEligibility`）を必須化する。
+- **商品カタログ**:
+  - `TRIAL_TICKET_50`: `¥200`（税込）/ `$1.50` — 50回分（有効期限 180日、1 Xアカウント 1回限り）
+  - `CHARGE_TICKET_100`: `¥500`（税込）/ `$3.50` — 100回分（有効期限 180日、プロモーションコード可）
+  - `STANDARD_MONTHLY`: `¥1,500`（税込）/ `$9.90` — 月額サブスクリプション（毎日 50回・ユーザー画像添付含む全ターン追加消費なし）
+- **Webhook ＆ 購入前確認**: `/api/v1/lounge/webhooks/stripe` は生リクエストボディに対して `stripe-signature` を検証する。フロントエンドはネイティブ `<dialog>` による `PreCheckoutModalComponent` にて `/api/v1/lounge/config` が返す動的 `legalUrls`（`/tos`・`/privacy`・`/legal`）の事前確認を必須化する。
+
+### 8.4 Gemini 3 Flash-Lite・自律ツール呼び出し・ドリーミング・退会処理
+- 応答生成には `gemini-3.5-flash-lite`（通常ターン上限 `800` トークン / 画像添付ターン上限 `1050` トークン、入力 `1500` 文字制限、履歴ウィンドウ `3800` 文字）を使用し、Function Calling（`search_web`）と構造化 JSON `responseSchema` の併用により通常ターン 1 回の呼び出しで `{ thought, reply, emotion, imageQuery }` を同時生成する（検索時は `LOUNGE_GEMINI_SEARCH_MODEL` 既定 `gemini-3.5-flash-lite` でグラウンディング、日次上限 `FREE: 2` 回 / `PAID_OR_STANDARD: 3` 回）。`imageQuery` が空でない場合のみ 2 段階のギャラリー挿絵マッチング（ベクトル top-1 検索→単発 LLM 関連性審査）を実行し、一時的上流障害（`503` 短期指数バックオフリトライ超過または `429` 即時変換の `LoungeUpstreamUnavailableError`）に対しては、チャット本体は HTTP `503 AI_TEMPORARILY_UNAVAILABLE`、後段の挿絵処理は `WARNING` ログのうえ挿絵スキップで応答本体を保全する。また `gemini-embedding-2` プライベート RAG 検索を実行する。決定論的合成テキスト（`LocalEmulatorLoungeAiAdapter`）は `isLocalEmulatorMode` のみに制限する。
+- **ユーザー画像添付パイプラインと 5層BFF分離**: `POST /api/v1/lounge/session/messages` は `application/json` と `multipart/form-data`（1ターン最大1枚、5MB以下、JPEG/PNG/WebP マジックバイト検証、デコード前 `6000×6000` ピクセル DoS 防御、EXIF/GPS完全除去＋長辺最大 800px WebP 圧縮）を受け付ける。当ターンに限り `PartMediaResolutionLevel.MEDIA_RESOLUTION_MEDIUM` で画像を直接 Gemini へ渡し、構造化出力へ動的追加する `imageSummary`（180〜240字目安）を `lounge_messages` および Private RAG にテキスト保存することで `@rebecca/persona` 等のコアパッケージを一切変更せず次ターン以降の文脈を保持する。サムネイル実体は非公開 GCS（`lounge-attachments/{uid}/{attachmentId}.webp`）へ保存し、`GET /api/v1/lounge/attachments/:attachmentId/image`（所有者一致検証・他ユーザー/存在しない ID は一律 `404`・`${uid}:${attachmentId}` LRU キャッシュ・非キャッシュセキュリティヘッダ）経由でのみ配信し、退会時は Firestore・GCS 双方を完全削除する。
+- グローバル日次サーキットブレーカーは既定で `LOUNGE_GLOBAL_DAILY_SIGNUP_CAP=2000`、`LOUNGE_GLOBAL_DAILY_TURN_CAP=50000`。
+- コンテクスト圧縮（ドリーミング）は対話中の世界観維持のため非同期の夜間バッチ（`/api/v1/lounge/batch`）で実行する。
+- **イラストアセット削除時のカスケード浄化**: 管理ダッシュボードでのアセット削除は Firestore `images/{assetId}` を GCS 実体より先に削除し、Cloud Functions トリガー `onImageAssetDeleted`（`onDocumentDeleted('images/{assetId}')`）が該当 `lounge_gallery` ドキュメントをチャンク単位で物理削除するとともに、`lounge_messages` からはアシスタントの発言テキスト・ターン数・クォータ履歴を保持したまま `imageAssetId` / `imageUrl` のみを `FieldValue.delete()` で冪等除去する。ギャラリー件数・解放集計は動的 `count()` クエリにより自動整合し、返信・解放トランザクション内の `images/{assetId}`（`status === 'SUCCESS'`）生存確認による TOCTOU 防御およびフロントエンドの破損画像非表示フォールバックを備える。
+- 2段階退会ではローカルデータ消去前に Stripe サブスク解約・Customer 削除および Firebase Auth ユーザー削除を実行し、Stripe 側削除失敗時は `502 STRIPE_CANCELLATION_FAILED` を返却してローカルデータの不整合削除を防止する。

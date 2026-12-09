@@ -107,7 +107,7 @@ export const formatReadOnlyOverlaySection = (
   callsign: string,
   lang: Language = 'ja',
   timezone: string = DEFAULT_APP_TIMEZONE,
-  formatTime: (isoOrDate?: string | Date | null, tz?: string) => string = formatZonedDateTime,
+  formatTime: (isoOrDate?: string | Date | null, tz?: string, lang?: 'ja' | 'en') => string = formatZonedDateTime,
 ): PromptSection | null => {
   if (!overlay) {
     return null;
@@ -143,7 +143,7 @@ export const formatReadOnlyOverlaySection = (
 
   if (hasRecentTurns) {
     const formattedLines = cleanTurns.map((entry) => {
-      const formattedTime = entry.timestamp ? formatTime(entry.timestamp, timezone) : '';
+      const formattedTime = entry.timestamp ? formatTime(entry.timestamp, timezone, lang) : '';
       const timePrefix = formattedTime ? `[${formattedTime}] ` : '';
       const speaker = entry.role === 'user' ? callsign : 'AI';
       return `- ${timePrefix}${speaker}: ${entry.content}`;

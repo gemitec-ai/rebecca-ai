@@ -591,13 +591,36 @@ async function seedFirestore() {
 }
 
 /**
+ * Temporarily toggles Firebase Functions Emulator background triggers via the Emulator Hub
+ * REST API so bulk seeding (e.g., 900 conversation_logs) does not flood the trigger queue
+ * or mutate seeded stats before E2E tests begin. Silently no-ops if the Hub is absent.
+ */
+async function setFunctionsBackgroundTriggers(enabled: boolean): Promise<void> {
+  const hubHost = process.env.FIREBASE_EMULATOR_HUB || '127.0.0.1:4400';
+  const action = enabled ? 'enableBackgroundTriggers' : 'disableBackgroundTriggers';
+  try {
+    const res = await fetch(`http://${hubHost}/functions/${action}`, { method: 'PUT' });
+    if (res.ok) {
+      console.log(`Functions Emulator background triggers ${enabled ? 'enabled' : 'disabled'}.`);
+    }
+  } catch {
+    // Emulator Hub / Functions Emulator not running — continue cleanly.
+  }
+}
+
+/**
  * Main entry point for the seed script. Orchestrates the seeding of Auth and Firestore.
  * 
  * @returns A promise that resolves when all seed operations have finished.
  */
 async function run() {
-  await seedAuth();
-  await seedFirestore();
+  await setFunctionsBackgroundTriggers(false);
+  try {
+    await seedAuth();
+    await seedFirestore();
+  } finally {
+    await setFunctionsBackgroundTriggers(true);
+  }
   console.log('All local emulator seed operations completed!');
 }
 

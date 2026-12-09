@@ -49,14 +49,16 @@ describe('@rebecca/prompt time utilities', () => {
       expect(formatZonedDateTime('not-a-valid-date')).toBe('');
     });
 
-    it('formats ISO string and Date instances in YYYY-MM-DD HH:mm format', () => {
-      const iso = '2026-09-13T07:30:00.000Z';
-      const formattedUtc = formatZonedDateTime(iso, 'UTC');
-      const formattedFromDate = formatZonedDateTime(new Date(iso), 'UTC');
+    it('formats ISO string and Date instances with timezone and localized weekday across date boundaries', () => {
+      const iso = '2026-12-07T23:30:00.000Z';
+      const formattedUtcJa = formatZonedDateTime(iso, 'UTC', 'ja');
+      const formattedFromDate = formatZonedDateTime(new Date(iso), 'UTC', 'ja');
 
-      expect(formattedUtc).toContain('2026-09-13');
-      expect(formattedUtc).toContain('07:30');
-      expect(formattedFromDate).toBe(formattedUtc);
+      expect(formattedUtcJa).toBe('2026-12-07 23:30 UTC (月曜日)');
+      expect(formattedFromDate).toBe(formattedUtcJa);
+      expect(formatZonedDateTime(iso, 'UTC', 'en')).toBe('2026-12-07 23:30 UTC (Monday)');
+      expect(formatZonedDateTime(iso)).toBe('2026-12-08 08:30 JST (火曜日)');
+      expect(formatZonedDateTime(iso, DEFAULT_APP_TIMEZONE, 'en')).toBe('2026-12-08 08:30 JST (Tuesday)');
     });
 
     it('throws RangeError when given an invalid IANA timezone for a valid timestamp', () => {
