@@ -657,7 +657,7 @@ Document ID = Firebase Auth `uid`. Single-field default index on `stripeCustomer
 | `tier` | `'FREE' \| 'STANDARD'` | Private Lounge membership plan tier (`SUPPORTER`/`VIP` migrate cleanly on read to `STANDARD`). |
 | `status` | `'NONE' \| 'ACTIVE' \| 'CANCELING' \| 'PAST_DUE' \| 'CANCELED'` | Stripe subscription entitlement state (decoupled from `lounge_users.status`). |
 | `billingCurrency` | `'JPY' \| 'USD' \| undefined` | Billing currency locked at Geo-IP resolution / first Checkout. |
-| `dailyTurnQuota` | `number` | Non-rollover daily allowance (`5` for `FREE`/`PAST_DUE`/`CANCELED`; `50` for `STANDARD` `ACTIVE`/`CANCELING`). |
+| `dailyTurnQuota` | `number` | Non-rollover daily allowance (`3` for `FREE`/`PAST_DUE`/`CANCELED`; `50` for `STANDARD` `ACTIVE`/`CANCELING`). |
 | `dailyRemainingTurns` | `number` | Remaining turns from today's non-rollover daily bucket (`0..dailyTurnQuota`). |
 | `purchasedRemainingTurns` | `number` | Materialized sum of `remainingTurns` across non-expired `ACTIVE` lots (`>= 0`). |
 | `remainingChatTurns` | `number` | Unified remaining turns presented to client UI (`dailyRemainingTurns + purchasedRemainingTurns`). |
@@ -755,7 +755,7 @@ Document ID = Stripe Checkout Session ID (`cs_...`) or `welcome_{uid}`. FIFO cre
 | :--- | :--- | :--- |
 | `id` | `string` (Doc ID) | Checkout session ID or deterministic `welcome_{uid}` identifier. |
 | `uid` | `string` | Owning Lounge user UID. |
-| `productId` | `'WELCOME_BONUS_20' \| 'TRIAL_TICKET_100' \| 'CHARGE_TICKET_100'` | Promotional or ticket lot classification. |
+| `productId` | `'WELCOME_BONUS_20' \| 'TRIAL_TICKET_50' \| 'CHARGE_TICKET_100'` | Promotional or ticket lot classification. |
 | `isPaid` | `boolean` | `false` for `WELCOME_BONUS_20`, `true` for paid ticket lots. |
 | `initialTurns` | `number` | Initial turn allocation (`20` or `100`). |
 | `remainingTurns` | `number` | Unused remaining turns (`0..initialTurns`). |
@@ -791,7 +791,7 @@ Document ID = `HMAC-SHA256(secret[keyVersion], xUserId)`. Non-PII anti-fraud reg
 | `keyVersion` | `number` | HMAC keyring secret version (`>= 1`). |
 | `riskStatus` | `'OK' \| 'DISPUTE_BLOCKED'` | Dispute fraud flag blocking re-registration abuse. |
 | `welcomeBonusGrantedAt` | `Timestamp \| undefined` | Set once upon initial `+20` welcome bonus grant. |
-| `trialTicketGrantedAt` | `Timestamp \| undefined` | Set once upon initial one-time `TRIAL_TICKET_100` grant. |
+| `trialTicketGrantedAt` | `Timestamp \| undefined` | Set once upon initial one-time `TRIAL_TICKET_50` grant. |
 | `retainUntil` | `Timestamp` (ISO 8601) | Anti-fraud retention deadline (`createdAt + 3 years`). |
 
 ---

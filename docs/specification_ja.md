@@ -381,15 +381,15 @@ Private Lounge の永続化データはすべて専用の `lounge_*` 11コレク
 - `lounge_subscriptions`, `lounge_credit_lots`, `lounge_quota_ledger`（TTL 180日）, `lounge_processed_events`（TTL 90日）, `lounge_trial_grants`（非PII HMAC `retainUntil` 3年保持）
 
 ### 8.2 ハイブリッド残回数エンジン ＆ 不正対策不変条件
-1. **日次繰り越しなし基本枠**: `FREE` は 1日 `5` 回、`STANDARD` サブスクリプション有効中は 1日 `50` 回。日次リセット不正（タイムゾーン連続変更）を防ぐため、ユーザーのタイムゾーン変更時のみ 24時間クールダウン（クランプ）を適用する。
+1. **日次繰り越しなし基本枠**: `FREE` は 1日 `3` 回、`STANDARD` サブスクリプション有効中は 1日 `50` 回。日次リセット不正（タイムゾーン連続変更）を防ぐため、ユーザーのタイムゾーン変更時のみ 24時間クールダウン（クランプ）を適用する。
 2. **180日有効 FIFO チャージロット**: 初回特典 `WELCOME_BONUS_20`（20回）および購入ロットは資金決済法の自家型前払式支払手段の届出要件に抵触しないよう有効期限 `180` 日（`LOUNGE_CREDIT_LOT_VALIDITY_DAYS`）を設定。日次枠を消費し切った後に、有効期限が最も近いロットから FIFO 順で消費する。
-3. **非PII HMAC による再登録対策**: `lounge_trial_grants` には X ユーザー ID のバージョン付き HMAC-SHA256 ハッシュのみを 3年間（`retainUntil`）保存し、PII を保持せずに退会・再登録時の `WELCOME_BONUS_20`・`TRIAL_TICKET_100` 二重取得およびチャージバック履歴者の不正利用を遮断する。
+3. **非PII HMAC による再登録対策**: `lounge_trial_grants` には X ユーザー ID のバージョン付き HMAC-SHA256 ハッシュのみを 3年間（`retainUntil`）保存し、PII を保持せずに退会・再登録時の `WELCOME_BONUS_20`・`TRIAL_TICKET_50` 二重取得およびチャージバック履歴者の不正利用を遮断する。
 
 ### 8.3 Stripe SAQ-A 課金・Geo通貨固定・Phase 1 地域制限・Webhook 仕様
 - **カード情報非保持（SAQ-A）**: 決済およびサブスクリプション解約・カード変更は Stripe Checkout / Stripe Customer Portal へ完全委譲する（リダイレクト先は `isAllowedStripeRedirectUrl` で検証し、`NODE_ENV !== 'production'` 環境では本番キー `sk_live_` / `rk_live_` / `pk_live_` で起動時フェイルファスト）。解約予約中（`CANCELING`）のサブスクリプションは `POST /api/v1/lounge/billing/subscription/resume` により即時請求ゼロ（`¥0`）で解約予約を取り消し、`currentPeriodEnd` から自動更新を再開できる。
 - **サーバー側Geo通貨固定と Phase 1 EEA 制限**: CDN/LB の Geo-IP ヘッダ（`x-client-country` -> `cf-ipcountry` -> `x-appengine-country`）から日本居住は `JPY`、その他は `USD` として初回購入時に通貨ロックする。ローカルエミュレータ以外（`ALLOW_GEO_FALLBACK_COUNTRY !== 'true'`）で Geo ヘッダ欠落時は `403 GEO_UNAVAILABLE` でフェイルクローズする。EEA/UK/CH 居住者は `LOUNGE_PHASE2_EEA_ENABLED=true` まで `signup` / `login` / `sendMessage` / `createCheckout` すべてで `GEO_BLOCKED`（HTTP `403`）を返し、同意UIでも第4チェックボックス（`agreedToNonEeaEligibility`）を必須化する。
 - **商品カタログ**:
-  - `TRIAL_TICKET_100`: `¥200`（税込）/ `$1.50` — 100回分（有効期限 180日、1 Xアカウント 1回限り）
+  - `TRIAL_TICKET_50`: `¥200`（税込）/ `$1.50` — 50回分（有効期限 180日、1 Xアカウント 1回限り）
   - `CHARGE_TICKET_100`: `¥500`（税込）/ `$3.50` — 100回分（有効期限 180日、プロモーションコード可）
   - `STANDARD_MONTHLY`: `¥1,500`（税込）/ `$9.90` — 月額サブスクリプション（毎日 50回・ユーザー画像添付含む全ターン追加消費なし）
 - **Webhook ＆ 購入前確認**: `/api/v1/lounge/webhooks/stripe` は生リクエストボディに対して `stripe-signature` を検証する。フロントエンドはネイティブ `<dialog>` による `PreCheckoutModalComponent` にて `/api/v1/lounge/config` が返す動的 `legalUrls`（`/tos`・`/privacy`・`/legal`）の事前確認を必須化する。

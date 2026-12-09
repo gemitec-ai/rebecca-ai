@@ -1157,7 +1157,7 @@ components:
       properties:
         productId:
           type: string
-          enum: [TRIAL_TICKET_100, CHARGE_TICKET_100, STANDARD_MONTHLY]
+          enum: [TRIAL_TICKET_50, CHARGE_TICKET_100, STANDARD_MONTHLY]
         mode:
           type: string
           enum: [payment, subscription]
@@ -1214,7 +1214,7 @@ components:
       properties:
         productId:
           type: string
-          enum: [TRIAL_TICKET_100, CHARGE_TICKET_100, STANDARD_MONTHLY]
+          enum: [TRIAL_TICKET_50, CHARGE_TICKET_100, STANDARD_MONTHLY]
         acceptedPurchaseDisclosure:
           type: boolean
         acceptedAutoRenewalOptIn:
@@ -1270,7 +1270,7 @@ components:
           type: string
         productId:
           type: string
-          enum: [WELCOME_BONUS_20, TRIAL_TICKET_100, CHARGE_TICKET_100]
+          enum: [WELCOME_BONUS_20, TRIAL_TICKET_50, CHARGE_TICKET_100]
         isPaid:
           type: boolean
         initialTurns:
@@ -1384,7 +1384,7 @@ components:
           type: string
         productId:
           type: string
-          enum: [TRIAL_TICKET_100, CHARGE_TICKET_100, STANDARD_MONTHLY, UNKNOWN]
+          enum: [TRIAL_TICKET_50, CHARGE_TICKET_100, STANDARD_MONTHLY, UNKNOWN]
         status:
           type: string
           enum: [COMPLETED, PARTIAL_REFUNDED, REFUNDED, DISPUTED, FAILED, PENDING]

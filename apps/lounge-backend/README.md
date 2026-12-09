@@ -8,7 +8,7 @@ Express 5 Backend-for-Frontend (BFF) service powering **Rebecca Private Lounge**
   `lounge_users`, `lounge_sessions`, `lounge_messages`, `lounge_rag_memories`, `lounge_gallery`, `lounge_subscriptions`, `lounge_credit_lots`, `lounge_quota_ledger`, `lounge_processed_events`, and `lounge_trial_grants`.
 - **Hybrid Quota Engine & Anti-Abuse Ledger**:
   - **Daily Allowance**: `FREE: 5` turns/day, `STANDARD: 50` turns/day (non-rollover; timezone-change-only 24-hour clamp).
-  - **180-Day Credit Lots**: `WELCOME_BONUS_20` (one-time welcome grant), `TRIAL_TICKET_100` (one-time per X account), and `CHARGE_TICKET_100`, consumed FIFO within `LOUNGE_CREDIT_LOT_VALIDITY_DAYS=180`.
+  - **180-Day Credit Lots**: `WELCOME_BONUS_20` (one-time welcome grant), `TRIAL_TICKET_50` (one-time per X account), and `CHARGE_TICKET_100`, consumed FIFO within `LOUNGE_CREDIT_LOT_VALIDITY_DAYS=180`.
   - **Versioned HMAC Trial Tracking**: `lounge_trial_grants` stores keyed HMAC-SHA256 digests (`LOUNGE_TRIAL_HMAC_KEYS` / `LOUNGE_TRIAL_HMAC_SECRET_V1`) retained for 3 calendar years (`LOUNGE_TRIAL_GRANT_RETENTION_YEARS=3`) with zero PII.
 - **Stripe SAQ-A Billing & Webhooks**:
   - Multi-currency server-locked catalog (`JPY` tax-inclusive / `USD`) from a single configured trusted Geo-IP header (`LOUNGE_TRUSTED_GEO_HEADER`, default `x-client-country`), with Phase-2 EEA/UK/CH gating (`LOUNGE_PHASE2_EEA_ENABLED`). **Deployment prerequisite:** the header is spoofable unless Cloud Run is reachable only via a Load Balancer that overwrites it; the production deploy pipeline (Hosting/Cloud Run) is not yet implemented (skeleton stage).
