@@ -627,7 +627,7 @@ describe('Private Lounge Config, Hybrid Quota Engine & Stripe Billing Lifecycle'
         STRIPE_PRICE_CHARGE_JPY: 'price_live_charge',
       });
       expect(partialProdCfg.billingEnabled).toBe(true);
-      expect(partialProdCfg.stripePriceIds.JPY.TRIAL_TICKET_100).toBe('price_live_trial');
+      expect(partialProdCfg.stripePriceIds.JPY.TRIAL_TICKET_50).toBe('price_live_trial');
       expect(partialProdCfg.stripePriceIds.JPY.STANDARD_MONTHLY).toBeNull();
       expect(() =>
         loadLoungeRuntimeConfig({ NODE_ENV: 'production', LOUNGE_TRIAL_HMAC_SECRET_V1: 'sec' }),
@@ -767,7 +767,7 @@ describe('Private Lounge Config, Hybrid Quota Engine & Stripe Billing Lifecycle'
       const soonLot: LoungeCreditLotDoc = {
         id: 'lot_soon',
         uid,
-        productId: 'TRIAL_TICKET_100',
+        productId: 'TRIAL_TICKET_50',
         isPaid: true,
         initialTurns: 100,
         remainingTurns: 1,
@@ -800,7 +800,7 @@ describe('Private Lounge Config, Hybrid Quota Engine & Stripe Billing Lifecycle'
       const synced = await engine.syncLazyState(uid, 'Asia/Tokyo', now);
       expect(synced?.subscription.tier).toBe('FREE');
       expect(synced?.subscription.status).toBe('CANCELED');
-      expect(synced?.subscription.dailyTurnQuota).toBe(5);
+      expect(synced?.subscription.dailyTurnQuota).toBe(3);
       expect(synced?.subscription.dailyRemainingTurns).toBe(0);
       expect(synced?.subscription.purchasedRemainingTurns).toBe(2);
       expect(synced?.subscription.earliestLotExpiresAt).toBe(soonLot.expiresAt);
@@ -834,16 +834,16 @@ describe('Private Lounge Config, Hybrid Quota Engine & Stripe Billing Lifecycle'
         code: 'QUOTA_EXHAUSTED',
       });
 
-      // Next day triggers DAILY_RESET (`FREE -> 5/5`), consumes DAILY, and mid-day upgrade boosts to 47
+      // Next day triggers DAILY_RESET (`FREE -> 3/3`), consumes DAILY, and mid-day upgrade boosts to 47
       const nextDay = new Date('2026-11-25T16:00:00.000Z');
       const rDaily = await engine.reserveTurn(uid, 'Asia/Tokyo', 'msg_day2', nextDay);
       expect(rDaily.source).toBe('DAILY');
-      expect(rDaily.subscription.dailyRemainingTurns).toBe(4);
+      expect(rDaily.subscription.dailyRemainingTurns).toBe(2);
 
-      // Same-day compensate restores back to 5
+      // Same-day compensate restores back to 3
       await engine.compensateTurn(rDaily, nextDay);
       const afterComp = (await cols.loungeSubscriptions.doc(uid).get()).data()!;
-      expect(afterComp.dailyRemainingTurns).toBe(5);
+      expect(afterComp.dailyRemainingTurns).toBe(3);
 
       // Cross-day compensate is safely ignored
       await engine.compensateTurn(
@@ -1071,7 +1071,7 @@ describe('Private Lounge Config, Hybrid Quota Engine & Stripe Billing Lifecycle'
         adapter.createCheckoutSession({
           customerId: 'cus_created_1',
           uid: 'u1',
-          productId: 'TRIAL_TICKET_100',
+          productId: 'TRIAL_TICKET_50',
           mode: 'payment',
           priceId: 'price_t',
           currency: 'JPY',
@@ -1307,7 +1307,7 @@ describe('Private Lounge Config, Hybrid Quota Engine & Stripe Billing Lifecycle'
         .set('Authorization', 'Bearer uid_b')
         .set('x-client-country', 'DE')
         .send({
-          productId: 'TRIAL_TICKET_100',
+          productId: 'TRIAL_TICKET_50',
           acceptedPurchaseDisclosure: true,
           acceptedAutoRenewalOptIn: true,
           confirmedAdultOrParentalConsent: true,
@@ -1320,7 +1320,7 @@ describe('Private Lounge Config, Hybrid Quota Engine & Stripe Billing Lifecycle'
         .post('/api/v1/lounge/billing/checkout')
         .set('Authorization', 'Bearer uid_a')
         .send({
-          productId: 'TRIAL_TICKET_100',
+          productId: 'TRIAL_TICKET_50',
           acceptedPurchaseDisclosure: true,
           acceptedAutoRenewalOptIn: true,
           confirmedAdultOrParentalConsent: true,
@@ -1334,7 +1334,7 @@ describe('Private Lounge Config, Hybrid Quota Engine & Stripe Billing Lifecycle'
         .send({ sessionId: trialSessionId });
       expect(verifyRes.status).toBe(200);
       expect(verifyRes.body.verified).toBe(true);
-      expect(verifyRes.body.subscription.purchasedRemainingTurns).toBe(120); // +20 welcome + 100 trial
+      expect(verifyRes.body.subscription.purchasedRemainingTurns).toBe(70); // +20 welcome + 50 trial
       expect(verifyRes.body.subscription.trialTicketUsed).toBe(true);
 
       // Outdated disclaimerVersion is rejected fail-closed with 403 DISCLAIMER_RECONSENT_REQUIRED on checkout and resume
@@ -1414,7 +1414,7 @@ describe('Private Lounge Config, Hybrid Quota Engine & Stripe Billing Lifecycle'
         .post('/api/v1/lounge/billing/checkout')
         .set('Authorization', 'Bearer uid_a')
         .send({
-          productId: 'TRIAL_TICKET_100',
+          productId: 'TRIAL_TICKET_50',
           acceptedPurchaseDisclosure: true,
           acceptedAutoRenewalOptIn: true,
           confirmedAdultOrParentalConsent: true,
@@ -1433,14 +1433,14 @@ describe('Private Lounge Config, Hybrid Quota Engine & Stripe Billing Lifecycle'
       };
       await cols.loungeTrialGrants.doc(oldV1Hash).set(legacyGrant);
 
-      const trialPriceId = config.stripePriceIds.JPY.TRIAL_TICKET_100;
+      const trialPriceId = config.stripePriceIds.JPY.TRIAL_TICKET_50;
       if (!trialPriceId) {
-        throw new Error('Expected JPY TRIAL_TICKET_100 price ID');
+        throw new Error('Expected JPY TRIAL_TICKET_50 price ID');
       }
       const raceSession = await stripeGateway.createCheckoutSession({
         customerId: (await cols.loungeSubscriptions.doc('uid_user_a').get()).data()!.stripeCustomerId!,
         uid: 'uid_user_a',
-        productId: 'TRIAL_TICKET_100',
+        productId: 'TRIAL_TICKET_50',
         mode: 'payment',
         priceId: trialPriceId,
         currency: 'JPY',
@@ -1449,7 +1449,7 @@ describe('Private Lounge Config, Hybrid Quota Engine & Stripe Billing Lifecycle'
         allowPromotionCodes: false,
         enableInvoiceCreation: false,
         submitMessage: 'Trial',
-        metadata: { uid: 'uid_user_a', productId: 'TRIAL_TICKET_100' },
+        metadata: { uid: 'uid_user_a', productId: 'TRIAL_TICKET_50' },
       });
       // Reset local trialTicketUsed to simulate concurrent checkout race right before webhook
       const subBeforeRace = (await cols.loungeSubscriptions.doc('uid_user_a').get()).data()!;
@@ -2550,7 +2550,7 @@ describe('Private Lounge Config, Hybrid Quota Engine & Stripe Billing Lifecycle'
         .post('/api/v1/lounge/billing/checkout')
         .set('Authorization', 'Bearer uid_b')
         .send({
-          productId: 'TRIAL_TICKET_100',
+          productId: 'TRIAL_TICKET_50',
           acceptedPurchaseDisclosure: true,
           acceptedAutoRenewalOptIn: true,
           confirmedAdultOrParentalConsent: true,
@@ -2570,7 +2570,7 @@ describe('Private Lounge Config, Hybrid Quota Engine & Stripe Billing Lifecycle'
       const catActive = await request(app)
         .get('/api/v1/lounge/billing/catalog')
         .set('Authorization', 'Bearer uid_b');
-      expect(catActive.body.products.find((p: { productId: string }) => p.productId === 'TRIAL_TICKET_100').ineligibleReason).toBe(
+      expect(catActive.body.products.find((p: { productId: string }) => p.productId === 'TRIAL_TICKET_50').ineligibleReason).toBe(
         'TRIAL_ALREADY_USED',
       );
       expect(catActive.body.products.find((p: { productId: string }) => p.productId === 'STANDARD_MONTHLY').ineligibleReason).toBe(

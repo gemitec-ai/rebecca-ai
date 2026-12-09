@@ -12,7 +12,10 @@ export const LOUNGE_WELCOME_BONUS_CREDITS = 20;
 /** Standard monthly subscription daily turn allowance. */
 export const LOUNGE_STANDARD_MONTHLY_CREDITS = 50;
 
-/** Paid ticket bundle turn grants. */
+/** One-time introductory trial ticket turn grant. */
+export const LOUNGE_TRIAL_TICKET_TURNS = 50;
+
+/** Paid charge ticket bundle turn grant. */
 export const LOUNGE_TICKET_PACK_TURNS = 100;
 
 /** Non-PII anti-fraud grant retention horizon in years (3 calendar years). */
@@ -51,7 +54,7 @@ export const LOUNGE_PROCESSED_EVENT_TTL_DAYS = 90;
 
 /** Daily quota allowance per membership tier. */
 export const LOUNGE_DAILY_QUOTA_BY_TIER = {
-  FREE: 5,
+  FREE: 3,
   STANDARD: 50,
 } as const;
 
@@ -91,10 +94,10 @@ export const LOUNGE_PRODUCT_CATALOG_SPECS: Readonly<
   >
 > = {
   JPY: {
-    TRIAL_TICKET_100: {
+    TRIAL_TICKET_50: {
       unitAmountMinor: 200,
       formattedPrice: '¥200',
-      grantedTurns: LOUNGE_TICKET_PACK_TURNS,
+      grantedTurns: LOUNGE_TRIAL_TICKET_TURNS,
       validityDays: LOUNGE_CREDIT_LOT_VALIDITY_DAYS,
       mode: 'payment',
       taxInclusive: true,
@@ -123,10 +126,10 @@ export const LOUNGE_PRODUCT_CATALOG_SPECS: Readonly<
     },
   },
   USD: {
-    TRIAL_TICKET_100: {
+    TRIAL_TICKET_50: {
       unitAmountMinor: 150,
       formattedPrice: '$1.50',
-      grantedTurns: LOUNGE_TICKET_PACK_TURNS,
+      grantedTurns: LOUNGE_TRIAL_TICKET_TURNS,
       validityDays: LOUNGE_CREDIT_LOT_VALIDITY_DAYS,
       mode: 'payment',
       taxInclusive: false,

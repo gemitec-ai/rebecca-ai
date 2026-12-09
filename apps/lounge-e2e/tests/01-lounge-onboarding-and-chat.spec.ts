@@ -48,10 +48,10 @@ test.describe('Private Lounge CUJ 01: Scroll-Gated Onboarding, Empty States, Cha
     await page.screenshot({ path: 'screenshots/lounge_01_onboarding.png' });
     await page.locator('#btn-start-lounge').click();
 
-    // Verify 25 initial turns & real empty chat state before first message
+    // Verify 23 initial turns & real empty chat state before first message
     await expect(page.locator('#chat-message-stream')).toBeVisible({ timeout: 15000 });
     await expect(page.locator('#chat-empty-state')).toBeVisible();
-    await expect(page.locator('#topbar-turns-value')).toHaveText(/^\s*25\s+\S+/);
+    await expect(page.locator('#topbar-turns-value')).toHaveText(/^\s*23\s+\S+/);
 
     // Verify gallery reflects real backend catalog hydrated at login (locked slots when seeded; empty state when 0)
     await page.locator('#btn-hamburger').click();
@@ -78,14 +78,14 @@ test.describe('Private Lounge CUJ 01: Scroll-Gated Onboarding, Empty States, Cha
     await page.locator('#btn-back-to-chat').click();
     await expect(page.locator('#chat-message-stream')).toBeVisible({ timeout: 10000 });
 
-    // Send a real turn against BFF + Firestore Emulator -> assistant reply & quota decrement to 24 turns
+    // Send a real turn against BFF + Firestore Emulator -> assistant reply & quota decrement to 22 turns
     await page.locator('#chat-composer-input').fill('E2E hello Rebecca! Tell me about tonight.');
     await page.locator('#btn-send-message').click();
     await expect(page.locator('#chat-message-stream')).toContainText('E2E hello Rebecca!', {
       timeout: 20000,
     });
     await expect(page.locator('#chat-empty-state')).toBeHidden();
-    await expect(page.locator('#topbar-turns-value')).toHaveText(/^\s*24\s+\S+/, { timeout: 15000 });
+    await expect(page.locator('#topbar-turns-value')).toHaveText(/^\s*22\s+\S+/, { timeout: 15000 });
     await page.screenshot({ path: 'screenshots/lounge_02_chat_turn.png' });
 
     // Update language preference in Options (verifying unimplemented analytics toggle is omitted) and verify reload persistence
@@ -109,7 +109,7 @@ test.describe('Private Lounge CUJ 01: Scroll-Gated Onboarding, Empty States, Cha
 
     await page.reload();
     await expect(page.locator('#chat-message-stream')).toBeVisible({ timeout: 20000 });
-    await expect(page.locator('#topbar-turns-value')).toHaveText(/^\s*24\s+\S+/);
+    await expect(page.locator('#topbar-turns-value')).toHaveText(/^\s*22\s+\S+/);
 
     await page.locator('#btn-hamburger').click();
     await page.locator('#nav-btn-options').click();

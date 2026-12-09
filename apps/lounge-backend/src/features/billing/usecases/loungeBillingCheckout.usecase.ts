@@ -97,7 +97,7 @@ export class LoungeBillingCheckoutUseCase {
       });
     }
 
-    if (validated.productId === 'TRIAL_TICKET_100') {
+    if (validated.productId === 'TRIAL_TICKET_50') {
       const eligibility = await evaluateTrialEligibility(
         this.billingRepository,
         this.config.trialHmacKeyring,
@@ -423,7 +423,7 @@ export class LoungeBillingCheckoutUseCase {
         );
       }
       loungeLogger.warn(
-        'Auto-refunded duplicate TRIAL_TICKET_100 checkout race',
+        'Auto-refunded duplicate TRIAL_TICKET_50 checkout race',
         {
           uid,
           sessionIdMasked: maskCheckoutSessionId(session.id),

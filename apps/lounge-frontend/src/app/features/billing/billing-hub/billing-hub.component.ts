@@ -12,7 +12,7 @@ import { PreCheckoutModalComponent } from '../pre-checkout-modal/pre-checkout-mo
 
 const BILLING_TABS: readonly LoungeBillingTab[] = ['PLANS', 'SUBSCRIPTION', 'HISTORY'];
 const BILLING_PRODUCT_IDS: readonly Exclude<LoungeProductId, 'WELCOME_BONUS_20'>[] = [
-  'TRIAL_TICKET_100',
+  'TRIAL_TICKET_50',
   'CHARGE_TICKET_100',
   'STANDARD_MONTHLY',
 ];
@@ -233,7 +233,7 @@ export class BillingHubComponent {
 
   /** Returns localized description for a purchasable or placeholder product card. */
   public getProductDescription(product: Pick<LoungeBillingProductDto, 'productId'>): string {
-    if (product.productId === 'TRIAL_TICKET_100') {
+    if (product.productId === 'TRIAL_TICKET_50') {
       return this.facade.t('billingTrialDesc');
     }
     if (product.productId === 'CHARGE_TICKET_100') {

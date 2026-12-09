@@ -10,7 +10,7 @@ import { LoungeValidationError } from '../../../utils/errors';
 const SESSION_ID_PATTERN = /^cs_[A-Za-z0-9_]{1,250}$/;
 const CHARGE_ID_PATTERN = /^ch_[A-Za-z0-9_]{1,250}$/;
 const PURCHASABLE_PRODUCT_IDS: ReadonlyArray<Exclude<LoungeProductId, 'WELCOME_BONUS_20'>> = [
-  'TRIAL_TICKET_100',
+  'TRIAL_TICKET_50',
   'CHARGE_TICKET_100',
   'STANDARD_MONTHLY',
 ];

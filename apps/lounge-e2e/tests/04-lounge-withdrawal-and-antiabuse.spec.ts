@@ -8,17 +8,17 @@ test.describe('Private Lounge CUJ 04: Cascade Account Deletion & Trial/Welcome A
     test.setTimeout(120000);
     const sameXId = `e2e_abuse_${Date.now()}`;
 
-    // 1. First sign-up & onboarding (+20 welcome + 5 daily = 25)
+    // 1. First sign-up & onboarding (+20 welcome + 3 daily = 23)
     await completeSignUpAndOnboarding(page, sameXId);
 
-    // Purchase Trial Ticket (+100 -> 125 / 5)
+    // Purchase Trial Ticket (+50 -> 73 / 3)
     await page.locator('#btn-topbar-billing').click();
-    await page.locator('#btn-select-product-TRIAL_TICKET_100').click();
+    await page.locator('#btn-select-product-TRIAL_TICKET_50').click();
     await page.locator('#chk-precheckout-disclosure').check();
     await page.locator('#chk-precheckout-autorenew').check();
     await page.locator('#chk-precheckout-adult').check();
     await page.locator('#btn-precheckout-proceed').click();
-    await expect(page.locator('#topbar-turns-value')).toHaveText(/^\s*125\s+\S+/, { timeout: 20000 });
+    await expect(page.locator('#topbar-turns-value')).toHaveText(/^\s*73\s+\S+/, { timeout: 20000 });
 
     // 2. Navigate to Options and complete 2-step irreversible Account Deletion
     await page.locator('#btn-hamburger').click();
@@ -41,7 +41,7 @@ test.describe('Private Lounge CUJ 04: Cascade Account Deletion & Trial/Welcome A
 
     // 3. Re-register with the EXACT same X account ID and verify anti-abuse protections
     await completeSignUpAndOnboarding(page, sameXId).catch(() => undefined);
-    // Note: completeSignUpAndOnboarding expects 25/5; re-registered user gets ONLY 5/5 (welcome blocked)
+    // Note: completeSignUpAndOnboarding expects 23; re-registered user gets ONLY 3 daily (welcome blocked)
     await page.goto(`/?emuXUser=${sameXId}`);
     if (await page.locator('#btn-switch-to-signup').isVisible()) {
       await page.locator('#btn-switch-to-signup').click();
@@ -56,13 +56,13 @@ test.describe('Private Lounge CUJ 04: Cascade Account Deletion & Trial/Welcome A
       await page.locator('#btn-start-lounge').click();
     }
 
-    // Same X identity receives ONLY 5 daily turns (second +20 welcome bonus blocked)
+    // Same X identity receives ONLY 3 daily turns (second +20 welcome bonus blocked)
     await expect(page.locator('#chat-message-stream')).toBeVisible({ timeout: 15000 });
-    await expect(page.locator('#topbar-turns-value')).toHaveText(/^\s*5\s+\S+/, { timeout: 15000 });
+    await expect(page.locator('#topbar-turns-value')).toHaveText(/^\s*3\s+\S+/, { timeout: 15000 });
 
     // Trial Ticket remains permanently locked (TRIAL_ALREADY_USED across deletion!)
     await page.locator('#btn-topbar-billing').click();
-    await expect(page.locator('#btn-select-product-TRIAL_TICKET_100')).toBeDisabled({
+    await expect(page.locator('#btn-select-product-TRIAL_TICKET_50')).toBeDisabled({
       timeout: 15000,
     });
     await page.screenshot({ path: 'screenshots/lounge_10_antiabuse_locked.png' });

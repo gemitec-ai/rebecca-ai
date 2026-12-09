@@ -474,12 +474,12 @@ export function loadLoungeRuntimeConfig(
 
   const stripePriceIds: LoungeRuntimeEnvironmentConfig['stripePriceIds'] = {
     JPY: {
-      TRIAL_TICKET_100: resolvePriceId('STRIPE_PRICE_TRIAL_JPY', 'price_test_trial_jpy'),
+      TRIAL_TICKET_50: resolvePriceId('STRIPE_PRICE_TRIAL_JPY', 'price_test_trial_jpy'),
       CHARGE_TICKET_100: resolvePriceId('STRIPE_PRICE_CHARGE_JPY', 'price_test_charge_jpy'),
       STANDARD_MONTHLY: resolvePriceId('STRIPE_PRICE_STANDARD_JPY', 'price_test_standard_jpy'),
     },
     USD: {
-      TRIAL_TICKET_100: resolvePriceId('STRIPE_PRICE_TRIAL_USD', 'price_test_trial_usd'),
+      TRIAL_TICKET_50: resolvePriceId('STRIPE_PRICE_TRIAL_USD', 'price_test_trial_usd'),
       CHARGE_TICKET_100: resolvePriceId('STRIPE_PRICE_CHARGE_USD', 'price_test_charge_usd'),
       STANDARD_MONTHLY: resolvePriceId('STRIPE_PRICE_STANDARD_USD', 'price_test_standard_usd'),
     },

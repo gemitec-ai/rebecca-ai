@@ -49,7 +49,7 @@ test.describe('Private Lounge CUJ 03: Signed Stripe Webhooks & Dispute Isolation
     await page.locator('#chk-precheckout-autorenew').check();
     await page.locator('#chk-precheckout-adult').check();
     await page.locator('#btn-precheckout-proceed').click();
-    await expect(page.locator('#topbar-turns-value')).toHaveText(/^\s*125\s+\S+/, { timeout: 15000 });
+    await expect(page.locator('#topbar-turns-value')).toHaveText(/^\s*123\s+\S+/, { timeout: 15000 });
 
     await page.locator('#btn-select-product-STANDARD_MONTHLY').click();
     await page.locator('#chk-precheckout-disclosure').check();
@@ -109,17 +109,17 @@ test.describe('Private Lounge CUJ 03: Signed Stripe Webhooks & Dispute Isolation
     });
     await expect(page.locator('#billing-canceling-notice')).toBeVisible();
 
-    // 2. invoice.payment_failed -> PAST_DUE banner & daily quota drops to 5
+    // 2. invoice.payment_failed -> PAST_DUE banner & daily quota drops to 3
     await postSignedWebhook(`evt_fail_${Date.now()}`, 'invoice.payment_failed', {
       customer: stripeCustomerId,
       parent: { subscription_details: { subscription: stripeSubId } },
     });
     await page.goto('/');
     await expect(page.locator('#chat-past-due-banner')).toBeVisible({ timeout: 20000 });
-    await expect(page.locator('#topbar-turns-value')).toHaveText(/^\s*125\s+\S+/);
+    await expect(page.locator('#topbar-turns-value')).toHaveText(/^\s*123\s+\S+/);
     await page.screenshot({ path: 'screenshots/lounge_08_past_due_banner.png' });
 
-    // 3. charge.refunded on Charge Ticket -> revokes 100 turns (25 remaining)
+    // 3. charge.refunded on Charge Ticket -> revokes 100 turns (23 remaining)
     await postSignedWebhook(`evt_refund_${Date.now()}`, 'charge.refunded', {
       payment_intent: paidPiId,
       customer: stripeCustomerId,
@@ -127,7 +127,7 @@ test.describe('Private Lounge CUJ 03: Signed Stripe Webhooks & Dispute Isolation
       amount_refunded: 500,
     });
     await page.reload();
-    await expect(page.locator('#topbar-turns-value')).toHaveText(/^\s*25\s+\S+/, { timeout: 15000 });
+    await expect(page.locator('#topbar-turns-value')).toHaveText(/^\s*23\s+\S+/, { timeout: 15000 });
 
     // 4. charge.dispute.created -> suspends account & sets DISPUTE_BLOCKED
     await postSignedWebhook(`evt_dispute_${Date.now()}`, 'charge.dispute.created', {

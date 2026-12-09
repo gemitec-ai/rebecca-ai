@@ -694,7 +694,7 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
       expect((await accountRepo.getSubscriptionDocByUid('uid_repo_1'))?.todaysSearchCount).toBe(1);
       expect((await accountRepo.listActiveCreditLotsByUid('uid_repo_1'))).toHaveLength(1);
       const reservedTurn = await accountRepo.reserveTurnForSession('uid_repo_1', 'turn_repo_check');
-      expect(reservedTurn.subscription.dailyRemainingTurns).toBe(4);
+      expect(reservedTurn.subscription.dailyRemainingTurns).toBe(2);
       expect(reservedTurn.todaysSearchCount).toBe(1);
 
       // Gallery repository excludes FAILED/PROCESSING/PENDING catalog assets

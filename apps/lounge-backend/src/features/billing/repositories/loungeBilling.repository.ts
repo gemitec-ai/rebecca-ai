@@ -554,11 +554,11 @@ export class FirestoreLoungeBillingRepository implements ILoungeBillingRepositor
       }
 
       const hashes =
-        productId === 'TRIAL_TICKET_100'
+        productId === 'TRIAL_TICKET_50'
           ? computeAllTrialGrantHashes(user.xUserId, trialHmacKeyring)
           : [];
       const grantSnaps =
-        productId === 'TRIAL_TICKET_100'
+        productId === 'TRIAL_TICKET_50'
           ? await Promise.all(
               hashes.map((h) => tx.get(this.collections.loungeTrialGrants.doc(h.hash))),
             )
@@ -569,7 +569,7 @@ export class FirestoreLoungeBillingRepository implements ILoungeBillingRepositor
       );
 
       if (
-        productId === 'TRIAL_TICKET_100' &&
+        productId === 'TRIAL_TICKET_50' &&
         (sub.trialTicketUsed || activeGrants.some((g) => Boolean(g.trialTicketGrantedAt)))
       ) {
         return { kind: 'TRIAL_RACE_CONFLICT', sub };
@@ -622,7 +622,7 @@ export class FirestoreLoungeBillingRepository implements ILoungeBillingRepositor
         earliestLotExpiresAt: summary.earliestLotExpiresAt,
         remainingChatTurns: nextTotal,
         trialTicketUsed:
-          productId === 'TRIAL_TICKET_100' ? true : lazy.subscription.trialTicketUsed,
+          productId === 'TRIAL_TICKET_50' ? true : lazy.subscription.trialTicketUsed,
         updatedAt: nowIso,
       };
 
@@ -644,7 +644,7 @@ export class FirestoreLoungeBillingRepository implements ILoungeBillingRepositor
         ledgerEntries: [...lazy.ledgerEntries, grantLedger],
       });
 
-      if (productId === 'TRIAL_TICKET_100') {
+      if (productId === 'TRIAL_TICKET_50') {
         const activeHash = computeActiveTrialGrantHash(user.xUserId, trialHmacKeyring);
         const existingActiveSnap = grantSnaps.find((s) => s.id === activeHash.hash)?.data();
         const priorWelcomeAt = activeGrants.find((g) => Boolean(g.welcomeBonusGrantedAt))

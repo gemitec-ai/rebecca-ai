@@ -162,7 +162,7 @@ export class LoungeShellStore {
 
   /** Returns localized title for any Lounge product or bonus grant identifier. */
   public getProductTitle(productId: LoungeProductId | 'UNKNOWN'): string {
-    if (productId === 'TRIAL_TICKET_100') {
+    if (productId === 'TRIAL_TICKET_50') {
       return this.t('billingTrialTitle');
     }
     if (productId === 'CHARGE_TICKET_100') {

@@ -115,7 +115,7 @@ class InMemoryBillingAppFake
     subscriptionStatus: 'ACTIVE',
     products: [
       {
-        productId: 'TRIAL_TICKET_100',
+        productId: 'TRIAL_TICKET_50',
         mode: 'payment',
         currency: 'JPY',
         unitAmountMinor: 200,
@@ -183,7 +183,7 @@ class InMemoryBillingAppFake
     },
     {
       chargeId: 'ch_ord_003',
-      productId: 'TRIAL_TICKET_100',
+      productId: 'TRIAL_TICKET_50',
       status: 'REFUNDED',
       amountMinor: 200,
       refundedAmountMinor: 200,
@@ -580,7 +580,7 @@ describe('BillingHubComponent, PreCheckoutModalComponent & AppComponent Billing 
     expect(query<HTMLElement>('#billing-view')).toBeTruthy();
 
     // Open Trial Ticket Pre-Checkout Modal
-    query<HTMLButtonElement>('#btn-select-product-TRIAL_TICKET_100').click();
+    query<HTMLButtonElement>('#btn-select-product-TRIAL_TICKET_50').click();
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -606,7 +606,7 @@ describe('BillingHubComponent, PreCheckoutModalComponent & AppComponent Billing 
     fixture.detectChanges();
     expect(facade.selectedCheckoutProduct()).toBeNull();
 
-    query<HTMLButtonElement>('#btn-select-product-TRIAL_TICKET_100').click();
+    query<HTMLButtonElement>('#btn-select-product-TRIAL_TICKET_50').click();
     await fixture.whenStable();
     fixture.detectChanges();
     expect(query<HTMLInputElement>('#chk-precheckout-disclosure').checked).toBe(false);
@@ -646,7 +646,7 @@ describe('BillingHubComponent, PreCheckoutModalComponent & AppComponent Billing 
     expect(facade.isLoadingBilling()).toBe(true);
     facade.isLoadingBilling.set(false);
     expect(fakeBff.recordedCheckoutRequests[1]).toEqual({
-      productId: 'TRIAL_TICKET_100',
+      productId: 'TRIAL_TICKET_50',
       acceptedPurchaseDisclosure: true,
       acceptedAutoRenewalOptIn: true,
       confirmedAdultOrParentalConsent: true,
@@ -846,7 +846,7 @@ describe('BillingHubComponent, PreCheckoutModalComponent & AppComponent Billing 
     fakeBff.catalog = {
       ...fakeBff.catalog,
       products: fakeBff.catalog.products.map((p) => {
-        if (p.productId === 'TRIAL_TICKET_100') {
+        if (p.productId === 'TRIAL_TICKET_50') {
           return { ...p, eligible: false, ineligibleReason: 'TRIAL_ALREADY_USED' };
         }
         if (p.productId === 'STANDARD_MONTHLY') {
@@ -1680,9 +1680,9 @@ describe('BillingHubComponent, PreCheckoutModalComponent & AppComponent Billing 
     const billingHub = fixture.debugElement.query(
       By.directive(BillingHubComponent),
     ).componentInstance as BillingHubComponent;
-    expect(billingHub.splitProductTitleParts('TRIAL_TICKET_100')).toEqual({
+    expect(billingHub.splitProductTitleParts('TRIAL_TICKET_50')).toEqual({
       main: 'トライアルチケット',
-      suffix: '(+100回)',
+      suffix: '(+50回)',
     });
     expect(billingHub.splitProductTitleParts('UNKNOWN')).toEqual({
       main: facade.t('productUnknownTitle'),

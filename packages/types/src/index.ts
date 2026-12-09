@@ -1058,7 +1058,7 @@ export type LoungeCreditCurrency = 'NONE' | LoungeCurrency;
 /** Billing product catalog identifiers supported by Private Lounge. */
 export type LoungeProductId =
   | 'WELCOME_BONUS_20'
-  | 'TRIAL_TICKET_100'
+  | 'TRIAL_TICKET_50'
   | 'CHARGE_TICKET_100'
   | 'STANDARD_MONTHLY';
 /** Lifecycle status of an individual promotional or paid credit lot. */
@@ -1312,7 +1312,7 @@ export interface LoungeSubscription {
   status: LoungeSubscriptionStatus;
   /** Locked checkout billing currency (assigned at Geo-IP resolution or initial Checkout). */
   billingCurrency?: LoungeCurrency;
-  /** Configured daily allowance: `5` for FREE/PAST_DUE/CANCELED, `100` for STANDARD ACTIVE/CANCELING. */
+  /** Configured daily allowance: `3` for FREE/PAST_DUE/CANCELED, `50` for STANDARD ACTIVE/CANCELING. */
   dailyTurnQuota: number;
   /** Remaining turns from today's non-rollover daily allowance (`0..dailyTurnQuota`). */
   dailyRemainingTurns: number;
@@ -1732,7 +1732,7 @@ export interface LoungeGalleryListResponseDto extends LoungePaginatedResponseDto
 export interface LoungeCreditLot {
   id: string;
   uid: string;
-  productId: Extract<LoungeProductId, 'WELCOME_BONUS_20' | 'TRIAL_TICKET_100' | 'CHARGE_TICKET_100'>;
+  productId: Extract<LoungeProductId, 'WELCOME_BONUS_20' | 'TRIAL_TICKET_50' | 'CHARGE_TICKET_100'>;
   isPaid: boolean;
   initialTurns: number;
   remainingTurns: number;

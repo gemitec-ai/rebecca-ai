@@ -534,7 +534,7 @@ const LOUNGE_CURRENCIES: readonly LoungeCurrency[] = ['JPY', 'USD'];
 const LOUNGE_CREDIT_CURRENCIES: readonly LoungeCreditCurrency[] = ['NONE', 'JPY', 'USD'];
 const LOUNGE_CREDIT_LOT_PRODUCTS: ReadonlyArray<LoungeCreditLotDoc['productId']> = [
   'WELCOME_BONUS_20',
-  'TRIAL_TICKET_100',
+  'TRIAL_TICKET_50',
   'CHARGE_TICKET_100',
 ];
 const LOUNGE_CREDIT_LOT_STATUSES: readonly LoungeCreditLotStatus[] = [

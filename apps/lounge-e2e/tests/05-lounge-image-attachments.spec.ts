@@ -24,7 +24,7 @@ test.describe('Private Lounge CUJ 05: User Image Attachment Upload, BFF Proxy De
     await expect(page.locator('#onboarding-preferences-card')).toBeVisible({ timeout: 20000 });
     await page.locator('#btn-start-lounge').click();
     await expect(page.locator('#chat-message-stream')).toBeVisible({ timeout: 15000 });
-    await expect(page.locator('#topbar-turns-value')).toHaveText(/^\s*25\s+\S+/);
+    await expect(page.locator('#topbar-turns-value')).toHaveText(/^\s*23\s+\S+/);
 
     // 1) Invalid SVG upload -> localized #lounge-error-toast without deducting turns
     const fileInput = page.locator('#chat-attachment-input');
@@ -35,7 +35,7 @@ test.describe('Private Lounge CUJ 05: User Image Attachment Upload, BFF Proxy De
     });
     await expect(page.locator('#lounge-error-toast')).toBeVisible({ timeout: 10000 });
     await expect(page.locator('#composer-attachment-preview')).toHaveCount(0);
-    await expect(page.locator('#topbar-turns-value')).toHaveText(/^\s*25\s+\S+/);
+    await expect(page.locator('#topbar-turns-value')).toHaveText(/^\s*23\s+\S+/);
 
     // 2) Valid PNG shows preview chip + 1-line Layer 3 rights microcopy + remove button
     const validPngBuffer = Buffer.from(VALID_1X1_PNG_BASE64, 'base64');
@@ -70,7 +70,7 @@ test.describe('Private Lounge CUJ 05: User Image Attachment Upload, BFF Proxy De
 
     await attachmentImageResponsePromise;
     await expect(page.locator('#composer-attachment-preview')).toHaveCount(0);
-    await expect(page.locator('#topbar-turns-value')).toHaveText(/^\s*24\s+\S+/, {
+    await expect(page.locator('#topbar-turns-value')).toHaveText(/^\s*22\s+\S+/, {
       timeout: 15000,
     });
 
@@ -94,6 +94,6 @@ test.describe('Private Lounge CUJ 05: User Image Attachment Upload, BFF Proxy De
     await expect(reloadedThumb).toBeVisible({ timeout: 15000 });
     const reloadWidth = await reloadedThumb.evaluate((el: HTMLImageElement) => el.naturalWidth);
     expect(reloadWidth).toBeGreaterThan(0);
-    await expect(page.locator('#topbar-turns-value')).toHaveText(/^\s*24\s+\S+/);
+    await expect(page.locator('#topbar-turns-value')).toHaveText(/^\s*22\s+\S+/);
   });
 });

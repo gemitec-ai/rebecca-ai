@@ -125,7 +125,7 @@ export class LoungeBillingCatalogUseCase {
         ineligibleReason = 'COMING_SOON';
       } else if (geoBlocked) {
         ineligibleReason = 'GEO_BLOCKED';
-      } else if (productId === 'TRIAL_TICKET_100' && !trialEligible) {
+      } else if (productId === 'TRIAL_TICKET_50' && !trialEligible) {
         ineligibleReason = 'TRIAL_ALREADY_USED';
       } else if (productId === 'STANDARD_MONTHLY' && subAlreadyActive) {
         ineligibleReason = 'SUBSCRIPTION_ALREADY_ACTIVE';

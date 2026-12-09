@@ -11,13 +11,13 @@ test.describe('Private Lounge CUJ 02: Billing Catalog, ASCT Checkout, History Re
     // Open 3-Tab Billing Hub via clickable Topbar quota button
     await page.locator('#btn-topbar-billing').click();
     await expect(page.locator('#billing-view')).toBeVisible({ timeout: 15000 });
-    await expect(page.locator('#product-card-TRIAL_TICKET_100')).toBeVisible();
+    await expect(page.locator('#product-card-TRIAL_TICKET_50')).toBeVisible();
     await expect(page.locator('#product-card-CHARGE_TICKET_100')).toBeVisible();
     await expect(page.locator('#product-card-STANDARD_MONTHLY')).toBeVisible();
     await page.screenshot({ path: 'screenshots/lounge_04_billing_plans.png' });
 
-    // Purchase one-time Trial Ticket (+100 turns) via native <dialog> ASCT Art. 12-6 gate
-    await page.locator('#btn-select-product-TRIAL_TICKET_100').click();
+    // Purchase one-time Trial Ticket (+50 turns) via native <dialog> ASCT Art. 12-6 gate
+    await page.locator('#btn-select-product-TRIAL_TICKET_50').click();
     await expect(page.locator('#precheckout-dialog')).toBeVisible();
     await expect(page.locator('.legal-links-row a')).toHaveCount(3);
     await expect(page.locator('#btn-precheckout-proceed')).toBeDisabled();
@@ -29,11 +29,11 @@ test.describe('Private Lounge CUJ 02: Billing Catalog, ASCT Checkout, History Re
     await expect(page.locator('#btn-precheckout-proceed')).toBeEnabled();
     await page.locator('#btn-precheckout-proceed').click();
 
-    // Wait for Checkout return verification + updated quota (25 + 100 = 125 turns) and Trial lockout
+    // Wait for Checkout return verification + updated quota (23 + 50 = 73 turns) and Trial lockout
     await expect(page.locator('#billing-view')).toBeVisible({ timeout: 20000 });
     await expect(page.locator('#billing-status-banner')).toBeVisible({ timeout: 15000 });
-    await expect(page.locator('#topbar-turns-value')).toHaveText(/^\s*125\s+\S+/);
-    await expect(page.locator('#btn-select-product-TRIAL_TICKET_100')).toBeDisabled();
+    await expect(page.locator('#topbar-turns-value')).toHaveText(/^\s*73\s+\S+/);
+    await expect(page.locator('#btn-select-product-TRIAL_TICKET_50')).toBeDisabled();
 
     // Inspect Purchase History tab & verify Safari-safe receipt popup launch with anchored Stripe origin regex
     await page.locator('#billing-tab-history').click();
@@ -54,7 +54,7 @@ test.describe('Private Lounge CUJ 02: Billing Catalog, ASCT Checkout, History Re
     await expect(receiptPopup).toHaveURL(/^https:\/\/pay\.stripe\.com\/receipts\//);
     await receiptPopup.close();
 
-    // Subscribe to Standard Monthly (50 daily allowance -> 50 daily + 120 purchased = 170 total)
+    // Subscribe to Standard Monthly (50 daily allowance -> 50 daily + 70 purchased = 120 total)
     await page.locator('#billing-tab-plans').click();
     await page.locator('#btn-select-product-STANDARD_MONTHLY').click();
     await page.locator('#chk-precheckout-disclosure').check();
@@ -63,7 +63,7 @@ test.describe('Private Lounge CUJ 02: Billing Catalog, ASCT Checkout, History Re
     await page.locator('#btn-precheckout-proceed').click();
 
     await expect(page.locator('#billing-view')).toBeVisible({ timeout: 20000 });
-    await expect(page.locator('#topbar-turns-value')).toHaveText(/^\s*170\s+\S+/, {
+    await expect(page.locator('#topbar-turns-value')).toHaveText(/^\s*120\s+\S+/, {
       timeout: 15000,
     });
 
@@ -74,7 +74,7 @@ test.describe('Private Lounge CUJ 02: Billing Catalog, ASCT Checkout, History Re
     });
     await expect(page.locator('#sub-status-value')).toHaveAttribute('data-status', 'ACTIVE');
     await expect(page.locator('#sub-daily-bucket-value')).toContainText('50 / 50');
-    await expect(page.locator('#sub-purchased-bucket-value')).toContainText('120');
+    await expect(page.locator('#sub-purchased-bucket-value')).toContainText('70');
     await page.screenshot({ path: 'screenshots/lounge_07_subscription_detail.png' });
 
     await page.locator('#btn-portal-default').click();
