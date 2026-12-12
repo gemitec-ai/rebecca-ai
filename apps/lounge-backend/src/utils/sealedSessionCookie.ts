@@ -1,61 +1,59 @@
 import crypto from 'node:crypto';
-import type { TrialHmacKeyring } from '../../../utils/trialGrantHmac';
+import type { TrialHmacKeyring } from './trialGrantHmac';
 
 /**
- * Cookie name forwarded cleanly by Firebase Hosting Cloud Run rewrites (`__session`).
- * Scoped strictly to `/api/v1/lounge/auth/x` with `HttpOnly; SameSite=Lax` so browser JS never
- * touches PKCE `code_verifier` or CSRF `state` secrets.
+ * Standard Firebase Hosting / Cloud Run forwarded cookie name (`__session`).
+ * Always transmitted strictly with `HttpOnly; SameSite=Lax` (and `Secure` on HTTPS/prod)
+ * holding only AES-256-GCM authenticated ciphertext.
  */
-export const XOAUTH2_PKCE_COOKIE_NAME = '__session';
+export const SEALED_COOKIE_NAME = '__session';
 
-/** Strict cookie path limiting transmission solely to X OAuth 2.0 BFF endpoints. */
-export const XOAUTH2_PKCE_COOKIE_PATH = '/api/v1/lounge/auth/x';
+/** Path scoping the transient OAuth PKCE envelope strictly to `/api/v1/lounge/auth/x/*`. */
+export const PKCE_FLOW_COOKIE_PATH = '/api/v1/lounge/auth/x';
 
-/** Maximum lifetime of a single-use PKCE authorization transaction (10 minutes). */
-export const XOAUTH2_PKCE_TTL_MS = 10 * 60 * 1000;
+/** Maximum lifetime of a single-use PKCE redirect round-trip (10 minutes). */
+export const PKCE_FLOW_TTL_MS = 10 * 60 * 1000;
 
-const HKDF_SALT = 'rebecca-lounge-x-oauth2-pkce-v1';
-const HKDF_INFO = 'aes-256-gcm-pkce-cookie-key';
+const HKDF_SALT = 'rebecca-lounge-sealed-cookie-v1';
+const HKDF_INFO = 'aes-256-gcm-envelope-key';
 const AES_256_KEY_BYTES = 32;
 const GCM_IV_BYTES = 12;
 const GCM_AUTH_TAG_BYTES = 16;
-const PKCE_RANDOM_BYTES = 32;
+const NONCE_BYTES = 32;
 
-/** Server-sealed OAuth 2.0 PKCE state payload persisted strictly in an `HttpOnly` cookie. */
-export interface SealedXOAuth2PkceState {
+/** Server-sealed transient PKCE payload persisted inside the `__session` envelope. */
+export interface SealedPkceEnvelope {
   readonly state: string;
   readonly codeVerifier: string;
   readonly redirectUri: string;
   readonly expMs: number;
 }
 
-/** Generated cryptographic OAuth 2.0 PKCE (`S256`) parameters. */
-export interface GeneratedXOAuth2PkcePair {
+/** Generated RFC 7636 `S256` challenge bundle and CSRF nonce. */
+export interface S256ChallengeBundle {
   readonly state: string;
   readonly codeVerifier: string;
   readonly codeChallenge: string;
 }
 
-function deriveAes256GcmKey(secret: string): Buffer {
+function deriveEnvelopeKey(masterMaterial: string): Buffer {
   return Buffer.from(
-    crypto.hkdfSync('sha256', secret, HKDF_SALT, HKDF_INFO, AES_256_KEY_BYTES),
+    crypto.hkdfSync('sha256', masterMaterial, HKDF_SALT, HKDF_INFO, AES_256_KEY_BYTES),
   );
 }
 
 /**
- * Generates high-entropy CSRF `state`, RFC 7636 `codeVerifier`, and SHA-256 `codeChallenge`
+ * Generates high-entropy CSRF state, RFC 7636 verifier, and SHA-256 `S256` challenge
  * server-side using `node:crypto`.
  */
-export function generateXOAuth2PkcePair(): GeneratedXOAuth2PkcePair {
-  const state = crypto.randomBytes(PKCE_RANDOM_BYTES).toString('base64url');
-  const codeVerifier = crypto.randomBytes(PKCE_RANDOM_BYTES).toString('base64url');
+export function generateS256ChallengeBundle(): S256ChallengeBundle {
+  const state = crypto.randomBytes(NONCE_BYTES).toString('base64url');
+  const codeVerifier = crypto.randomBytes(NONCE_BYTES).toString('base64url');
   const codeChallenge = crypto.createHash('sha256').update(codeVerifier, 'ascii').digest('base64url');
   return { state, codeVerifier, codeChallenge };
 }
 
-/**
- * Constant-time UTF-8 string comparison preventing timing side-channels on CSRF `state` checks.
- */
+/** Constant-time UTF-8 string comparison preventing timing side-channels on state verification. */
 export function isConstantTimeStringEqual(left: string, right: string): boolean {
   const leftBuf = Buffer.from(left, 'utf8');
   const rightBuf = Buffer.from(right, 'utf8');
@@ -66,20 +64,20 @@ export function isConstantTimeStringEqual(left: string, right: string): boolean 
 }
 
 /**
- * Encrypts and authenticates a PKCE transaction payload using AES-256-GCM keyed via HKDF from
+ * Encrypts and authenticates a transient envelope payload using AES-256-GCM keyed via HKDF from
  * the active version of `keyring`.
  *
  * @throws Error When the active key version is missing from `keyring`.
  */
-export function sealXOAuth2PkceCookie(
-  payload: SealedXOAuth2PkceState,
+export function sealCookieEnvelope(
+  payload: SealedPkceEnvelope,
   keyring: TrialHmacKeyring,
 ): string {
-  const secret = keyring.keys.get(keyring.activeVersion);
-  if (!secret) {
-    throw new Error(`Missing secret for active key version ${keyring.activeVersion}`);
+  const material = keyring.keys.get(keyring.activeVersion);
+  if (!material) {
+    throw new Error(`Missing HMAC secret for active key version ${keyring.activeVersion}`);
   }
-  const key = deriveAes256GcmKey(secret);
+  const key = deriveEnvelopeKey(material);
   const iv = crypto.randomBytes(GCM_IV_BYTES);
   const cipher = crypto.createCipheriv('aes-256-gcm', key, iv, {
     authTagLength: GCM_AUTH_TAG_BYTES,
@@ -92,9 +90,7 @@ export function sealXOAuth2PkceCookie(
   return `v${keyring.activeVersion}.${iv.toString('base64url')}.${authTag.toString('base64url')}.${ciphertext.toString('base64url')}`;
 }
 
-/**
- * Extracts the named cookie value from an HTTP `Cookie` header per RFC 6265.
- */
+/** Extracts the named cookie value from an HTTP `Cookie` header per RFC 6265. */
 export function readCookieFromHeader(
   cookieHeader: string | undefined,
   cookieName: string,
@@ -118,19 +114,19 @@ export function readCookieFromHeader(
 }
 
 /**
- * Decrypts, authenticates, and validates expiration of the `HttpOnly` PKCE `__session` cookie.
+ * Decrypts, authenticates, and validates expiration of the `HttpOnly` `__session` envelope.
  * Returns `null` on missing, tampered, unknown-key-version, malformed, or expired cookies.
  */
-export function openXOAuth2PkceCookie(
+export function openCookieEnvelope(
   cookieHeader: string | undefined,
   keyring: TrialHmacKeyring,
   nowMs: number = Date.now(),
-): SealedXOAuth2PkceState | null {
-  const rawToken = readCookieFromHeader(cookieHeader, XOAUTH2_PKCE_COOKIE_NAME);
-  if (!rawToken) {
+): SealedPkceEnvelope | null {
+  const rawEnvelope = readCookieFromHeader(cookieHeader, SEALED_COOKIE_NAME);
+  if (!rawEnvelope) {
     return null;
   }
-  const parts = rawToken.split('.');
+  const parts = rawEnvelope.split('.');
   if (parts.length !== 4) {
     return null;
   }
@@ -139,8 +135,8 @@ export function openXOAuth2PkceCookie(
     return null;
   }
   const keyVersion = Number.parseInt(versionTag.slice(1), 10);
-  const secret = keyring.keys.get(keyVersion);
-  if (!secret) {
+  const material = keyring.keys.get(keyVersion);
+  if (!material) {
     return null;
   }
 
@@ -151,7 +147,7 @@ export function openXOAuth2PkceCookie(
     if (iv.length !== GCM_IV_BYTES || authTag.length !== GCM_AUTH_TAG_BYTES) {
       return null;
     }
-    const key = deriveAes256GcmKey(secret);
+    const key = deriveEnvelopeKey(material);
     const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv, {
       authTagLength: GCM_AUTH_TAG_BYTES,
     });
@@ -187,12 +183,16 @@ export function openXOAuth2PkceCookie(
   }
 }
 
-/** Builds the `Set-Cookie` header storing the sealed PKCE transaction strictly in an `HttpOnly` cookie. */
-export function buildXOAuth2PkceSetCookieHeader(sealedValue: string, secure: boolean): string {
-  const maxAgeSeconds = Math.floor(XOAUTH2_PKCE_TTL_MS / 1000);
+/** Builds a hardened `Set-Cookie` header storing the sealed transient envelope. */
+export function buildTransientSetCookieHeader(
+  envelopeValue: string,
+  cookiePath: string,
+  maxAgeSeconds: number,
+  secure: boolean,
+): string {
   const attrs = [
-    `${XOAUTH2_PKCE_COOKIE_NAME}=${sealedValue}`,
-    `Path=${XOAUTH2_PKCE_COOKIE_PATH}`,
+    `${SEALED_COOKIE_NAME}=${envelopeValue}`,
+    `Path=${cookiePath}`,
     `Max-Age=${maxAgeSeconds}`,
     'HttpOnly',
     'SameSite=Lax',
@@ -203,11 +203,11 @@ export function buildXOAuth2PkceSetCookieHeader(sealedValue: string, secure: boo
   return attrs.join('; ');
 }
 
-/** Builds the `Set-Cookie` header clearing the single-use PKCE cookie immediately after exchange. */
-export function buildXOAuth2PkceClearCookieHeader(secure: boolean): string {
+/** Builds a hardened `Set-Cookie` header immediately clearing the transient envelope cookie. */
+export function buildTransientClearCookieHeader(cookiePath: string, secure: boolean): string {
   const attrs = [
-    `${XOAUTH2_PKCE_COOKIE_NAME}=`,
-    `Path=${XOAUTH2_PKCE_COOKIE_PATH}`,
+    `${SEALED_COOKIE_NAME}=`,
+    `Path=${cookiePath}`,
     'Max-Age=0',
     'HttpOnly',
     'SameSite=Lax',

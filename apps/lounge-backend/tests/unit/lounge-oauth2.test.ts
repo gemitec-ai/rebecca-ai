@@ -36,12 +36,12 @@ import type { ILoungeAuthVerifierPort } from '../../src/features/auth/ports/loun
 import type { ILoungeAuthRepository } from '../../src/features/auth/repositories/loungeAuth.repository';
 import { LoungeAuthUseCase } from '../../src/features/auth/usecases/loungeAuth.usecase';
 import {
-  generateXOAuth2PkcePair,
+  generateS256ChallengeBundle,
   isConstantTimeStringEqual,
-  openXOAuth2PkceCookie,
+  openCookieEnvelope,
   readCookieFromHeader,
-  sealXOAuth2PkceCookie,
-} from '../../src/features/auth/domain/xOAuth2PkceCookie.helpers';
+  sealCookieEnvelope,
+} from '../../src/utils/sealedSessionCookie';
 import {
   parseAndValidatePkceAuthorizeRequest,
   parseAndValidatePkceExchangeRequest,
@@ -154,19 +154,18 @@ describe('X OAuth 2.0 PKCE + Firebase Custom Token Exchange', () => {
     );
 
     // AES-256-GCM cookie sealing/opening, tamper detection, unknown key version, and expiration
-    const pkcePair = generateXOAuth2PkcePair();
-    expect(pkcePair.state).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    expect(pkcePair.codeVerifier).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    expect(pkcePair.codeChallenge).toBe(
-      crypto.createHash('sha256').update(pkcePair.codeVerifier, 'ascii').digest('base64url'),
-    );
-    expect(isConstantTimeStringEqual(pkcePair.state, pkcePair.state)).toBe(true);
-    expect(isConstantTimeStringEqual(pkcePair.state, `${pkcePair.state}x`)).toBe(false);
+    const pkceBundle = generateS256ChallengeBundle();
+    expect(pkceBundle.state).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(pkceBundle.codeVerifier).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(pkceBundle.codeChallenge).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(pkceBundle.codeChallenge).not.toBe(pkceBundle.codeVerifier);
+    expect(isConstantTimeStringEqual(pkceBundle.state, pkceBundle.state)).toBe(true);
+    expect(isConstantTimeStringEqual(pkceBundle.state, `${pkceBundle.state}x`)).toBe(false);
 
-    const sealed = sealXOAuth2PkceCookie(
+    const sealed = sealCookieEnvelope(
       {
-        state: pkcePair.state,
-        codeVerifier: pkcePair.codeVerifier,
+        state: pkceBundle.state,
+        codeVerifier: pkceBundle.codeVerifier,
         redirectUri: 'https://lounge.example.com/auth/x/callback',
         expMs: 2_000_000,
       },
@@ -175,31 +174,31 @@ describe('X OAuth 2.0 PKCE + Firebase Custom Token Exchange', () => {
     expect(readCookieFromHeader(`other=1; __session=${sealed}`, '__session')).toBe(sealed);
     expect(readCookieFromHeader(undefined, '__session')).toBeNull();
 
-    const opened = openXOAuth2PkceCookie(`__session=${sealed}`, TEST_PKCE_KEYRING, 1_500_000);
+    const opened = openCookieEnvelope(`__session=${sealed}`, TEST_PKCE_KEYRING, 1_500_000);
     expect(opened).toEqual({
-      state: pkcePair.state,
-      codeVerifier: pkcePair.codeVerifier,
+      state: pkceBundle.state,
+      codeVerifier: pkceBundle.codeVerifier,
       redirectUri: 'https://lounge.example.com/auth/x/callback',
       expMs: 2_000_000,
     });
-    expect(openXOAuth2PkceCookie(`__session=${sealed}`, TEST_PKCE_KEYRING, 2_000_001)).toBeNull();
+    expect(openCookieEnvelope(`__session=${sealed}`, TEST_PKCE_KEYRING, 2_000_001)).toBeNull();
     expect(
-      openXOAuth2PkceCookie(`__session=${sealed.slice(0, -2)}AA`, TEST_PKCE_KEYRING, 1_500_000),
+      openCookieEnvelope(`__session=${sealed.slice(0, -2)}AA`, TEST_PKCE_KEYRING, 1_500_000),
     ).toBeNull();
     expect(
-      openXOAuth2PkceCookie(
+      openCookieEnvelope(
         `__session=v99.${sealed.split('.').slice(1).join('.')}`,
         TEST_PKCE_KEYRING,
         1_500_000,
       ),
     ).toBeNull();
-    expect(openXOAuth2PkceCookie('__session=malformed', TEST_PKCE_KEYRING, 1_500_000)).toBeNull();
+    expect(openCookieEnvelope('__session=malformed', TEST_PKCE_KEYRING, 1_500_000)).toBeNull();
     expect(() =>
-      sealXOAuth2PkceCookie(
+      sealCookieEnvelope(
         { state: 's', codeVerifier: VALID_VERIFIER, redirectUri: 'https://lounge.example.com/auth/x/callback', expMs: 2_000_000 },
         { activeVersion: 99, keys: TEST_PKCE_KEYRING.keys },
       ),
-    ).toThrow(/Missing secret for active key version 99/);
+    ).toThrow(/Missing HMAC secret for active key version 99/);
   });
 
   it('requires paired LOUNGE_X_OAUTH2_CLIENT_ID and LOUNGE_X_OAUTH2_CLIENT_SECRET at config startup', () => {

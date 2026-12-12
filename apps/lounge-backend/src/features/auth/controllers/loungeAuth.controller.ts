@@ -16,16 +16,17 @@ import {
   LoungeHttpError,
 } from '../../../utils/errors';
 import type { TrialHmacKeyring } from '../../../utils/trialGrantHmac';
-import type { LocalEmulatorXOAuth2Adapter } from '../adapters/localEmulatorXOAuth2.adapter';
 import {
-  buildXOAuth2PkceClearCookieHeader,
-  buildXOAuth2PkceSetCookieHeader,
-  generateXOAuth2PkcePair,
+  buildTransientClearCookieHeader,
+  buildTransientSetCookieHeader,
+  generateS256ChallengeBundle,
   isConstantTimeStringEqual,
-  openXOAuth2PkceCookie,
-  sealXOAuth2PkceCookie,
-  XOAUTH2_PKCE_TTL_MS,
-} from '../domain/xOAuth2PkceCookie.helpers';
+  openCookieEnvelope,
+  PKCE_FLOW_COOKIE_PATH,
+  PKCE_FLOW_TTL_MS,
+  sealCookieEnvelope,
+} from '../../../utils/sealedSessionCookie';
+import type { LocalEmulatorXOAuth2Adapter } from '../adapters/localEmulatorXOAuth2.adapter';
 import type { ILoungeAuthUseCase } from '../usecases/loungeAuth.usecase';
 import {
   parseAndValidateLoginRequest,
@@ -82,13 +83,13 @@ export class LoungeAuthController {
         this.allowedOrigins,
         allowEmulatorUser,
       );
-      const { state, codeVerifier, codeChallenge } = generateXOAuth2PkcePair();
-      const sealed = sealXOAuth2PkceCookie(
+      const { state, codeVerifier, codeChallenge } = generateS256ChallengeBundle();
+      const sealed = sealCookieEnvelope(
         {
           state,
           codeVerifier,
           redirectUri: parsed.redirectUri,
-          expMs: Date.now() + XOAUTH2_PKCE_TTL_MS,
+          expMs: Date.now() + PKCE_FLOW_TTL_MS,
         },
         this.pkceConfig.keyring,
       );
@@ -110,7 +111,11 @@ export class LoungeAuthController {
       }
 
       const secureCookie = this.pkceConfig.isProduction || req.secure;
-      res.setHeader('Set-Cookie', buildXOAuth2PkceSetCookieHeader(sealed, secureCookie));
+      const maxAgeSeconds = Math.floor(PKCE_FLOW_TTL_MS / 1000);
+      res.setHeader(
+        'Set-Cookie',
+        buildTransientSetCookieHeader(sealed, PKCE_FLOW_COOKIE_PATH, maxAgeSeconds, secureCookie),
+      );
       res.status(200).json({ authorizeUrl: authorizeUrl.toString() });
     } catch (err) {
       handleLoungeControllerError(res, err, 'POST /auth/x/authorize', traceHeader);
@@ -143,7 +148,10 @@ export class LoungeAuthController {
   public async exchangeXOAuth2Code(req: Request, res: Response): Promise<void> {
     const traceHeader = extractTraceHeader(req);
     const secureCookie = Boolean(this.pkceConfig?.isProduction || req.secure);
-    res.setHeader('Set-Cookie', buildXOAuth2PkceClearCookieHeader(secureCookie));
+    res.setHeader(
+      'Set-Cookie',
+      buildTransientClearCookieHeader(PKCE_FLOW_COOKIE_PATH, secureCookie),
+    );
     try {
       const clientGeo = resolveClientGeo(req.headers as Readonly<Record<string, unknown>>, {
         trustedGeoHeader: this.trustedGeoHeader,
@@ -153,7 +161,7 @@ export class LoungeAuthController {
       if (!this.pkceConfig) {
         throw new LoungeHttpError(503, 'X OAuth 2.0 is not configured');
       }
-      const sealed = openXOAuth2PkceCookie(req.headers.cookie, this.pkceConfig.keyring);
+      const sealed = openCookieEnvelope(req.headers.cookie, this.pkceConfig.keyring);
       if (!sealed || !isConstantTimeStringEqual(payload.state, sealed.state)) {
         throw new LoungeAuthError(401, 'X OAuth 2.0 state verification failed');
       }
