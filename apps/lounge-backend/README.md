@@ -7,7 +7,7 @@ Express 5 Backend-for-Frontend (BFF) service powering **Rebecca Private Lounge**
 - **Isolated Firestore Persistence (10 `lounge_*` Collections)**:
   `lounge_users`, `lounge_sessions`, `lounge_messages`, `lounge_rag_memories`, `lounge_gallery`, `lounge_subscriptions`, `lounge_credit_lots`, `lounge_quota_ledger`, `lounge_processed_events`, and `lounge_trial_grants`.
 - **Hybrid Quota Engine & Anti-Abuse Ledger**:
-  - **Daily Allowance**: `FREE: 5` turns/day, `STANDARD: 50` turns/day (non-rollover; timezone-change-only 24-hour clamp).
+  - **Daily Allowance**: `FREE: 3` turns/day, `STANDARD: 50` turns/day (non-rollover; timezone-change-only 24-hour clamp).
   - **180-Day Credit Lots**: `WELCOME_BONUS_20` (one-time welcome grant), `TRIAL_TICKET_50` (one-time per X account), and `CHARGE_TICKET_100`, consumed FIFO within `LOUNGE_CREDIT_LOT_VALIDITY_DAYS=180`.
   - **Versioned HMAC Trial Tracking**: `lounge_trial_grants` stores keyed HMAC-SHA256 digests (`LOUNGE_TRIAL_HMAC_KEYS` / `LOUNGE_TRIAL_HMAC_SECRET_V1`) retained for 3 calendar years (`LOUNGE_TRIAL_GRANT_RETENTION_YEARS=3`) with zero PII.
 - **Stripe SAQ-A Billing & Webhooks**:
@@ -22,7 +22,7 @@ Express 5 Backend-for-Frontend (BFF) service powering **Rebecca Private Lounge**
 ## API Route Groups (`/api/v1/lounge`)
 
 - `GET /api/v1/lounge/health` & `GET /api/v1/lounge/config`
-- `/api/v1/lounge/auth`
+- `/api/v1/lounge/auth` (BFF-managed X OAuth 2.0 PKCE via `/x/authorize` + `/x/exchange` with `HttpOnly` AES-256-GCM `__session` cookie, `/signup`, `/login`, `/logout`)
 - `/api/v1/lounge/account`
 - `/api/v1/lounge/session`
 - `/api/v1/lounge/gallery`

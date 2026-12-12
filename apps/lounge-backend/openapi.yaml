@@ -49,13 +49,45 @@ paths:
               schema:
                 $ref: '#/components/schemas/LoungeRuntimeConfigDto'
 
-  /auth/x/exchange:
+  /auth/x/authorize:
     post:
-      summary: Exchange an X OAuth 2.0 PKCE authorization code for a Firebase Custom Token
+      summary: Initiate BFF-managed X OAuth 2.0 PKCE authorization and seal verifier in an HttpOnly cookie
       security: []
       description: |
-        Validates the authorization code, RFC 7636 PKCE verifier, and allowlisted callback redirect URI,
-        resolves read-only X user identity (`GET /2/users/me`), and mints a short-lived Firebase Custom Token.
+        Generates RFC 7636 PKCE parameters (`code_verifier`, `S256` challenge) and CSRF `state`
+        server-side, seals them inside an AES-256-GCM encrypted `HttpOnly; SameSite=Lax` `__session`
+        cookie scoped to `/api/v1/lounge/auth/x`, and returns only the X authorize redirect URL.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoungeXOAuth2AuthorizeRequestDto'
+      responses:
+        '200':
+          description: Server-constructed X OAuth 2.0 authorization URL with sealed HttpOnly PKCE cookie
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoungeXOAuth2AuthorizeResponseDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          description: Rate limit exceeded for X OAuth 2.0 authorization initiation
+        '503':
+          description: X OAuth 2.0 flow is not configured on the server
+
+  /auth/x/exchange:
+    post:
+      summary: Exchange an X OAuth 2.0 callback code and CSRF state for a Firebase Custom Token
+      security: []
+      description: |
+        Opens and clears the single-use `HttpOnly` `__session` PKCE cookie, validates CSRF `state`
+        in constant time, exchanges the authorization code using the server-held `code_verifier`
+        and allowlisted `redirect_uri`, resolves read-only X user identity (`GET /2/users/me`),
+        and mints a short-lived Firebase Custom Token.
       requestBody:
         required: true
         content:
@@ -1027,20 +1059,33 @@ components:
           type: string
         xOAuthCode:
           type: string
+    LoungeXOAuth2AuthorizeRequestDto:
+      type: object
+      required: [redirectUri]
+      properties:
+        redirectUri:
+          type: string
+          format: uri
+        emuXUser:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{3,40}$'
+    LoungeXOAuth2AuthorizeResponseDto:
+      type: object
+      required: [authorizeUrl]
+      properties:
+        authorizeUrl:
+          type: string
+          format: uri
     LoungeXOAuth2ExchangeRequestDto:
       type: object
-      required: [code, codeVerifier, redirectUri]
+      required: [code, state]
       properties:
         code:
           type: string
           maxLength: 512
-        codeVerifier:
+        state:
           type: string
-          minLength: 43
-          maxLength: 128
-        redirectUri:
-          type: string
-          format: uri
+          maxLength: 256
     LoungeXOAuth2ExchangeResponseDto:
       type: object
       required: [customToken]
