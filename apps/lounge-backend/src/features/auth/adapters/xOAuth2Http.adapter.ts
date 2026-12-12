@@ -1,6 +1,9 @@
-import type { LoungeXOAuth2ExchangeRequestDto } from '@rebecca/types';
 import { LoungeAuthError, LoungeHttpError } from '../../../utils/errors';
-import type { ILoungeXOAuth2Port, LoungeXOAuth2Profile } from '../ports/loungeXOAuth2.port';
+import type {
+  ILoungeXOAuth2Port,
+  LoungeXOAuth2CodeExchangeInput,
+  LoungeXOAuth2Profile,
+} from '../ports/loungeXOAuth2.port';
 
 const X_OAUTH2_TOKEN_ENDPOINT = 'https://api.x.com/2/oauth2/token';
 const X_USERS_ME_ENDPOINT = 'https://api.x.com/2/users/me?user.fields=profile_image_url,name,username';
@@ -48,7 +51,7 @@ export class XOAuth2HttpAdapter implements ILoungeXOAuth2Port {
 
   /** @inheritdoc */
   public async exchangeCodeForProfile(
-    input: LoungeXOAuth2ExchangeRequestDto,
+    input: LoungeXOAuth2CodeExchangeInput,
   ): Promise<LoungeXOAuth2Profile> {
     const body = new URLSearchParams({
       grant_type: 'authorization_code',

@@ -1,7 +1,10 @@
 import crypto from 'node:crypto';
-import type { LoungeXOAuth2ExchangeRequestDto } from '@rebecca/types';
 import { LoungeAuthError, LoungeValidationError } from '../../../utils/errors';
-import type { ILoungeXOAuth2Port, LoungeXOAuth2Profile } from '../ports/loungeXOAuth2.port';
+import type {
+  ILoungeXOAuth2Port,
+  LoungeXOAuth2CodeExchangeInput,
+  LoungeXOAuth2Profile,
+} from '../ports/loungeXOAuth2.port';
 import { parseAndValidatePkceCallbackUri } from '../validators/loungeAuth.validator';
 
 /** Fixed synthetic OAuth 2.0 client identifier exposed strictly during local Auth Emulator sessions. */
@@ -133,7 +136,7 @@ export class LocalEmulatorXOAuth2Adapter implements ILoungeXOAuth2Port {
 
   /** @inheritdoc */
   public async exchangeCodeForProfile(
-    input: LoungeXOAuth2ExchangeRequestDto,
+    input: LoungeXOAuth2CodeExchangeInput,
   ): Promise<LoungeXOAuth2Profile> {
     const record = this.pendingCodes.get(input.code);
     if (!record) {

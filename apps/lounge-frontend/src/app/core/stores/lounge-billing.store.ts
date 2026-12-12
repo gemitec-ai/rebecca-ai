@@ -27,6 +27,45 @@ export const LOUNGE_BILLING_ORDERS_PAGE_SIZE = 20;
 
 export type { PreCheckoutConsentSubmission };
 
+type BillingRedirectEvent =
+  | { readonly kind: 'CHECKOUT_SUCCESS'; readonly sessionId: string | null }
+  | { readonly kind: 'CHECKOUT_CANCEL' }
+  | { readonly kind: 'PORTAL_RETURN' };
+
+function parseBillingRedirectEvent(params: URLSearchParams): BillingRedirectEvent | null {
+  const checkoutParam = params.get('checkout');
+  if (checkoutParam === 'success') {
+    const rawSessionId = params.get('session_id')?.trim();
+    return {
+      kind: 'CHECKOUT_SUCCESS',
+      sessionId: rawSessionId && rawSessionId.length > 0 ? rawSessionId : null,
+    };
+  }
+  if (checkoutParam === 'cancel') {
+    return { kind: 'CHECKOUT_CANCEL' };
+  }
+  if (params.get('portal_return') === '1') {
+    return { kind: 'PORTAL_RETURN' };
+  }
+  return null;
+}
+
+function stripBillingRedirectQueryParams(
+  params: URLSearchParams,
+  isProductionRuntime: boolean,
+): void {
+  const retainedParams = new URLSearchParams();
+  const emuXUser = params.get('emuXUser')?.trim();
+  if (!isProductionRuntime && emuXUser && isSafeEmulatorXUserId(emuXUser)) {
+    retainedParams.set('emuXUser', emuXUser);
+  }
+  const nextSearch = retainedParams.toString();
+  const cleanUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}`;
+  if (typeof window.history?.replaceState === 'function') {
+    window.history.replaceState({}, document.title, cleanUrl);
+  }
+}
+
 /**
  * Feature store managing Billing Catalog plans, ASCT pre-checkout validation & Checkout creation,
  * Stripe Customer Portal flows, purchase history cursor pagination, receipts, and EEA withdrawal.
@@ -420,116 +459,117 @@ export class LoungeBillingStore {
       return;
     }
     const params = new URLSearchParams(window.location.search);
-    const checkoutParam = params.get('checkout');
-    const sessionId = params.get('session_id')?.trim();
-    const portalReturn = params.get('portal_return');
-    if (!checkoutParam && portalReturn !== '1') {
+    const redirectEvent = parseBillingRedirectEvent(params);
+    if (!redirectEvent) {
       return;
     }
 
-    const retainedParams = new URLSearchParams();
-    const emuXUser = params.get('emuXUser')?.trim();
-    if (!this.shell.isProductionRuntime() && emuXUser && isSafeEmulatorXUserId(emuXUser)) {
-      retainedParams.set('emuXUser', emuXUser);
-    }
-    const nextSearch = retainedParams.toString();
-    const cleanUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}`;
-    if (typeof window.history?.replaceState === 'function') {
-      window.history.replaceState({}, document.title, cleanUrl);
-    }
+    stripBillingRedirectQueryParams(params, this.shell.isProductionRuntime());
 
-    if (checkoutParam === 'success') {
-      const seq = ++this.billingLoadSeq;
-      this.shell.activeView.set('BILLING');
-      this.billingTab.set('PLANS');
-      this.isLoadingBilling.set(true);
-      this.billingCatalogError.set(false);
-      try {
-        if (!sessionId) {
-          this.shell.errorMessage.set(this.shell.t('errorCheckoutVerificationMissing'));
-        } else {
-          const verified = await this.billingPort.verifyCheckout({ sessionId });
-          if (seq !== this.billingLoadSeq) {
-            return;
-          }
-          this.accountStore.syncSubscriptionSummary(verified.subscription);
-          this.billingBannerNotice.set(
-            verified.autoRefundedConflict
-              ? { tone: 'warning', text: this.shell.t('billingCheckoutAutoRefundNotice') }
-              : { tone: 'success', text: this.shell.t('billingCheckoutSuccessNotice') },
-          );
-        }
-        const [catalogResult, ordersResult] = await Promise.allSettled([
-          this.billingPort.getCatalog(),
-          ...(sessionId
-            ? [this.billingPort.listOrders({ limit: LOUNGE_BILLING_ORDERS_PAGE_SIZE })]
-            : []),
-        ]);
-        if (seq !== this.billingLoadSeq) {
-          return;
-        }
-        if (catalogResult.status === 'fulfilled') {
-          this.billingCatalog.set(catalogResult.value);
-        } else {
-          this.billingCatalogError.set(true);
-          if (!this.shell.errorMessage()) {
-            this.shell.errorMessage.set(
-              this.shell.mapUiError(catalogResult.reason, 'errorGeneric'),
-            );
-          }
-        }
-        if (ordersResult?.status === 'fulfilled') {
-          this.billingOrders.set(ordersResult.value.orders);
-          this.billingOrdersHasMore.set(ordersResult.value.hasMore);
-          this.billingOrdersNextCursor.set(ordersResult.value.nextCursor);
-        }
-      } catch (err) {
-        if (seq !== this.billingLoadSeq) {
-          return;
-        }
-        this.shell.errorMessage.set(this.shell.mapUiError(err, 'errorGeneric'));
-      } finally {
-        if (seq === this.billingLoadSeq) {
-          this.isLoadingBilling.set(false);
-        }
-      }
-      return;
-    }
-
-    if (checkoutParam === 'cancel') {
-      this.billingBannerNotice.set({
-        tone: 'info',
-        text: this.shell.t('billingCheckoutCanceledNotice'),
-      });
-      await this.openBilling('PLANS');
-      return;
-    }
-
-    if (portalReturn === '1') {
-      const seq = ++this.billingLoadSeq;
-      this.shell.activeView.set('BILLING');
-      this.billingTab.set('SUBSCRIPTION');
-      this.isLoadingBilling.set(true);
-      try {
-        const detail = await this.billingPort.getSubscriptionDetail({ portalReturn: true });
-        if (seq !== this.billingLoadSeq) {
-          return;
-        }
-        this.subscriptionDetail.set(detail);
-        this.accountStore.syncSubscriptionSummary(detail.subscription);
+    switch (redirectEvent.kind) {
+      case 'CHECKOUT_SUCCESS':
+        await this.reconcileCheckoutSuccessReturn(redirectEvent.sessionId);
+        return;
+      case 'CHECKOUT_CANCEL':
         this.billingBannerNotice.set({
           tone: 'info',
-          text: this.shell.t('billingPortalReturnedNotice'),
+          text: this.shell.t('billingCheckoutCanceledNotice'),
         });
-      } catch (err) {
+        await this.openBilling('PLANS');
+        return;
+      case 'PORTAL_RETURN':
+        await this.syncPortalReturn();
+        return;
+    }
+  }
+
+  private async reconcileCheckoutSuccessReturn(sessionId: string | null): Promise<void> {
+    if (!this.billingPort) {
+      return;
+    }
+    const seq = ++this.billingLoadSeq;
+    this.shell.activeView.set('BILLING');
+    this.billingTab.set('PLANS');
+    this.isLoadingBilling.set(true);
+    this.billingCatalogError.set(false);
+    try {
+      if (sessionId === null) {
+        this.shell.errorMessage.set(this.shell.t('errorCheckoutVerificationMissing'));
+      } else {
+        const reconciled = await this.billingPort.reconcileCheckoutSession({ sessionId });
         if (seq !== this.billingLoadSeq) {
           return;
         }
-        this.shell.errorMessage.set(this.shell.mapUiError(err, 'errorGeneric'));
-      } finally {
-        if (seq === this.billingLoadSeq) {
-          this.isLoadingBilling.set(false);
+        this.accountStore.syncSubscriptionSummary(reconciled.subscription);
+        this.billingBannerNotice.set(
+          reconciled.autoRefundedConflict
+            ? { tone: 'warning', text: this.shell.t('billingCheckoutAutoRefundNotice') }
+            : { tone: 'success', text: this.shell.t('billingCheckoutSuccessNotice') },
+        );
+      }
+      const [catalogResult, ordersResult] = await Promise.allSettled([
+        this.billingPort.getCatalog(),
+        ...(sessionId !== null
+          ? [this.billingPort.listOrders({ limit: LOUNGE_BILLING_ORDERS_PAGE_SIZE })]
+          : []),
+      ]);
+      if (seq !== this.billingLoadSeq) {
+        return;
+      }
+      if (catalogResult.status === 'fulfilled') {
+        this.billingCatalog.set(catalogResult.value);
+      } else {
+        this.billingCatalogError.set(true);
+        if (!this.shell.errorMessage()) {
+          this.shell.errorMessage.set(
+            this.shell.mapUiError(catalogResult.reason, 'errorGeneric'),
+          );
         }
+      }
+      if (ordersResult?.status === 'fulfilled') {
+        this.billingOrders.set(ordersResult.value.orders);
+        this.billingOrdersHasMore.set(ordersResult.value.hasMore);
+        this.billingOrdersNextCursor.set(ordersResult.value.nextCursor);
+      }
+    } catch (err) {
+      if (seq !== this.billingLoadSeq) {
+        return;
+      }
+      this.shell.errorMessage.set(this.shell.mapUiError(err, 'errorGeneric'));
+    } finally {
+      if (seq === this.billingLoadSeq) {
+        this.isLoadingBilling.set(false);
+      }
+    }
+  }
+
+  private async syncPortalReturn(): Promise<void> {
+    if (!this.billingPort) {
+      return;
+    }
+    const seq = ++this.billingLoadSeq;
+    this.shell.activeView.set('BILLING');
+    this.billingTab.set('SUBSCRIPTION');
+    this.isLoadingBilling.set(true);
+    try {
+      const detail = await this.billingPort.getSubscriptionDetail({ portalReturn: true });
+      if (seq !== this.billingLoadSeq) {
+        return;
+      }
+      this.subscriptionDetail.set(detail);
+      this.accountStore.syncSubscriptionSummary(detail.subscription);
+      this.billingBannerNotice.set({
+        tone: 'info',
+        text: this.shell.t('billingPortalReturnedNotice'),
+      });
+    } catch (err) {
+      if (seq !== this.billingLoadSeq) {
+        return;
+      }
+      this.shell.errorMessage.set(this.shell.mapUiError(err, 'errorGeneric'));
+    } finally {
+      if (seq === this.billingLoadSeq) {
+        this.isLoadingBilling.set(false);
       }
     }
   }

@@ -3,6 +3,8 @@ import type {
   LoungeAuthSessionDto,
   LoungeLoginRequestDto,
   LoungeSignUpRequestDto,
+  LoungeXOAuth2AuthorizeRequestDto,
+  LoungeXOAuth2AuthorizeResponseDto,
   LoungeXOAuth2ExchangeRequestDto,
   LoungeXOAuth2ExchangeResponseDto,
 } from '@rebecca/types';
@@ -24,13 +26,23 @@ export class HttpLoungeAuthAdapter extends LoungeAuthPort {
   }
 
   /** @inheritdoc */
+  public async startXOAuth2Authorize(
+    request: LoungeXOAuth2AuthorizeRequestDto,
+  ): Promise<LoungeXOAuth2AuthorizeResponseDto> {
+    const trimmedEmuUser = request.emuXUser?.trim();
+    return this.httpHelper.post<LoungeXOAuth2AuthorizeResponseDto>('/auth/x/authorize', {
+      redirectUri: request.redirectUri.trim(),
+      ...(trimmedEmuUser ? { emuXUser: trimmedEmuUser } : {}),
+    });
+  }
+
+  /** @inheritdoc */
   public async exchangeXOAuth2Code(
     request: LoungeXOAuth2ExchangeRequestDto,
   ): Promise<LoungeXOAuth2ExchangeResponseDto> {
     return this.httpHelper.post<LoungeXOAuth2ExchangeResponseDto>('/auth/x/exchange', {
       code: request.code.trim(),
-      codeVerifier: request.codeVerifier.trim(),
-      redirectUri: request.redirectUri.trim(),
+      state: request.state.trim(),
     });
   }
 

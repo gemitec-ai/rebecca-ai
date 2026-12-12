@@ -54,6 +54,9 @@ describe('ReconsentModalComponent (native <dialog> gate)', () => {
           provide: LoungeAuthPort,
           useValue: {
             getCurrentSession: jest.fn(async () => null),
+            startXOAuth2Authorize: jest.fn(async () => ({
+              authorizeUrl: 'https://x.com/i/oauth2/authorize?state=s1',
+            })),
             exchangeXOAuth2Code: jest.fn(async () => ({ customToken: 'custom-token' })),
             loginWithX: jest.fn(),
             signUpWithX: jest.fn(),

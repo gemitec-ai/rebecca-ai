@@ -34,7 +34,6 @@ import {
   LOUNGE_UNLOCK_TOAST_EXIT_MS,
 } from './app.component';
 import { appConfig } from './app.config';
-import { LoungeReconsentRequiredClientError } from './core/errors/lounge-client.errors';
 import { HttpLoungeConfigAdapter } from './infrastructure/http/http-lounge-config.adapter';
 import { LOUNGE_COPY_JA } from './core/i18n/dictionaries/ja';
 import {
@@ -220,6 +219,10 @@ class InMemoryLoungeBffFake
       appVersion: 'v1.45.2',
       issuedAt: this.currentSessionUser.lastLoginAt,
     };
+  }
+
+  public async startXOAuth2Authorize(): Promise<{ authorizeUrl: string }> {
+    return { authorizeUrl: 'https://x.com/i/oauth2/authorize?state=synthetic' };
   }
 
   public async exchangeXOAuth2Code(): Promise<{ customToken: string }> {

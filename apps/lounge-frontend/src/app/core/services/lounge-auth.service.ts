@@ -16,17 +16,9 @@ const FIREBASE_INDEXED_DB_NAME = 'firebaseLocalStorageDb';
 const DEFAULT_EMU_X_USER = '1000000099';
 const SAFE_EMU_X_USER_PATTERN = /^[A-Za-z0-9_-]{3,40}$/;
 
-const X_OAUTH2_AUTHORIZE_ENDPOINT = 'https://x.com/i/oauth2/authorize';
+const X_OAUTH2_AUTHORIZE_ORIGIN = 'https://x.com';
+const X_OAUTH2_AUTHORIZE_PATH = '/i/oauth2/authorize';
 const X_OAUTH2_CALLBACK_PATH = '/auth/x/callback';
-const X_OAUTH2_SCOPES = 'users.read tweet.read';
-
-function encodeBase64Url(bytes: Uint8Array): string {
-  let binary = '';
-  for (const byte of bytes) {
-    binary += String.fromCharCode(byte);
-  }
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
-}
 
 /** Validates that an emulator X user identifier matches the safe synthetic allowlist pattern. */
 export function isSafeEmulatorXUserId(value: string): boolean {
@@ -43,16 +35,6 @@ export interface LoungeXAuthCredentialResult {
 }
 
 /**
- * Prepared X OAuth 2.0 PKCE authorization redirect parameters and opaque CSRF state.
- */
-export interface LoungeXOAuth2AuthorizeRequest {
-  readonly state: string;
-  readonly codeVerifier: string;
-  readonly redirectUri: string;
-  readonly authorizeUrl: string;
-}
-
-/**
  * Modular Firebase Web Auth adapter scoped cleanly to a named Firebase App instance so
  * Private Lounge sessions never collide with other Firebase apps in shared environments.
  * Dynamically imports `firebase/app` and `firebase/auth` out of the initial bootstrap bundle.
@@ -61,7 +43,6 @@ export interface LoungeXOAuth2AuthorizeRequest {
 export class LoungeAuthService {
   private firebaseConfig: LoungeFirebaseWebConfig | null = null;
   private xOAuth2ClientId: string | null = null;
-  private xOAuth2AuthorizeEndpoint: string | null = null;
   private useEmulators = false;
   private isProduction = true;
 
@@ -103,14 +84,6 @@ export class LoungeAuthService {
     this.useEmulators = config.useEmulators === true && !this.isProduction;
     const trimmedClientId = config.xOAuth2ClientId?.trim();
     this.xOAuth2ClientId = trimmedClientId && trimmedClientId.length > 0 ? trimmedClientId : null;
-    const rawEmulatorEndpoint = config.xOAuth2AuthorizeEndpoint?.trim();
-    this.xOAuth2AuthorizeEndpoint =
-      this.isLocalEmulatorAllowed() &&
-      rawEmulatorEndpoint &&
-      typeof window !== 'undefined' &&
-      isSameTrustedOrigin(rawEmulatorEndpoint, window.location.origin)
-        ? rawEmulatorEndpoint
-        : null;
     if (this.isLocalEmulatorAllowed()) {
       this.resolveEmulatorXUserId();
     }
@@ -168,61 +141,47 @@ export class LoungeAuthService {
   }
 
   /**
-   * Builds cryptographic OAuth 2.0 PKCE parameters (`state`, RFC 7636 `codeVerifier`, SHA-256
-   * `codeChallenge`) and returns the X read-only authorization URL (`users.read tweet.read`).
+   * Builds the current origin's X OAuth 2.0 callback URI and optional local-emulator X user ID
+   * to submit to the BFF `/auth/x/authorize` endpoint (which owns PKCE state generation).
    *
-   * @throws Error When X OAuth 2.0 client ID or browser Web Crypto API is unavailable.
+   * @throws Error When browser origin is unavailable.
    */
-  public async prepareXOAuth2AuthorizeRequest(): Promise<LoungeXOAuth2AuthorizeRequest> {
-    if (!this.xOAuth2ClientId) {
-      throw new Error('X OAuth 2.0 client ID is missing from /api/v1/lounge/config');
+  public buildXOAuth2AuthorizePayload(): { readonly redirectUri: string; readonly emuXUser?: string } {
+    if (typeof window === 'undefined' || !window.location?.origin) {
+      throw new Error('Browser window origin is unavailable for X OAuth 2.0');
     }
-    if (typeof window === 'undefined' || !globalThis.crypto?.subtle) {
-      throw new Error('Browser Web Crypto API is unavailable for X OAuth 2.0 PKCE');
-    }
-    const stateBytes = new Uint8Array(32);
-    const verifierBytes = new Uint8Array(32);
-    globalThis.crypto.getRandomValues(stateBytes);
-    globalThis.crypto.getRandomValues(verifierBytes);
-
-    const state = encodeBase64Url(stateBytes);
-    const codeVerifier = encodeBase64Url(verifierBytes);
-    const digest = await globalThis.crypto.subtle.digest(
-      'SHA-256',
-      new TextEncoder().encode(codeVerifier),
-    );
-    const codeChallenge = encodeBase64Url(new Uint8Array(digest));
     const redirectUri = `${window.location.origin}${X_OAUTH2_CALLBACK_PATH}`;
-
-    const authorizeEndpoint =
-      this.isLocalEmulatorAllowed() && this.xOAuth2AuthorizeEndpoint
-        ? this.xOAuth2AuthorizeEndpoint
-        : X_OAUTH2_AUTHORIZE_ENDPOINT;
-    const url = new URL(authorizeEndpoint);
-    url.searchParams.set('response_type', 'code');
-    url.searchParams.set('client_id', this.xOAuth2ClientId);
-    url.searchParams.set('redirect_uri', redirectUri);
-    url.searchParams.set('scope', X_OAUTH2_SCOPES);
-    url.searchParams.set('state', state);
-    url.searchParams.set('code_challenge', codeChallenge);
-    url.searchParams.set('code_challenge_method', 'S256');
-    if (this.isLocalEmulatorAllowed() && authorizeEndpoint !== X_OAUTH2_AUTHORIZE_ENDPOINT) {
-      url.searchParams.set('emu_x_user', this.resolveEmulatorXUserId());
-    }
-
+    const emuXUser = this.isLocalEmulatorAllowed() ? this.resolveEmulatorXUserId() : undefined;
     return {
-      state,
-      codeVerifier,
       redirectUri,
-      authorizeUrl: url.toString(),
+      ...(emuXUser ? { emuXUser } : {}),
     };
   }
 
-  /** Navigates top-level window to an OAuth 2.0 authorization endpoint (overridable in unit tests). */
+  /**
+   * Navigates top-level window strictly to X's OAuth 2.0 authorize endpoint (or same-origin local
+   * emulator endpoint in non-production loopback runs), blocking untrusted redirect origins.
+   *
+   * @throws Error When `authorizeUrl` points outside trusted X or local emulator origins.
+   */
   public navigateToAuthorizeUrl(authorizeUrl: string): void {
-    if (typeof window !== 'undefined' && window.location) {
-      window.location.assign(authorizeUrl);
+    if (typeof window === 'undefined' || !window.location) {
+      return;
     }
+    let parsed: URL;
+    try {
+      parsed = new URL(authorizeUrl);
+    } catch {
+      throw new Error('Invalid OAuth 2.0 authorize URL');
+    }
+    const isTrustedXAuthorize =
+      parsed.origin === X_OAUTH2_AUTHORIZE_ORIGIN && parsed.pathname === X_OAUTH2_AUTHORIZE_PATH;
+    const isTrustedEmulatorAuthorize =
+      this.isLocalEmulatorAllowed() && isSameTrustedOrigin(authorizeUrl, window.location.origin);
+    if (!isTrustedXAuthorize && !isTrustedEmulatorAuthorize) {
+      throw new Error('Refused redirect to untrusted OAuth 2.0 authorization origin');
+    }
+    window.location.assign(parsed.toString());
   }
 
   /**

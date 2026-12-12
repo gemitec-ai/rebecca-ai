@@ -2,14 +2,16 @@ import type {
   LoungeLanguage,
   LoungeLoginRequestDto,
   LoungeSignUpRequestDto,
+  LoungeXOAuth2AuthorizeRequestDto,
   LoungeXOAuth2ExchangeRequestDto,
 } from '@rebecca/types';
 import { parseAndValidateSignUpConsent } from '../../../domain/loungeUser.domain';
 import { LoungeValidationError } from '../../../utils/errors';
 import { parseSupportedLoungeLanguage, parseValidIanaTimezone } from '../../../utils/locale';
 
-const PKCE_VERIFIER_PATTERN = /^[A-Za-z0-9._~-]{43,128}$/;
 const MAX_OAUTH2_CODE_LENGTH = 512;
+const MAX_OAUTH2_STATE_LENGTH = 256;
+const SAFE_EMU_X_USER_PATTERN = /^[A-Za-z0-9_-]{3,40}$/;
 const EXPECTED_XOAUTH2_CALLBACK_PATH = '/auth/x/callback';
 
 /**
@@ -43,16 +45,52 @@ export function parseAndValidatePkceCallbackUri(
 }
 
 /**
- * Parses and validates a PKCE code exchange request at the trust boundary.
- * Enforces RFC 7636 `code_verifier` format and strict allowlist verification on `redirectUri`
- * (`origin` must be in `allowedOrigins` and `pathname === '/auth/x/callback'`).
+ * Parses and validates an incoming BFF PKCE authorization initiation request at the trust boundary.
+ * Only honors synthetic `emuXUser` strictly when local Auth Emulator mode is enabled.
  *
- * @throws LoungeValidationError When code, PKCE verifier, or redirectUri fails validation.
+ * @throws LoungeValidationError When `redirectUri` is disallowed or `emuXUser` is malformed.
  */
-export function parseAndValidatePkceExchangeRequest(
+export function parseAndValidatePkceAuthorizeRequest(
   raw: unknown,
   allowedOrigins: readonly string[],
-): LoungeXOAuth2ExchangeRequestDto {
+  allowEmulatorUser: boolean,
+): LoungeXOAuth2AuthorizeRequestDto {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    throw new LoungeValidationError('Invalid X OAuth 2.0 authorize payload');
+  }
+  const candidate = raw as Record<string, unknown>;
+  const rawRedirectUri =
+    typeof candidate['redirectUri'] === 'string' ? candidate['redirectUri'].trim() : '';
+  const redirectUri = parseAndValidatePkceCallbackUri(rawRedirectUri, allowedOrigins);
+
+  let emuXUser: string | undefined;
+  if (allowEmulatorUser && candidate['emuXUser'] !== undefined) {
+    if (typeof candidate['emuXUser'] !== 'string') {
+      throw new LoungeValidationError('Field "emuXUser" must be a string when provided');
+    }
+    const trimmed = candidate['emuXUser'].trim();
+    if (trimmed.length > 0) {
+      if (!SAFE_EMU_X_USER_PATTERN.test(trimmed)) {
+        throw new LoungeValidationError('Field "emuXUser" contains unsupported characters');
+      }
+      emuXUser = trimmed;
+    }
+  }
+
+  return {
+    redirectUri,
+    ...(emuXUser ? { emuXUser } : {}),
+  };
+}
+
+/**
+ * Parses and validates a PKCE callback exchange request (`code` + CSRF `state`) at the trust boundary.
+ * PKCE `codeVerifier` and `redirectUri` are never accepted from client payloads; they are restored
+ * strictly from the server-sealed `HttpOnly` cookie.
+ *
+ * @throws LoungeValidationError When `code` or `state` is missing or exceeds maximum bounds.
+ */
+export function parseAndValidatePkceExchangeRequest(raw: unknown): LoungeXOAuth2ExchangeRequestDto {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
     throw new LoungeValidationError('Invalid X OAuth 2.0 exchange payload');
   }
@@ -61,20 +99,12 @@ export function parseAndValidatePkceExchangeRequest(
   if (!code || code.length > MAX_OAUTH2_CODE_LENGTH) {
     throw new LoungeValidationError('Field "code" must be a non-empty authorization code');
   }
-  const codeVerifier =
-    typeof candidate['codeVerifier'] === 'string' ? candidate['codeVerifier'].trim() : '';
-  if (!PKCE_VERIFIER_PATTERN.test(codeVerifier)) {
-    throw new LoungeValidationError('Field "codeVerifier" does not satisfy PKCE RFC 7636 requirements');
+  const state = typeof candidate['state'] === 'string' ? candidate['state'].trim() : '';
+  if (!state || state.length > MAX_OAUTH2_STATE_LENGTH) {
+    throw new LoungeValidationError('Field "state" must be a non-empty CSRF state token');
   }
-  const rawRedirectUri =
-    typeof candidate['redirectUri'] === 'string' ? candidate['redirectUri'].trim() : '';
-  const redirectUri = parseAndValidatePkceCallbackUri(rawRedirectUri, allowedOrigins);
 
-  return {
-    code,
-    codeVerifier,
-    redirectUri,
-  };
+  return { code, state };
 }
 
 /**

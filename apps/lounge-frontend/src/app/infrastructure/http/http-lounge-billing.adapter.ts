@@ -38,7 +38,7 @@ export class HttpLoungeBillingAdapter extends LoungeBillingPort {
   }
 
   /** @inheritdoc */
-  public verifyCheckout(
+  public reconcileCheckoutSession(
     request: LoungeVerifyCheckoutRequestDto,
   ): Promise<LoungeVerifyCheckoutResponseDto> {
     return this.httpHelper.post<LoungeVerifyCheckoutResponseDto>(

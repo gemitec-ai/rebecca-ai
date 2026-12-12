@@ -1562,12 +1562,28 @@ export interface LoungeLoginRequestDto {
 }
 
 /**
- * Request DTO submitted to exchange an X OAuth 2.0 PKCE authorization code for a Firebase Custom Token.
+ * Request DTO submitted to start a BFF-managed X OAuth 2.0 PKCE authorization redirect.
+ * PKCE `code_verifier` and CSRF `state` remain strictly server-side in an `HttpOnly` sealed cookie.
+ */
+export interface LoungeXOAuth2AuthorizeRequestDto {
+  redirectUri: string;
+  emuXUser?: string;
+}
+
+/**
+ * Response DTO containing the X OAuth 2.0 authorization redirect URL built by the BFF.
+ */
+export interface LoungeXOAuth2AuthorizeResponseDto {
+  authorizeUrl: string;
+}
+
+/**
+ * Request DTO submitted to exchange an X OAuth 2.0 callback authorization code and CSRF state
+ * paired with the server-sealed `HttpOnly` PKCE cookie for a Firebase Custom Token.
  */
 export interface LoungeXOAuth2ExchangeRequestDto {
   code: string;
-  codeVerifier: string;
-  redirectUri: string;
+  state: string;
 }
 
 /**

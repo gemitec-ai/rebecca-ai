@@ -35,12 +35,40 @@ import type { IFirebaseIdentityClient } from '../../src/features/auth/ports/fire
 import type { ILoungeAuthVerifierPort } from '../../src/features/auth/ports/loungeAuthVerifier.port';
 import type { ILoungeAuthRepository } from '../../src/features/auth/repositories/loungeAuth.repository';
 import { LoungeAuthUseCase } from '../../src/features/auth/usecases/loungeAuth.usecase';
-import { parseAndValidatePkceExchangeRequest } from '../../src/features/auth/validators/loungeAuth.validator';
+import {
+  generateXOAuth2PkcePair,
+  isConstantTimeStringEqual,
+  openXOAuth2PkceCookie,
+  readCookieFromHeader,
+  sealXOAuth2PkceCookie,
+} from '../../src/features/auth/domain/xOAuth2PkceCookie.helpers';
+import {
+  parseAndValidatePkceAuthorizeRequest,
+  parseAndValidatePkceExchangeRequest,
+} from '../../src/features/auth/validators/loungeAuth.validator';
 import { LoungeAccountUseCase } from '../../src/features/account/usecases/loungeAccount.usecase';
 import { LoungeGalleryUseCase } from '../../src/features/gallery/usecases/loungeGallery.usecase';
 import { LoungeSessionUseCase } from '../../src/features/sessions/usecases/loungeSession.usecase';
 
 const VALID_VERIFIER = 'verifier_1234567890123456789012345678901234567890';
+
+const TEST_PKCE_KEYRING = {
+  activeVersion: 1,
+  keys: new Map<number, string>([[1, 'pkce-cookie-test-secret-v1']]),
+};
+
+function extractSessionCookiePair(setCookieHeader: string | string[] | undefined): string {
+  const headers = Array.isArray(setCookieHeader)
+    ? setCookieHeader
+    : setCookieHeader
+      ? [setCookieHeader]
+      : [];
+  const raw = headers.find((header) => header.startsWith('__session='));
+  if (!raw) {
+    throw new Error('Expected __session Set-Cookie header');
+  }
+  return raw.split(';')[0];
+}
 
 describe('X OAuth 2.0 PKCE + Firebase Custom Token Exchange', () => {
   const originalFetch = global.fetch;
@@ -50,82 +78,128 @@ describe('X OAuth 2.0 PKCE + Firebase Custom Token Exchange', () => {
     jest.restoreAllMocks();
   });
 
-  it('validates PKCE verifiers and allowlisted redirect URIs strictly', () => {
+  it('validates BFF PKCE authorize & exchange payloads and seals single-use AES-256-GCM HttpOnly cookies', () => {
     const allowedOrigins = ['https://lounge.example.com', 'http://localhost:4300'];
 
     expect(
-      parseAndValidatePkceExchangeRequest(
+      parseAndValidatePkceAuthorizeRequest(
         {
-          code: '  x_auth_code_123  ',
-          codeVerifier: `  ${VALID_VERIFIER}  `,
-          redirectUri: 'https://lounge.example.com/auth/x/callback',
+          redirectUri: '  https://lounge.example.com/auth/x/callback  ',
+          emuXUser: '  emu_user_1  ',
         },
         allowedOrigins,
+        true,
       ),
     ).toEqual({
-      code: 'x_auth_code_123',
-      codeVerifier: VALID_VERIFIER,
       redirectUri: 'https://lounge.example.com/auth/x/callback',
+      emuXUser: 'emu_user_1',
     });
 
-    expect(() =>
-      parseAndValidatePkceExchangeRequest(
+    // Ignores emuXUser outside emulator mode and rejects disallowed redirect URIs or invalid emulator IDs
+    expect(
+      parseAndValidatePkceAuthorizeRequest(
         {
-          code: 'abc',
-          codeVerifier: VALID_VERIFIER,
-          redirectUri: 'https://lounge.example.com/auth/x/callback?extra=rejected',
+          redirectUri: 'https://lounge.example.com/auth/x/callback',
+          emuXUser: 'ignored_in_prod',
         },
         allowedOrigins,
+        false,
       ),
-    ).toThrow(/Field "redirectUri"/);
-    expect(() =>
-      parseAndValidatePkceExchangeRequest(
-        {
-          code: 'abc',
-          codeVerifier: VALID_VERIFIER,
-          redirectUri: 'https://lounge.example.com/auth/x/callback#frag',
-        },
-        allowedOrigins,
-      ),
-    ).toThrow(/Field "redirectUri"/);
-    expect(() =>
-      parseAndValidatePkceExchangeRequest(
-        {
-          code: 'abc',
-          codeVerifier: VALID_VERIFIER,
-          redirectUri: 'https://embedded_user@lounge.example.com/auth/x/callback',
-        },
-        allowedOrigins,
-      ),
-    ).toThrow(/Field "redirectUri"/);
+    ).toEqual({ redirectUri: 'https://lounge.example.com/auth/x/callback' });
 
-    expect(() => parseAndValidatePkceExchangeRequest(null, allowedOrigins)).toThrow(
+    for (const badRedirect of [
+      'https://lounge.example.com/auth/x/callback?extra=rejected',
+      'https://lounge.example.com/auth/x/callback#frag',
+      'https://embedded_user@lounge.example.com/auth/x/callback',
+      'https://evil.example.net/auth/x/callback',
+      'https://lounge.example.com/wrong-path',
+      'not-a-url',
+    ]) {
+      expect(() =>
+        parseAndValidatePkceAuthorizeRequest({ redirectUri: badRedirect }, allowedOrigins, false),
+      ).toThrow(/Field "redirectUri"/);
+    }
+    expect(() =>
+      parseAndValidatePkceAuthorizeRequest(null, allowedOrigins, false),
+    ).toThrow(/Invalid X OAuth 2\.0 authorize payload/);
+    expect(() =>
+      parseAndValidatePkceAuthorizeRequest(
+        { redirectUri: 'https://lounge.example.com/auth/x/callback', emuXUser: 123 },
+        allowedOrigins,
+        true,
+      ),
+    ).toThrow(/Field "emuXUser" must be a string/);
+    expect(() =>
+      parseAndValidatePkceAuthorizeRequest(
+        { redirectUri: 'https://lounge.example.com/auth/x/callback', emuXUser: '../bad!' },
+        allowedOrigins,
+        true,
+      ),
+    ).toThrow(/Field "emuXUser" contains unsupported characters/);
+
+    expect(
+      parseAndValidatePkceExchangeRequest({ code: '  x_auth_code_123  ', state: '  csrf_1  ' }),
+    ).toEqual({
+      code: 'x_auth_code_123',
+      state: 'csrf_1',
+    });
+    expect(() => parseAndValidatePkceExchangeRequest(null)).toThrow(
       /Invalid X OAuth 2\.0 exchange payload/,
     );
-    expect(() =>
-      parseAndValidatePkceExchangeRequest(
-        { code: ' ', codeVerifier: VALID_VERIFIER, redirectUri: 'https://lounge.example.com/auth/x/callback' },
-        allowedOrigins,
+    expect(() => parseAndValidatePkceExchangeRequest({ code: ' ', state: 's' })).toThrow(
+      /Field "code"/,
+    );
+    expect(() => parseAndValidatePkceExchangeRequest({ code: 'abc', state: '' })).toThrow(
+      /Field "state"/,
+    );
+
+    // AES-256-GCM cookie sealing/opening, tamper detection, unknown key version, and expiration
+    const pkcePair = generateXOAuth2PkcePair();
+    expect(pkcePair.state).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(pkcePair.codeVerifier).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(pkcePair.codeChallenge).toBe(
+      crypto.createHash('sha256').update(pkcePair.codeVerifier, 'ascii').digest('base64url'),
+    );
+    expect(isConstantTimeStringEqual(pkcePair.state, pkcePair.state)).toBe(true);
+    expect(isConstantTimeStringEqual(pkcePair.state, `${pkcePair.state}x`)).toBe(false);
+
+    const sealed = sealXOAuth2PkceCookie(
+      {
+        state: pkcePair.state,
+        codeVerifier: pkcePair.codeVerifier,
+        redirectUri: 'https://lounge.example.com/auth/x/callback',
+        expMs: 2_000_000,
+      },
+      TEST_PKCE_KEYRING,
+    );
+    expect(readCookieFromHeader(`other=1; __session=${sealed}`, '__session')).toBe(sealed);
+    expect(readCookieFromHeader(undefined, '__session')).toBeNull();
+
+    const opened = openXOAuth2PkceCookie(`__session=${sealed}`, TEST_PKCE_KEYRING, 1_500_000);
+    expect(opened).toEqual({
+      state: pkcePair.state,
+      codeVerifier: pkcePair.codeVerifier,
+      redirectUri: 'https://lounge.example.com/auth/x/callback',
+      expMs: 2_000_000,
+    });
+    expect(openXOAuth2PkceCookie(`__session=${sealed}`, TEST_PKCE_KEYRING, 2_000_001)).toBeNull();
+    expect(
+      openXOAuth2PkceCookie(`__session=${sealed.slice(0, -2)}AA`, TEST_PKCE_KEYRING, 1_500_000),
+    ).toBeNull();
+    expect(
+      openXOAuth2PkceCookie(
+        `__session=v99.${sealed.split('.').slice(1).join('.')}`,
+        TEST_PKCE_KEYRING,
+        1_500_000,
       ),
-    ).toThrow(/Field "code"/);
+    ).toBeNull();
+    expect(openXOAuth2PkceCookie('__session=malformed', TEST_PKCE_KEYRING, 1_500_000)).toBeNull();
     expect(() =>
-      parseAndValidatePkceExchangeRequest(
-        { code: 'abc', codeVerifier: 'too-short', redirectUri: 'https://lounge.example.com/auth/x/callback' },
-        allowedOrigins,
+      sealXOAuth2PkceCookie(
+        { state: 's', codeVerifier: VALID_VERIFIER, redirectUri: 'https://lounge.example.com/auth/x/callback', expMs: 2_000_000 },
+        { activeVersion: 99, keys: TEST_PKCE_KEYRING.keys },
       ),
-    ).toThrow(/Field "codeVerifier"/);
-    expect(() =>
-      parseAndValidatePkceExchangeRequest(
-        { code: 'abc', codeVerifier: VALID_VERIFIER, redirectUri: 'https://evil.example.net/auth/x/callback' },
-        allowedOrigins,
-      ),
-    ).toThrow(/Field "redirectUri"/);
-    expect(() =>
-      parseAndValidatePkceExchangeRequest(
-        { code: 'abc', codeVerifier: VALID_VERIFIER, redirectUri: 'https://lounge.example.com/wrong-path' },
-        allowedOrigins,
-      ),
-    ).toThrow(/Field "redirectUri"/);
+    ).toThrow(/Missing secret for active key version 99/);
   });
 
   it('requires paired LOUNGE_X_OAUTH2_CLIENT_ID and LOUNGE_X_OAUTH2_CLIENT_SECRET at config startup', () => {
@@ -317,6 +391,7 @@ describe('X OAuth 2.0 PKCE + Firebase Custom Token Exchange', () => {
       appVersion: 'v1.45.2',
       disclaimerVersion: 1,
       xOAuth2ClientId: 'cid_public_route',
+      pkceCookieKeyring: TEST_PKCE_KEYRING,
       personaBranding: {
         displayName: 'レベッカ',
         englishName: 'Rebecca',
@@ -340,23 +415,39 @@ describe('X OAuth 2.0 PKCE + Firebase Custom Token Exchange', () => {
     expect(cfgRes.status).toBe(200);
     expect(cfgRes.body.xOAuth2ClientId).toBe('cid_public_route');
 
-    const badRes = await request(app)
+    const badAuthzRes = await request(app)
+      .post('/api/v1/lounge/auth/x/authorize')
+      .send({ redirectUri: 'https://evil.example.net/auth/x/callback' });
+    expect(badAuthzRes.status).toBe(400);
+
+    const authzRes = await request(app)
+      .post('/api/v1/lounge/auth/x/authorize')
+      .send({ redirectUri: 'https://lounge.example.com/auth/x/callback' });
+    expect(authzRes.status).toBe(200);
+    const authorizeUrl = new URL(authzRes.body.authorizeUrl);
+    expect(authorizeUrl.origin).toBe('https://x.com');
+    expect(authorizeUrl.pathname).toBe('/i/oauth2/authorize');
+    expect(authorizeUrl.searchParams.get('code_challenge_method')).toBe('S256');
+    const csrfState = authorizeUrl.searchParams.get('state')!;
+    const pkceCookie = extractSessionCookiePair(authzRes.headers['set-cookie']);
+
+    // Missing or mismatched HttpOnly cookie / CSRF state fails closed with 401
+    const noCookieRes = await request(app)
       .post('/api/v1/lounge/auth/x/exchange')
-      .send({
-        code: 'code_1',
-        codeVerifier: VALID_VERIFIER,
-        redirectUri: 'https://evil.example.net/auth/x/callback',
-      });
-    expect(badRes.status).toBe(400);
+      .send({ code: 'code_1', state: csrfState });
+    expect(noCookieRes.status).toBe(401);
+
+    const badStateRes = await request(app)
+      .post('/api/v1/lounge/auth/x/exchange')
+      .set('Cookie', pkceCookie)
+      .send({ code: 'code_1', state: 'tampered_csrf_state' });
+    expect(badStateRes.status).toBe(401);
 
     const geoBlockedRes = await request(app)
       .post('/api/v1/lounge/auth/x/exchange')
       .set('x-client-country', 'DE')
-      .send({
-        code: 'code_eea',
-        codeVerifier: VALID_VERIFIER,
-        redirectUri: 'https://lounge.example.com/auth/x/callback',
-      });
+      .set('Cookie', pkceCookie)
+      .send({ code: 'code_eea', state: csrfState });
     expect(geoBlockedRes.status).toBe(403);
     expect(geoBlockedRes.body.code).toBe('GEO_BLOCKED');
     expect(xOAuth2PortStub.exchangeCodeForProfile).not.toHaveBeenCalled();
@@ -364,13 +455,18 @@ describe('X OAuth 2.0 PKCE + Firebase Custom Token Exchange', () => {
 
     const okRes = await request(app)
       .post('/api/v1/lounge/auth/x/exchange')
-      .send({
-        code: 'code_1',
-        codeVerifier: VALID_VERIFIER,
-        redirectUri: 'https://lounge.example.com/auth/x/callback',
-      });
+      .set('Cookie', pkceCookie)
+      .send({ code: 'code_1', state: csrfState });
     expect(okRes.status).toBe(200);
     expect(okRes.body).toEqual({ customToken: 'firebase_custom_token_jwt' });
+    expect(Array.isArray(okRes.headers['set-cookie']) ? okRes.headers['set-cookie'].join(';') : okRes.headers['set-cookie']).toContain('Max-Age=0');
+    expect(xOAuth2PortStub.exchangeCodeForProfile).toHaveBeenCalledWith(
+      expect.objectContaining({
+        code: 'code_1',
+        redirectUri: 'https://lounge.example.com/auth/x/callback',
+        codeVerifier: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
+      }),
+    );
     expect(identityClientStub.createCustomToken).toHaveBeenCalledWith('x_99887766', {
       xUserId: '99887766',
       xHandle: '@member_99',
@@ -379,7 +475,7 @@ describe('X OAuth 2.0 PKCE + Firebase Custom Token Exchange', () => {
     });
   });
 
-  it('wires LocalEmulatorXOAuth2Adapter end-to-end only in Auth Emulator dev and blocks /emulator-authorize in deployed envs', async () => {
+  it('wires LocalEmulatorXOAuth2Adapter + BFF HttpOnly PKCE cookie end-to-end only in Auth Emulator dev and blocks /emulator-authorize in deployed envs', async () => {
     const emuConfig = loadLoungeRuntimeConfig({
       NODE_ENV: 'development',
       GCP_PROJECT_ID: 'rebecca-ai-gal-local',
@@ -398,68 +494,53 @@ describe('X OAuth 2.0 PKCE + Firebase Custom Token Exchange', () => {
       'http://127.0.0.1:4300/api/v1/lounge/auth/x/emulator-authorize',
     );
 
-    const challenge = crypto.createHash('sha256').update(VALID_VERIFIER, 'ascii').digest('base64url');
-    const authzQuery = {
-      response_type: 'code',
-      client_id: LOCAL_EMULATOR_XOAUTH2_CLIENT_ID,
-      redirect_uri: 'http://127.0.0.1:4300/auth/x/callback',
-      state: 'csrf_state_1',
-      code_challenge: challenge,
-      code_challenge_method: 'S256',
-      emu_x_user: 'emu_pkce_42',
-    };
-    const authzRes = await request(emuApp).get('/api/v1/lounge/auth/x/emulator-authorize').query(authzQuery);
+    const initAuthzRes = await request(emuApp)
+      .post('/api/v1/lounge/auth/x/authorize')
+      .send({
+        redirectUri: 'http://127.0.0.1:4300/auth/x/callback',
+        emuXUser: 'emu_pkce_42',
+      });
+    expect(initAuthzRes.status).toBe(200);
+    const emuCookie = extractSessionCookiePair(initAuthzRes.headers['set-cookie']);
+    const emuAuthorizeUrl = new URL(initAuthzRes.body.authorizeUrl);
+    expect(emuAuthorizeUrl.pathname).toBe('/api/v1/lounge/auth/x/emulator-authorize');
+    const emuState = emuAuthorizeUrl.searchParams.get('state')!;
+
+    const authzRes = await request(emuApp)
+      .get('/api/v1/lounge/auth/x/emulator-authorize')
+      .query(Object.fromEntries(emuAuthorizeUrl.searchParams.entries()));
     expect(authzRes.status).toBe(302);
     const redirected = new URL(String(authzRes.headers['location']));
     expect(redirected.origin).toBe('http://127.0.0.1:4300');
     expect(redirected.pathname).toBe('/auth/x/callback');
-    expect(redirected.searchParams.get('state')).toBe('csrf_state_1');
+    expect(redirected.searchParams.get('state')).toBe(emuState);
     const code = redirected.searchParams.get('code')!;
     expect(code).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(code).not.toContain('emu_pkce_42');
 
-    // Mismatched codeVerifier fails with 401 and consumes the single-use code (RFC 6749 §4.1.2)
-    const wrongVerifierRes = await request(emuApp)
+    // Tampered PKCE cookie fails verification with 401 and consumes nothing on exchange bypass
+    const tamperedRes = await request(emuApp)
       .post('/api/v1/lounge/auth/x/exchange')
-      .send({
-        code,
-        codeVerifier: 'wrong_verifier_12345678901234567890123456789012',
-        redirectUri: 'http://127.0.0.1:4300/auth/x/callback',
-      });
-    expect(wrongVerifierRes.status).toBe(401);
+      .set('Cookie', `${emuCookie}tamper`)
+      .send({ code, state: emuState });
+    expect(tamperedRes.status).toBe(401);
 
-    const retryConsumedRes = await request(emuApp)
-      .post('/api/v1/lounge/auth/x/exchange')
-      .send({
-        code,
-        codeVerifier: VALID_VERIFIER,
-        redirectUri: 'http://127.0.0.1:4300/auth/x/callback',
-      });
-    expect(retryConsumedRes.status).toBe(401);
-
-    // Fresh code exchanges cleanly for Custom Token once, then rejects replay with 401
-    const secondAuthzRes = await request(emuApp).get('/api/v1/lounge/auth/x/emulator-authorize').query(authzQuery);
-    const freshCode = new URL(String(secondAuthzRes.headers['location'])).searchParams.get('code')!;
+    // Valid HttpOnly PKCE cookie + matching state exchanges cleanly for Custom Token once, then rejects replay with 401
     const exchangeRes = await request(emuApp)
       .post('/api/v1/lounge/auth/x/exchange')
-      .send({
-        code: freshCode,
-        codeVerifier: VALID_VERIFIER,
-        redirectUri: 'http://127.0.0.1:4300/auth/x/callback',
-      });
+      .set('Cookie', emuCookie)
+      .send({ code, state: emuState });
     expect(exchangeRes.status).toBe(200);
     expect(exchangeRes.body).toEqual({ customToken: 'mocked_custom_token' });
 
     const replayRes = await request(emuApp)
       .post('/api/v1/lounge/auth/x/exchange')
-      .send({
-        code: freshCode,
-        codeVerifier: VALID_VERIFIER,
-        redirectUri: 'http://127.0.0.1:4300/auth/x/callback',
-      });
+      .set('Cookie', emuCookie)
+      .send({ code, state: emuState });
     expect(replayRes.status).toBe(401);
 
-    // Unallowlisted redirect_uri is rejected with 400
+    // Direct /emulator-authorize rejects mismatched challenge/verifier and unallowlisted redirect_uri
+    const challenge = crypto.createHash('sha256').update(VALID_VERIFIER, 'ascii').digest('base64url');
     const badRedirectRes = await request(emuApp)
       .get('/api/v1/lounge/auth/x/emulator-authorize')
       .query({

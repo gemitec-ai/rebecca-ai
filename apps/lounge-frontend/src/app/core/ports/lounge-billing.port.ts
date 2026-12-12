@@ -28,8 +28,8 @@ export abstract class LoungeBillingPort {
     request: LoungeCreateCheckoutRequestDto,
   ): Promise<LoungeCreateCheckoutResponseDto>;
 
-  /** Synchronously verifies a completed Checkout Session on return to apply turns without polling. */
-  public abstract verifyCheckout(
+  /** Reconciles a completed Checkout Session on redirect return to apply server-verified turns without polling. */
+  public abstract reconcileCheckoutSession(
     request: LoungeVerifyCheckoutRequestDto,
   ): Promise<LoungeVerifyCheckoutResponseDto>;
 

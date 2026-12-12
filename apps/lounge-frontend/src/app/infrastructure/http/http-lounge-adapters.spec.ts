@@ -224,17 +224,30 @@ describe('Thin HTTP Lounge Port Adapters', () => {
       authAdapter.signUpWithX({ idToken: '', disclaimerConsent: sampleUser.disclaimerConsent }),
     ).rejects.toMatchObject({ statusCode: 401 });
 
+    const authorizePromise = authAdapter.startXOAuth2Authorize({
+      redirectUri: '  https://lounge.example.com/auth/x/callback  ',
+      emuXUser: '  emu_1  ',
+    });
+    const reqAuthorize = httpTesting.expectOne('/api/v1/lounge/auth/x/authorize');
+    expect(reqAuthorize.request.method).toBe('POST');
+    expect(reqAuthorize.request.body).toEqual({
+      redirectUri: 'https://lounge.example.com/auth/x/callback',
+      emuXUser: 'emu_1',
+    });
+    reqAuthorize.flush({ authorizeUrl: 'https://x.com/i/oauth2/authorize?state=s1' });
+    expect(await authorizePromise).toEqual({
+      authorizeUrl: 'https://x.com/i/oauth2/authorize?state=s1',
+    });
+
     const exchangePromise = authAdapter.exchangeXOAuth2Code({
       code: '  x_auth_code_1  ',
-      codeVerifier: 'verifier_1234567890123456789012345678901234567890',
-      redirectUri: '  https://lounge.example.com/auth/x/callback  ',
+      state: '  csrf_state_1  ',
     });
     const reqExchange = httpTesting.expectOne('/api/v1/lounge/auth/x/exchange');
     expect(reqExchange.request.method).toBe('POST');
     expect(reqExchange.request.body).toEqual({
       code: 'x_auth_code_1',
-      codeVerifier: 'verifier_1234567890123456789012345678901234567890',
-      redirectUri: 'https://lounge.example.com/auth/x/callback',
+      state: 'csrf_state_1',
     });
     reqExchange.flush({ customToken: 'minted-firebase-custom-token' });
     expect(await exchangePromise).toEqual({ customToken: 'minted-firebase-custom-token' });
@@ -329,7 +342,7 @@ describe('Thin HTTP Lounge Port Adapters', () => {
       } satisfies LoungeCreateCheckoutResponseDto);
     await checkoutPromise;
 
-    const verifyPromise = billingAdapter.verifyCheckout({ sessionId: 'cs_1' });
+    const verifyPromise = billingAdapter.reconcileCheckoutSession({ sessionId: 'cs_1' });
     httpTesting
       .expectOne('/api/v1/lounge/billing/checkout/verify')
       .flush({ subscription: sampleSub, verified: true } satisfies LoungeVerifyCheckoutResponseDto);

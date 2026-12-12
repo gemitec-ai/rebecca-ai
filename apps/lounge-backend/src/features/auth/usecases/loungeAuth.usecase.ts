@@ -2,7 +2,6 @@ import type {
   LoungeAuthSessionDto,
   LoungeLoginRequestDto,
   LoungeSignUpRequestDto,
-  LoungeXOAuth2ExchangeRequestDto,
   LoungeXOAuth2ExchangeResponseDto,
 } from '@rebecca/types';
 import { assertActiveLoungeUserStatus } from '../../../domain/loungeAccessPolicy';
@@ -24,7 +23,10 @@ import type {
   ILoungeAuthVerifierPort,
   LoungeVerifiedIdentity,
 } from '../ports/loungeAuthVerifier.port';
-import type { ILoungeXOAuth2Port } from '../ports/loungeXOAuth2.port';
+import type {
+  ILoungeXOAuth2Port,
+  LoungeXOAuth2CodeExchangeInput,
+} from '../ports/loungeXOAuth2.port';
 import type { ILoungeAuthRepository } from '../repositories/loungeAuth.repository';
 import {
   parseAndValidateLoginRequest,
@@ -61,7 +63,7 @@ export interface ILoungeAuthUseCase {
    * @throws LoungeAuthError When X rejects the authorization code (`401`).
    */
   exchangeXOAuth2Code(
-    request: LoungeXOAuth2ExchangeRequestDto,
+    request: LoungeXOAuth2CodeExchangeInput,
     clientGeo?: ResolvedClientGeo,
     traceHeader?: string,
   ): Promise<LoungeXOAuth2ExchangeResponseDto>;
@@ -221,7 +223,7 @@ export class LoungeAuthUseCase implements ILoungeAuthUseCase {
    * @throws LoungeHttpError When X OAuth 2.0 credentials or custom-token signer are unconfigured (`503`).
    */
   public async exchangeXOAuth2Code(
-    request: LoungeXOAuth2ExchangeRequestDto,
+    request: LoungeXOAuth2CodeExchangeInput,
     clientGeo?: ResolvedClientGeo,
     traceHeader?: string,
   ): Promise<LoungeXOAuth2ExchangeResponseDto> {

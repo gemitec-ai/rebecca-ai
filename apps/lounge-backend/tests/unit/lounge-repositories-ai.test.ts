@@ -1927,7 +1927,6 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
       expect(Date.parse(mergedUser.updatedAt)).toBeGreaterThan(Date.parse(mergedUser.lastDreamedAt!));
 
       // Auxiliary token metering + failed search_web does NOT consume quota
-      const mockUsage = jest.fn();
       const searchFailGenAi = {
         models: {
           embedContent: jest.fn(),

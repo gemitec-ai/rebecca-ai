@@ -38,6 +38,7 @@ describe('LoungeFacadeService', () => {
   let configMock: { getRuntimeConfig: jest.Mock<Promise<LoungeRuntimeConfigDto>, []> };
   let authMock: {
     getCurrentSession: jest.Mock;
+    startXOAuth2Authorize: jest.Mock;
     exchangeXOAuth2Code: jest.Mock;
     loginWithX: jest.Mock;
     signUpWithX: jest.Mock;
@@ -52,7 +53,7 @@ describe('LoungeFacadeService', () => {
   let billingMock: {
     getCatalog: jest.Mock;
     createCheckout: jest.Mock;
-    verifyCheckout: jest.Mock;
+    reconcileCheckoutSession: jest.Mock;
     createPortal: jest.Mock;
     getSubscriptionDetail: jest.Mock;
     withdrawEu: jest.Mock;
@@ -163,6 +164,9 @@ describe('LoungeFacadeService', () => {
     configMock = { getRuntimeConfig: jest.fn(async () => runtimeConfig) };
     authMock = {
       getCurrentSession: jest.fn(async () => null),
+      startXOAuth2Authorize: jest.fn(async () => ({
+        authorizeUrl: 'https://x.com/i/oauth2/authorize?state=pkce-state-123',
+      })),
       exchangeXOAuth2Code: jest.fn(async () => ({ customToken: 'mock-custom-token' })),
       loginWithX: jest.fn(async () => ({ user: baseUser, appVersion: 'v1.46.0', issuedAt: '' })),
       signUpWithX: jest.fn(async () => ({
@@ -191,7 +195,7 @@ describe('LoungeFacadeService', () => {
         checkoutUrl: 'https://checkout.stripe.com/c/pay/cs_1',
         sessionIdMasked: 'cs_...1',
       })),
-      verifyCheckout: jest.fn(async () => ({ subscription: baseSubscription, verified: true })),
+      reconcileCheckoutSession: jest.fn(async () => ({ subscription: baseSubscription, verified: true })),
       createPortal: jest.fn(async () => ({ portalUrl: 'https://billing.stripe.com/p/1' })),
       getSubscriptionDetail: jest.fn(
         async () =>
@@ -582,11 +586,8 @@ describe('LoungeFacadeService', () => {
       waitForInit: jest.fn(async () => undefined),
       getToken: jest.fn<Promise<string | null>, [boolean?]>(async () => 'fb-token-1'),
       isXOAuth2Configured: jest.fn(() => false),
-      prepareXOAuth2AuthorizeRequest: jest.fn(async () => ({
-        state: 'pkce-state-123',
-        codeVerifier: 'verifier_1234567890123456789012345678901234567890',
+      buildXOAuth2AuthorizePayload: jest.fn(() => ({
         redirectUri: 'http://localhost/auth/x/callback',
-        authorizeUrl: 'https://x.com/i/oauth2/authorize?state=pkce-state-123',
       })),
       navigateToAuthorizeUrl: jest.fn(),
       signInWithCustomToken: jest.fn(async () => ({
@@ -685,18 +686,22 @@ describe('LoungeFacadeService', () => {
     await facade.confirmDeleteAccount();
     expect(authServiceStub.signOutFirebase).toHaveBeenCalledTimes(6);
 
-    // Unified OAuth 2.0 PKCE Login + Sign-Up round-trips, ACCOUNT_NOT_FOUND mapping, CSRF state validation, and access_denied cancellation
+    // Unified OAuth 2.0 PKCE Login + Sign-Up round-trips (no PKCE secrets in sessionStorage), ACCOUNT_NOT_FOUND mapping, CSRF rejection, and access_denied cancellation
     authServiceStub.isXOAuth2Configured.mockReturnValue(true);
     await facade.submitLoginWithX();
+    expect(authMock.startXOAuth2Authorize).toHaveBeenLastCalledWith({
+      redirectUri: 'http://localhost/auth/x/callback',
+    });
     expect(authServiceStub.navigateToAuthorizeUrl).toHaveBeenCalledWith(
       'https://x.com/i/oauth2/authorize?state=pkce-state-123',
     );
+    expect(window.sessionStorage.getItem('lounge_pending_x_auth_intent')).not.toContain('verifier');
+    expect(window.sessionStorage.getItem('lounge_pending_x_auth_intent')).not.toContain('pkce-state');
     window.history.replaceState({}, '', '/auth/x/callback?code=x_code_login&state=pkce-state-123');
     await facade.initializeLounge();
     expect(authMock.exchangeXOAuth2Code).toHaveBeenLastCalledWith({
       code: 'x_code_login',
-      codeVerifier: 'verifier_1234567890123456789012345678901234567890',
-      redirectUri: 'http://localhost/auth/x/callback',
+      state: 'pkce-state-123',
     });
     expect(authServiceStub.signInWithCustomToken).toHaveBeenCalledWith('mock-custom-token');
     expect(authMock.loginWithX).toHaveBeenLastCalledWith({ idToken: 'custom-token-id-jwt' });
@@ -726,8 +731,11 @@ describe('LoungeFacadeService', () => {
       expect.objectContaining({ idToken: 'custom-token-id-jwt' }),
     );
 
-    // State mismatch CSRF attempt fails cleanly with error toast
+    // Server-rejected CSRF state mismatch fails cleanly with error toast
     await facade.submitLoginWithX();
+    authMock.exchangeXOAuth2Code.mockRejectedValueOnce(
+      new LoungeClientApiError(401, 'X OAuth 2.0 state verification failed'),
+    );
     window.history.replaceState({}, '', '/auth/x/callback?code=x_code_evil&state=wrong-state');
     await facade.initializeLounge();
     expect(facade.activeView()).toBe('AUTH');

@@ -26,9 +26,6 @@ type PendingXAuthIntent =
   | {
       readonly mode: 'LOGIN';
       readonly createdAtMs: number;
-      readonly oauthState: string;
-      readonly codeVerifier: string;
-      readonly redirectUri: string;
     }
   | {
       readonly mode: 'SIGNUP';
@@ -36,9 +33,6 @@ type PendingXAuthIntent =
       readonly language: LoungeLanguage;
       readonly timezone: string;
       readonly disclaimerConsent: LoungeUserDisclaimerConsent;
-      readonly oauthState: string;
-      readonly codeVerifier: string;
-      readonly redirectUri: string;
     };
 
 interface XOAuth2CallbackParams {
@@ -113,21 +107,13 @@ export class LoungeAuthStore {
         }
         throw new LoungeClientApiError(401, 'X OAuth 2.0 authorization failed');
       }
-      if (
-        !oauth2Callback.code ||
-        !oauth2Callback.state ||
-        !pendingIntent?.oauthState ||
-        pendingIntent.oauthState !== oauth2Callback.state ||
-        !pendingIntent.codeVerifier ||
-        !pendingIntent.redirectUri
-      ) {
+      if (!oauth2Callback.code || !oauth2Callback.state || !pendingIntent) {
         throw new LoungeClientApiError(401, 'X OAuth 2.0 state verification failed');
       }
 
       const exchanged = await this.authPort.exchangeXOAuth2Code({
         code: oauth2Callback.code,
-        codeVerifier: pendingIntent.codeVerifier,
-        redirectUri: pendingIntent.redirectUri,
+        state: oauth2Callback.state,
       });
       const customCred = await this.authService.signInWithCustomToken(exchanged.customToken);
       try {
@@ -242,15 +228,13 @@ export class LoungeAuthStore {
         if (!this.authService.isXOAuth2Configured()) {
           throw new Error('X OAuth 2.0 client ID is missing from /api/v1/lounge/config');
         }
-        const authReq = await this.authService.prepareXOAuth2AuthorizeRequest();
+        const authPayload = this.authService.buildXOAuth2AuthorizePayload();
+        const { authorizeUrl } = await this.authPort.startXOAuth2Authorize(authPayload);
         this.savePendingAuthIntent({
           mode: 'LOGIN',
           createdAtMs: Date.now(),
-          oauthState: authReq.state,
-          codeVerifier: authReq.codeVerifier,
-          redirectUri: authReq.redirectUri,
         });
-        this.authService.navigateToAuthorizeUrl(authReq.authorizeUrl);
+        this.authService.navigateToAuthorizeUrl(authorizeUrl);
         redirectStarted = true;
         return;
       } else if (this.shell.isProductionRuntime()) {
@@ -319,18 +303,16 @@ export class LoungeAuthStore {
         if (!this.authService.isXOAuth2Configured()) {
           throw new Error('X OAuth 2.0 client ID is missing from /api/v1/lounge/config');
         }
-        const authReq = await this.authService.prepareXOAuth2AuthorizeRequest();
+        const authPayload = this.authService.buildXOAuth2AuthorizePayload();
+        const { authorizeUrl } = await this.authPort.startXOAuth2Authorize(authPayload);
         this.savePendingAuthIntent({
           mode: 'SIGNUP',
           createdAtMs: Date.now(),
           language: this.shell.lang(),
           timezone: this.shell.timezone(),
           disclaimerConsent,
-          oauthState: authReq.state,
-          codeVerifier: authReq.codeVerifier,
-          redirectUri: authReq.redirectUri,
         });
-        this.authService.navigateToAuthorizeUrl(authReq.authorizeUrl);
+        this.authService.navigateToAuthorizeUrl(authorizeUrl);
         redirectStarted = true;
         return;
       } else if (this.shell.isProductionRuntime()) {
@@ -508,20 +490,10 @@ export class LoungeAuthStore {
       ) {
         return null;
       }
-      if (
-        typeof parsed.oauthState !== 'string' ||
-        typeof parsed.codeVerifier !== 'string' ||
-        typeof parsed.redirectUri !== 'string'
-      ) {
-        return null;
-      }
       if (parsed.mode === 'LOGIN') {
         return {
           mode: 'LOGIN',
           createdAtMs: parsed.createdAtMs,
-          oauthState: parsed.oauthState,
-          codeVerifier: parsed.codeVerifier,
-          redirectUri: parsed.redirectUri,
         };
       }
       if (
@@ -537,9 +509,6 @@ export class LoungeAuthStore {
           language: parsed.language,
           timezone: parsed.timezone,
           disclaimerConsent: parsed.disclaimerConsent,
-          oauthState: parsed.oauthState,
-          codeVerifier: parsed.codeVerifier,
-          redirectUri: parsed.redirectUri,
         };
       }
       return null;

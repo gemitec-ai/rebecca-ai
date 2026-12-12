@@ -69,6 +69,9 @@ describe('PreCheckoutModalComponent', () => {
           provide: LoungeAuthPort,
           useValue: {
             getCurrentSession: jest.fn(async () => null),
+            startXOAuth2Authorize: jest.fn(async () => ({
+              authorizeUrl: 'https://x.com/i/oauth2/authorize?state=s1',
+            })),
             exchangeXOAuth2Code: jest.fn(async () => ({ customToken: 'custom-token' })),
             loginWithX: jest.fn(),
             signUpWithX: jest.fn(),
@@ -92,7 +95,7 @@ describe('PreCheckoutModalComponent', () => {
               checkoutUrl: 'https://checkout.stripe.com/c/pay/cs_1',
               sessionIdMasked: 'cs_...1',
             })),
-            verifyCheckout: jest.fn(),
+            reconcileCheckoutSession: jest.fn(),
             createPortal: jest.fn(),
             getSubscriptionDetail: jest.fn(),
             resumeSubscription: jest.fn(),

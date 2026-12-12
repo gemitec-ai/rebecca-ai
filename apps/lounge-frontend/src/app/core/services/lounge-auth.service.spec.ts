@@ -229,18 +229,12 @@ describe('LoungeAuthService', () => {
     }
   });
 
-  it('unifies OAuth 2.0 PKCE across loopback emulator and production, ignoring emulator overrides on non-loopback origins', async () => {
-    const { webcrypto } = await import('node:crypto');
-    const origCrypto = globalThis.crypto;
-    Object.defineProperty(globalThis, 'crypto', { value: webcrypto, configurable: true });
+  it('builds safe OAuth 2.0 callback payloads and restricts authorize redirects to trusted X or loopback emulator origins', async () => {
     const loopbackSpy = jest.spyOn(trustedOriginUtils, 'isLocalLoopbackWindowOrigin');
     try {
       const svc = new LoungeAuthService();
-      await expect(svc.prepareXOAuth2AuthorizeRequest()).rejects.toThrow(
-        /X OAuth 2\.0 client ID is missing/i,
-      );
 
-      // 1. Loopback Auth Emulator routes PKCE authorize URL to same-origin local emulator endpoint
+      // 1. Loopback Auth Emulator includes ?emuXUser fallback on payload and allows same-origin emulator redirect
       window.history.replaceState({}, '', '/?emuXUser=emu_user_99');
       svc.configure({
         production: false,
@@ -255,14 +249,18 @@ describe('LoungeAuthService', () => {
         },
       });
       expect(svc.isXOAuth2Configured()).toBe(true);
-      const emuPrepared = await svc.prepareXOAuth2AuthorizeRequest();
-      const parsedEmuUrl = new URL(emuPrepared.authorizeUrl);
-      expect(parsedEmuUrl.origin).toBe(window.location.origin);
-      expect(parsedEmuUrl.pathname).toBe('/api/v1/lounge/auth/x/emulator-authorize');
-      expect(parsedEmuUrl.searchParams.get('emu_x_user')).toBe('emu_user_99');
-      expect(parsedEmuUrl.searchParams.get('code_challenge_method')).toBe('S256');
+      expect(svc.buildXOAuth2AuthorizePayload()).toEqual({
+        redirectUri: `${window.location.origin}/auth/x/callback`,
+        emuXUser: 'emu_user_99',
+      });
+      expect(() =>
+        svc.navigateToAuthorizeUrl('https://evil.example.net/i/oauth2/authorize'),
+      ).toThrow(/untrusted OAuth 2\.0 authorization origin/i);
+      expect(() => svc.navigateToAuthorizeUrl('not-a-valid-url')).toThrow(
+        /Invalid OAuth 2\.0 authorize URL/i,
+      );
 
-      // 2. Non-loopback origin forces production mode and ignores emulator endpoint/flags
+      // 2. Non-loopback origin forces production mode and omits emuXUser + blocks non-X authorize URLs
       loopbackSpy.mockReturnValue(false);
       svc.configure({
         production: false,
@@ -277,19 +275,14 @@ describe('LoungeAuthService', () => {
         },
       });
       expect(svc.isXOAuth2Configured()).toBe(true);
-
-      const livePrepared = await svc.prepareXOAuth2AuthorizeRequest();
-      expect(livePrepared.codeVerifier).toMatch(/^[A-Za-z0-9_-]{43}$/);
-      expect(livePrepared.state).toMatch(/^[A-Za-z0-9_-]{43}$/);
-      expect(livePrepared.redirectUri).toBe(`${window.location.origin}/auth/x/callback`);
-      const parsedLiveUrl = new URL(livePrepared.authorizeUrl);
-      expect(parsedLiveUrl.origin).toBe('https://x.com');
-      expect(parsedLiveUrl.pathname).toBe('/i/oauth2/authorize');
-      expect(parsedLiveUrl.searchParams.get('client_id')).toBe('client_id_live');
-      expect(parsedLiveUrl.searchParams.get('scope')).toBe('users.read tweet.read');
-      expect(parsedLiveUrl.searchParams.get('code_challenge_method')).toBe('S256');
-      expect(parsedLiveUrl.searchParams.get('emu_x_user')).toBeNull();
-      expect(parsedLiveUrl.searchParams.get('state')).toBe(livePrepared.state);
+      expect(svc.buildXOAuth2AuthorizePayload()).toEqual({
+        redirectUri: `${window.location.origin}/auth/x/callback`,
+      });
+      expect(() =>
+        svc.navigateToAuthorizeUrl(
+          `${window.location.origin}/api/v1/lounge/auth/x/emulator-authorize`,
+        ),
+      ).toThrow(/untrusted OAuth 2\.0 authorization origin/i);
 
       const cred = await svc.signInWithCustomToken('minted-custom-token');
       expect(cred).toEqual({
@@ -301,7 +294,6 @@ describe('LoungeAuthService', () => {
       expect(window.localStorage.getItem('lounge_has_firebase_session')).toBe('1');
     } finally {
       loopbackSpy.mockRestore();
-      Object.defineProperty(globalThis, 'crypto', { value: origCrypto, configurable: true });
     }
   });
 });

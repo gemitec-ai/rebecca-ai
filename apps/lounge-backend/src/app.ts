@@ -120,6 +120,7 @@ import {
 import type { TrustedGeoHeaderName } from './utils/clientGeo';
 import { extractTraceHeader } from './utils/errors';
 import { loungeLogger, toSingleLineLog } from './utils/logger';
+import type { TrialHmacKeyring } from './utils/trialGrantHmac';
 
 /**
  * Dependency injection container for wiring the Private Lounge BFF Express application.
@@ -144,6 +145,7 @@ export interface LoungeAppDependencies {
   readonly xOAuth2ClientId?: string;
   readonly xOAuth2AuthorizeEndpoint?: string;
   readonly localEmulatorOAuth2?: LocalEmulatorXOAuth2Adapter;
+  readonly pkceCookieKeyring?: TrialHmacKeyring;
   readonly phase2EeaEnabled?: boolean;
   readonly allowDefaultGeoFallback: boolean;
   readonly isCloudRun?: boolean;
@@ -385,6 +387,7 @@ export function createProductionLoungeDependencies(
     ...(effectiveXOAuth2ClientId ? { xOAuth2ClientId: effectiveXOAuth2ClientId } : {}),
     ...(xOAuth2AuthorizeEndpoint ? { xOAuth2AuthorizeEndpoint } : {}),
     ...(localEmulatorOAuth2 ? { localEmulatorOAuth2 } : {}),
+    pkceCookieKeyring: config.trialHmacKeyring,
     phase2EeaEnabled: config.phase2EeaEnabled,
     allowDefaultGeoFallback: config.allowDefaultGeoFallback,
     isCloudRun: config.isCloudRun,
@@ -502,12 +505,30 @@ export function createLoungeApp(deps: LoungeAppDependencies): Express {
 
   const enableLocalEmulatorAuthorize =
     Boolean(deps.localEmulatorOAuth2) && isNonDeployedEmulatorConfig;
+  const isProductionRuntime =
+    deps.nodeEnv === 'production' || deps.nodeEnv === 'staging' || Boolean(deps.isCloudRun);
+  const pkceConfig =
+    deps.xOAuth2ClientId && deps.pkceCookieKeyring
+      ? {
+          clientId: deps.xOAuth2ClientId,
+          ...(enableLocalEmulatorAuthorize && deps.xOAuth2AuthorizeEndpoint
+            ? { authorizeEndpoint: deps.xOAuth2AuthorizeEndpoint }
+            : {}),
+          keyring: deps.pkceCookieKeyring,
+          isProduction: isProductionRuntime,
+          geoPolicy: {
+            phase2EeaEnabled: Boolean(deps.phase2EeaEnabled),
+            allowDefaultGeoFallback: deps.allowDefaultGeoFallback,
+          },
+        }
+      : undefined;
   const authController = new LoungeAuthController(
     deps.authUseCase,
     deps.defaultGeoCountryCode,
     trustedGeoHeader,
     deps.allowedOrigins,
     enableLocalEmulatorAuthorize ? deps.localEmulatorOAuth2 : undefined,
+    pkceConfig,
   );
   const accountController = new LoungeAccountController(
     deps.accountUseCase,

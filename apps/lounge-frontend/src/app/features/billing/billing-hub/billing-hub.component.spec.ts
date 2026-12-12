@@ -237,6 +237,10 @@ class InMemoryBillingAppFake
     };
   }
 
+  public async startXOAuth2Authorize(): Promise<{ authorizeUrl: string }> {
+    return { authorizeUrl: 'https://x.com/i/oauth2/authorize?state=synthetic-billing' };
+  }
+
   public async exchangeXOAuth2Code(): Promise<{ customToken: string }> {
     return { customToken: 'synthetic-billing-custom-token' };
   }
@@ -362,7 +366,7 @@ class InMemoryBillingAppFake
     };
   }
 
-  public async verifyCheckout(
+  public async reconcileCheckoutSession(
     _request: LoungeVerifyCheckoutRequestDto,
   ): Promise<LoungeVerifyCheckoutResponseDto> {
     this.subscription = {
@@ -1147,7 +1151,7 @@ describe('BillingHubComponent, PreCheckoutModalComponent & AppComponent Billing 
     await facade.initializeLounge();
     expect(facade.billingBannerNotice()?.tone).toBe('success');
 
-    jest.spyOn(fakeBff, 'verifyCheckout').mockRejectedValueOnce(new Error('Verify down'));
+    jest.spyOn(fakeBff, 'reconcileCheckoutSession').mockRejectedValueOnce(new Error('Verify down'));
     window.history.replaceState({}, '', '/?checkout=success&session_id=cs_test_bad');
     await facade.initializeLounge();
     expect(facade.errorMessage()).toBe(facade.t('errorGeneric'));
@@ -1269,7 +1273,7 @@ describe('BillingHubComponent, PreCheckoutModalComponent & AppComponent Billing 
     expect(window.location.search).toContain('emuXUser=x_keep_1');
     expect(window.location.search).not.toContain('checkout=cancel');
 
-    jest.spyOn(fakeBff, 'verifyCheckout').mockRejectedValueOnce('raw verify err');
+    jest.spyOn(fakeBff, 'reconcileCheckoutSession').mockRejectedValueOnce('raw verify err');
     window.history.replaceState({}, '', '/?checkout=success&session_id=cs_x');
     await facade.initializeLounge();
     expect(facade.errorMessage()).toBe(facade.t('errorGeneric'));

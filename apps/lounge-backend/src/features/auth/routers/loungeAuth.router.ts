@@ -4,7 +4,7 @@ import type { LoungeAuthenticatedRequest } from '../../../middleware/loungeAuth'
 import { LoungeAuthController } from '../controllers/loungeAuth.controller';
 
 /**
- * Mounts `/auth/x/exchange`, optional local-only `/auth/x/emulator-authorize`,
+ * Mounts `/auth/x/authorize`, `/auth/x/exchange`, optional local-only `/auth/x/emulator-authorize`,
  * `/auth/signup`, `/auth/login`, and `/auth/logout` routes.
  */
 export function createLoungeAuthRouter(
@@ -30,6 +30,9 @@ export function createLoungeAuthRouter(
       controller.authorizeLocalEmulatorXOAuth2(req, res),
     );
   }
+  router.post('/x/authorize', oauthExchangeLimiter, (req: Request, res: Response) =>
+    controller.startXOAuth2Authorize(req, res),
+  );
   router.post('/x/exchange', oauthExchangeLimiter, (req: Request, res: Response) =>
     controller.exchangeXOAuth2Code(req, res),
   );
