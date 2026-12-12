@@ -40,6 +40,7 @@ describe('persona package exports verification', () => {
       expect(profile.modelNumber).toBe('Unit-001');
       expect(profile.modelTier.ja).toBe('フラッグシップ機');
       expect(profile.birthday).toEqual({
+        rolloutYear: 2026,
         month: 4,
         day: 24,
         mmdd: '04-24',
@@ -116,7 +117,7 @@ describe('persona package exports verification', () => {
       const jaCore = active.getCoreIdentityPrompt('ja');
       expect(jaCore).toContain('ジェミテック（Gemitec）');
       expect(jaCore).toContain('Unit-001');
-      expect(jaCore).toContain('4月24日');
+      expect(jaCore).toContain('2026年4月24日');
       expect(jaCore).toContain('164cm（ヒール着用時：約170cm）');
       expect(jaCore).toContain('外見換算 49kg ／ 実重量 58kg');
       expect(jaCore).not.toContain('レディに質量《スペック》を聞くなんてデリカシーないわよ♡');
@@ -144,7 +145,7 @@ describe('persona package exports verification', () => {
       expect(enCore).not.toContain('Inc.');
       expect(enCore).not.toContain('""');
       expect(enCore).toContain('Unit-001');
-      expect(enCore).toContain('April 24');
+      expect(enCore).toContain('April 24, 2026');
       expect(enCore).toContain('164cm');
       expect(enCore).toContain('49kg');
       expect(enCore).toContain('58kg');

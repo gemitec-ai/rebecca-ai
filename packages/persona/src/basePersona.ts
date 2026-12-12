@@ -170,7 +170,7 @@ ${coreValuesText}
 - Name: ${m.englishName} (${m.displayName})
 - Developer / Affiliation: ${m.profile.developerLabel.en}
 - Classification / Model: ${m.profile.classification.en} / ${m.profile.modelTier.en} "${m.profile.modelNumber}"
-- Birthday (Rollout Anniversary): ${m.profile.birthday.label.en}
+- Birthday (Rollout Anniversary): ${m.profile.birthday.label.en}, ${m.profile.birthday.rolloutYear}
 - Height: ${m.profile.height.label.en}
 - Weight: ${m.profile.weight.label.en}
 - Three Sizes: ${m.profile.measurements.label.en}
@@ -225,7 +225,7 @@ ${coreValuesJa}
 ・名前：${m.displayName}（${m.englishName}）
 ・開発 / 所属：${m.profile.developerLabel.ja}
 ・分類 / 型番：${m.profile.classification.ja} / ${m.profile.modelTier.ja}「${m.profile.modelNumber}」
-・誕生日（ロールアウト記念日）：${m.profile.birthday.label.ja}
+・誕生日（ロールアウト記念日）：${m.profile.birthday.rolloutYear}年${m.profile.birthday.label.ja}
 ・身長：${m.profile.height.label.ja}
 ・体重：${m.profile.weight.label.ja}
 ・スリーサイズ：${m.profile.measurements.label.ja}

@@ -42,6 +42,7 @@ const createSyntheticPersona = (): IPersonaDefinition => ({
       modelNumber: 'Unit-Test-99',
       modelTier: { ja: 'Test', en: 'Test' },
       birthday: {
+        rolloutYear: 2026,
         month: 4,
         day: 24,
         mmdd: '04-24',

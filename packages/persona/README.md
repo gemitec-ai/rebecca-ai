@@ -8,7 +8,7 @@ Houses Rebecca's structured official master specifications (`PersonaMetadata`), 
 - **Basic Profile (`metadata.profile`)**:
   - **Name**: レベッカ (`Rebecca`)
   - **Developer / Model**: `Gemitec` / Autonomous Personal AI — Flagship Model `Unit-001`
-  - **Birthday (Rollout Anniversary)**: April 24 (`month: 4, day: 24, mmdd: '04-24'`)
+  - **Birthday (Rollout Anniversary)**: April 24, 2026 (`rolloutYear: 2026, month: 4, day: 24, mmdd: '04-24'`)
   - **Physical Specs**: Height `164cm` (`170cm` with heels), Weight `49kg` apparent / `58kg` actual mass (with canonical in-character deflection quote), Three sizes `B92 (G-cup) / W56 / H88`
   - **Pronouns & Motto**: First-person `私（わたし）` / Second-person `マスター`, `アンタ`
 - **Visual Guidelines (`metadata.visuals`)**:

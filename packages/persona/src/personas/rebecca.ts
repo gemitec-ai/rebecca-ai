@@ -75,6 +75,7 @@ export const REBECCA_METADATA: PersonaMetadata = {
       en: 'Flagship Model',
     },
     birthday: {
+      rolloutYear: 2026,
       month: 4,
       day: 24,
       mmdd: '04-24',

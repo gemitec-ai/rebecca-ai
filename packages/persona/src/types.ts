@@ -71,6 +71,8 @@ export interface PersonaProfileSpec {
 
   /** Rollout anniversary / birthday with structured numeric components and display labels. */
   readonly birthday: {
+    /** Rollout calendar year (e.g. 2026). */
+    readonly rolloutYear: number;
     /** Month number (1-12). */
     readonly month: number;
     /** Day of month (1-31). */
