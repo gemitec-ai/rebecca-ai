@@ -264,11 +264,39 @@ describe('Dashboard Backend UseCases Unit Tests', () => {
       expect(mockEmbedContent).not.toHaveBeenCalled();
     });
 
-    it('deleteAssets should delegate to repository', async () => {
-      repo.deleteMany.mockResolvedValueOnce(undefined);
+    it('deleteAssets should delete Firestore docs before GCS objects and skip GCS deletion if Firestore fails', async () => {
+      const callOrder: string[] = [];
+      repo.getRawDoc.mockImplementation(async (id: string) => {
+        callOrder.push(`getRawDoc:${id}`);
+        return { url: `gs://rebecca-ai-gal-images/media_assets/${id}.png` };
+      });
+      repo.deleteMany.mockImplementationOnce(async () => {
+        callOrder.push('deleteMany');
+      });
+      mockDelete.mockImplementation(async () => {
+        callOrder.push('gcsDelete');
+      });
 
-      await useCase.deleteAssets(['a1', 'a2']);
-      expect(repo.deleteMany).toHaveBeenCalledWith(['a1', 'a2']);
+      await useCase.deleteAssets(['img_a1']);
+      expect(repo.deleteMany).toHaveBeenCalledWith(['img_a1']);
+      const deleteManyIdx = callOrder.indexOf('deleteMany');
+      const gcsDeleteIdx = callOrder.indexOf('gcsDelete');
+      expect(deleteManyIdx).toBeGreaterThan(-1);
+      expect(gcsDeleteIdx).toBeGreaterThan(deleteManyIdx);
+
+      // If Firestore deletion fails, GCS objects must NOT be deleted
+      callOrder.length = 0;
+      repo.deleteMany.mockRejectedValueOnce(new Error('Firestore delete failed'));
+      await expect(useCase.deleteAssets(['img_a2'])).rejects.toThrow('Firestore delete failed');
+      expect(callOrder.includes('gcsDelete')).toBe(false);
+
+      mockDelete.mockResolvedValue(undefined);
+    });
+
+    it('deleteAssets should return early when given an empty id list', async () => {
+      await useCase.deleteAssets([]);
+      expect(repo.getRawDoc).not.toHaveBeenCalled();
+      expect(repo.deleteMany).not.toHaveBeenCalled();
     });
 
     it('uploadImages should save to GCS and generate caption + embedding with Gemini', async () => {

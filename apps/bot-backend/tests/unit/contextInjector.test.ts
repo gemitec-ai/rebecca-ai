@@ -3,7 +3,7 @@ import { buildSystemPrompt } from '../../src/core/contextInjector';
 
 jest.mock('../../src/utils/time', () => ({
   getZonedDateParts: jest.fn(),
-  formatZonedDateTime: jest.fn(() => '2024-01-01 08:00 JST'),
+  formatZonedDateTime: jest.fn(() => '2024-01-01 08:00 JST (月曜日)'),
 }));
 import { getZonedDateParts, formatZonedDateTime } from '../../src/utils/time';
 
@@ -35,7 +35,7 @@ describe('Context Injector (Unified buildSystemPrompt)', () => {
 
   it('should inject early morning context and 120-pattern anchors during 5:00-6:00', async () => {
     (getZonedDateParts as jest.Mock).mockReturnValue(createMockZonedParts(6));
-    (formatZonedDateTime as jest.Mock).mockReturnValue('2024-01-01 06:00 JST');
+    (formatZonedDateTime as jest.Mock).mockReturnValue('2024-01-01 06:00 JST (月曜日)');
 
     const { systemInstruction, baseSystemInstruction, personaFewShotPrompt } =
       await buildSystemPrompt({
@@ -50,14 +50,14 @@ describe('Context Injector (Unified buildSystemPrompt)', () => {
     expect(personaFewShotPrompt).toContain('【動的Few-Shotペルソナアンカー');
     expect(baseSystemInstruction).toContain('【動的Few-Shotペルソナアンカー');
     expect(systemInstruction).toContain('【状況コンテキスト：早朝】\n現在は早朝です。');
-    expect(systemInstruction).toContain('【現在時刻】\n2024-01-01 06:00 JST');
+    expect(systemInstruction).toContain('【現在時刻】\n2024-01-01 06:00 JST (月曜日)');
     expect(systemInstruction).toContain('【コンテキスト：マスターとの1対1対話】');
     expect(systemInstruction).not.toContain('ロールアウト記念日（4月24日）】');
   });
 
   it('should inject morning context during 7:00-10:00', async () => {
     (getZonedDateParts as jest.Mock).mockReturnValue(createMockZonedParts(8));
-    (formatZonedDateTime as jest.Mock).mockReturnValue('2024-01-01 08:00 JST');
+    (formatZonedDateTime as jest.Mock).mockReturnValue('2024-01-01 08:00 JST (月曜日)');
 
     const { systemInstruction } = await buildSystemPrompt({
       persona: rebeccaPersona,
@@ -69,7 +69,7 @@ describe('Context Injector (Unified buildSystemPrompt)', () => {
     });
 
     expect(systemInstruction).toContain('【状況コンテキスト：朝】\n現在は朝です。');
-    expect(systemInstruction).toContain('【現在時刻】\n2024-01-01 08:00 JST');
+    expect(systemInstruction).toContain('【現在時刻】\n2024-01-01 08:00 JST (月曜日)');
   });
 
   it('should inject daytime context during 11:00-16:00', async () => {

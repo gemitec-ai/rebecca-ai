@@ -1,32 +1,11 @@
 import type { ConversationLogEntry } from '@rebecca/types';
+import { formatZonedDateTime } from './time';
 import type { IMemoryEpisodicStore, TurnWithInnerThought } from './types';
 
 /** Default sliding window size in user/model turn pairs kept in active working memory. */
 export const DEFAULT_WORKING_MEMORY_LIMIT = 10;
 
 const DEFAULT_MEMORY_TIMEZONE = 'Asia/Tokyo';
-
-const formatEntryTimestamp = (
-  isoTimestamp: string | undefined,
-  timezone: string = DEFAULT_MEMORY_TIMEZONE,
-): string => {
-  if (!isoTimestamp) return '';
-  const date = new Date(isoTimestamp);
-  if (Number.isNaN(date.getTime())) return '';
-
-  const formatter = new Intl.DateTimeFormat('ja-JP', {
-    timeZone: timezone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-    timeZoneName: 'short',
-  });
-
-  return formatter.format(date).replace(/\//g, '-');
-};
 
 /**
  * Extracts a bounded sliding window of recent interactions from the episodic buffer.
@@ -115,7 +94,7 @@ export const saveInteraction = async (
 /**
  * Formats a single conversation log entry into Tatemae/Honne LLM turn text.
  * Restores stored `thought` on model entries as `【思考・本音】...\n【発話】...` and prepends
- * localized `[YYYY-MM-DD HH:mm TZ]` timestamps when available.
+ * localized `[YYYY-MM-DD HH:mm TZ (Weekday)]` timestamps when available.
  *
  * @param entry - Episodic conversation log entry.
  * @param timezone - IANA timezone identifier for formatting timestamps. Defaults to `'Asia/Tokyo'`.
@@ -128,7 +107,7 @@ export const formatTurnWithInnerThought = (
   timezone: string = DEFAULT_MEMORY_TIMEZONE,
   lang: 'ja' | 'en' = 'ja',
 ): TurnWithInnerThought => {
-  const formattedTime = formatEntryTimestamp(entry.timestamp, timezone);
+  const formattedTime = formatZonedDateTime(entry.timestamp, timezone, lang);
   const timePrefix = formattedTime ? `[${formattedTime}] ` : '';
 
   if (entry.role === 'model') {

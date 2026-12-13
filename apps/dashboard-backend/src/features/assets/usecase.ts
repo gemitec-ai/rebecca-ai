@@ -333,18 +333,45 @@ export class AssetsUseCase {
   }
 
   /**
-   * Deletes multiple assets.
-   * 
+   * Deletes multiple assets from Firestore first, then cleans up GCS objects and caches.
+   *
+   * Deleting Firestore catalog records before GCS blobs prevents broken-link catalog entries
+   * if Firestore deletion fails, and immediately fires the `onImageAssetDeleted` Eventarc
+   * cascade so Private Lounge references are purged promptly.
+   *
    * @param ids - The array of asset IDs to delete.
-   * @returns A promise that resolves when the deletion is complete.
+   * @returns A promise that resolves when Firestore deletion and GCS cleanup complete.
    */
   async deleteAssets(ids: string[]): Promise<void> {
-    const bucket = this.storage.bucket(config.gcp.imageBucketName);
+    if (ids.length === 0) {
+      return;
+    }
+
+    const targets: Array<{ id: string; cleanId: string; originalPath: string | null }> = [];
     for (const id of ids) {
+      const cleanId = id.replace(/^img_/, '');
+      let originalPath: string | null = null;
       try {
         const rawDoc = await this.repo.getRawDoc(id);
-        const cleanId = id.replace(/^img_/, '');
+        if (rawDoc && typeof rawDoc.url === 'string') {
+          originalPath = extractGcsObjectPath(rawDoc.url);
+        }
+      } catch (err) {
+        logger.warn('[AssetsUseCase] Failed to read asset metadata before deletion; will fall back to prefix cleanup', {
+          assetId: id,
+          err,
+        });
+      }
+      targets.push({ id, cleanId, originalPath });
+    }
 
+    // 1. Delete Firestore catalog documents first (Source of Truth + Eventarc trigger)
+    await this.repo.deleteMany(ids);
+
+    // 2. Evict thumbnail caches and delete physical GCS objects
+    const bucket = this.storage.bucket(config.gcp.imageBucketName);
+    for (const { id, cleanId, originalPath } of targets) {
+      try {
         this.thumbnailMemoryCache.delete(cleanId);
         this.thumbnailMemoryCache.delete(id);
 
@@ -352,10 +379,6 @@ export class AssetsUseCase {
         if (cleanId !== id) {
           await bucket.file(`thumbnails/${id}.webp`).delete({ ignoreNotFound: true }).catch(() => {});
         }
-
-        const originalPath = rawDoc && typeof rawDoc.url === 'string'
-          ? extractGcsObjectPath(rawDoc.url)
-          : null;
 
         if (originalPath) {
           await bucket.file(originalPath).delete({ ignoreNotFound: true }).catch(() => {});
@@ -368,7 +391,6 @@ export class AssetsUseCase {
         logger.warn('[AssetsUseCase] Warning during GCS physical deletion for asset', { assetId: id, err });
       }
     }
-    await this.repo.deleteMany(ids);
   }
 
   /**

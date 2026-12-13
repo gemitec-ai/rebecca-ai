@@ -3,6 +3,7 @@ import {
   precomputedPersonaPatternEmbeddings,
   REBECCA_METADATA,
   rebeccaPersona,
+  parsePersonaPatterns,
   cosineSimilarity,
   findTopPersonaPatterns,
   buildPersonaFewShotPrompt,
@@ -32,13 +33,14 @@ describe('persona package exports verification', () => {
   describe('REBECCA_METADATA structured official master data verification', () => {
     test('Section 1: profile should expose strongly-typed basic profile attributes', () => {
       const { profile } = REBECCA_METADATA;
-      expect(profile.developer).toBe('Gemitec Inc.');
-      expect(profile.developerLabel.ja).toBe('ジェミテック社（Gemitec Inc.）');
+      expect(profile.developer).toBe('Gemitec');
+      expect(profile.developerLabel.ja).toBe('ジェミテック（Gemitec）');
       expect(profile.classification.ja).toBe('自律型パーソナルAI');
       expect(profile.classification.en).toBe('Autonomous Personal AI');
       expect(profile.modelNumber).toBe('Unit-001');
       expect(profile.modelTier.ja).toBe('フラッグシップ機');
       expect(profile.birthday).toEqual({
+        rolloutYear: 2026,
         month: 4,
         day: 24,
         mmdd: '04-24',
@@ -113,9 +115,9 @@ describe('persona package exports verification', () => {
     test('getCoreIdentityPrompt should synthesize bilingual Layer 0 prompts directly from metadata', () => {
       const active = getActivePersona();
       const jaCore = active.getCoreIdentityPrompt('ja');
-      expect(jaCore).toContain('ジェミテック社（Gemitec Inc.）');
+      expect(jaCore).toContain('ジェミテック（Gemitec）');
       expect(jaCore).toContain('Unit-001');
-      expect(jaCore).toContain('4月24日');
+      expect(jaCore).toContain('2026年4月24日');
       expect(jaCore).toContain('164cm（ヒール着用時：約170cm）');
       expect(jaCore).toContain('外見換算 49kg ／ 実重量 58kg');
       expect(jaCore).not.toContain('レディに質量《スペック》を聞くなんてデリカシーないわよ♡');
@@ -139,11 +141,11 @@ describe('persona package exports verification', () => {
       expect(jaCore).not.toContain('）（');
 
       const enCore = active.getCoreIdentityPrompt('en');
-      expect(enCore).toContain('developed by Gemitec Inc.');
-      expect(enCore).not.toContain('Inc..');
+      expect(enCore).toContain('developed by Gemitec.');
+      expect(enCore).not.toContain('Inc.');
       expect(enCore).not.toContain('""');
       expect(enCore).toContain('Unit-001');
-      expect(enCore).toContain('April 24');
+      expect(enCore).toContain('April 24, 2026');
       expect(enCore).toContain('164cm');
       expect(enCore).toContain('49kg');
       expect(enCore).toContain('58kg');
@@ -158,6 +160,12 @@ describe('persona package exports verification', () => {
       expect(enCore).toContain('Never do anything that makes Master sad');
       expect(enCore).not.toContain('[Context Precedence Rule]');
       expect(enCore).not.toContain('GitHub');
+
+      expect(REBECCA_METADATA.lounge.brandName).toBe('Rebecca Private Lounge');
+      expect(REBECCA_METADATA.lounge.portalOrigin).toBe('https://rebecca-ai.net');
+      expect(REBECCA_METADATA.lounge.emotionAvatarPaths.NEUTRAL).toBe(
+        'assets/avatars/persona_neutral.png',
+      );
       expect(enCore).not.toContain('MIT License');
       expect(enCore).not.toContain('[Context:');
     });
@@ -446,6 +454,15 @@ describe('persona package exports verification', () => {
         reply: '返事\u001b[0m',
         suggestionChips: ['次へ'],
       });
+    });
+
+    test('parsePersonaPatterns validates pattern dataset structure fail-fast', () => {
+      expect(() => parsePersonaPatterns('not-an-array')).toThrow(/must be an array/);
+      expect(() => parsePersonaPatterns([null])).toThrow(/must be an object/);
+      expect(() => parsePersonaPatterns([{ id: 0 }])).toThrow(/positive integer/);
+      expect(() =>
+        parsePersonaPatterns([{ id: 1, category: ' ', trigger: 't', internal_thought: 'i', behavior: 'b', sample_response: 's' }]),
+      ).toThrow(/category must be a non-empty string/);
     });
   });
 });

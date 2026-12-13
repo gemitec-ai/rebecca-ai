@@ -130,22 +130,22 @@ describe('Time Utils - getZonedDateParts and formatZonedDateTime', () => {
         expect(parts.numericDay).toBe(12);
     });
 
-    it('should format a valid ISO string into zoned format with timezone abbreviation', () => {
-        const iso = '2026-09-08T12:02:00.000Z'; // 21:02 in JST
+    it('should format a valid ISO string into zoned format with timezone abbreviation and weekday', () => {
+        const iso = '2026-09-08T12:02:00.000Z'; // 21:02 in JST (Tuesday)
         const formatted = formatZonedDateTime(iso);
-        expect(formatted).toBe('2026-09-08 21:02 JST');
+        expect(formatted).toBe('2026-09-08 21:02 JST (火曜日)');
     });
 
-    it('should format using a custom timezone', () => {
+    it('should format using a custom timezone and locale', () => {
         const iso = '2026-09-08T12:02:00.000Z';
-        const formatted = formatZonedDateTime(iso, 'UTC');
-        expect(formatted).toBe('2026-09-08 12:02 UTC');
+        expect(formatZonedDateTime(iso, 'UTC')).toBe('2026-09-08 12:02 UTC (火曜日)');
+        expect(formatZonedDateTime(iso, 'UTC', 'en')).toBe('2026-09-08 12:02 UTC (Tuesday)');
     });
 
     it('should accept Date instance directly', () => {
         const date = new Date('2026-09-08T12:02:00.000Z');
         const formatted = formatZonedDateTime(date);
-        expect(formatted).toBe('2026-09-08 21:02 JST');
+        expect(formatted).toBe('2026-09-08 21:02 JST (火曜日)');
     });
 
     it('should return empty string for falsy or invalid input', () => {
