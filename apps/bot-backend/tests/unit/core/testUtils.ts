@@ -1,10 +1,23 @@
-import { AppDependencies } from '../../../src/types';
+import {
+    AppDependencies,
+    IFirestoreService,
+    IGeminiService,
+    IStorageService,
+    ITasksService,
+    IXApiService,
+} from '../../../src/types';
 import { rebeccaPersona } from '@rebecca/persona';
 
-export const createMockDeps = (): AppDependencies => {
-    return {
-        persona: rebeccaPersona,
-        firestore: {
+export interface MockAppDependencies extends AppDependencies {
+    firestore: jest.Mocked<IFirestoreService>;
+    gemini: jest.Mocked<IGeminiService>;
+    xApi: jest.Mocked<IXApiService>;
+    tasks: jest.Mocked<ITasksService>;
+    storage: jest.Mocked<IStorageService>;
+}
+
+export const createMockDeps = (): MockAppDependencies => {
+    const firestore: jest.Mocked<IFirestoreService> = {
             getLastMentionId: jest.fn(),
             setLastMentionId: jest.fn(),
             getUserDoc: jest.fn(),
@@ -54,47 +67,64 @@ export const createMockDeps = (): AppDependencies => {
             getActiveRewardImage: jest.fn().mockResolvedValue(null),
             getRewardImageById: jest.fn().mockResolvedValue(null),
             incrementRewardImageDistributedCount: jest.fn().mockResolvedValue(undefined),
-            getPublicSupporters: jest.fn().mockResolvedValue([]),
-            getImageByHash: jest.fn().mockResolvedValue(null),
-        } as any,
-        gemini: {
-            analyzeUserProfile: jest.fn(),
-            analyzeImageCaption: jest.fn(),
-            generateSearchQuery: jest.fn(),
-            generateEmbedding: jest.fn().mockResolvedValue(new Array(768).fill(0.1)),
-            detectLanguage: jest.fn().mockResolvedValue('ja'),
-            generateStructuredReply: jest.fn().mockResolvedValue({ thought: '内省モック', reply: 'Mock response' }),
-            verifyImageRelevance: jest.fn().mockResolvedValue(true),
-            generateDreaming: jest.fn(),
-            generateTimelineSummary: jest.fn(),
-            generateEvolutionPrompt: jest.fn(),
-            auditEvolutionPrompt: jest.fn(),
-            generateStructuredNewsPost: jest.fn(),
-            generateStructuredPollPost: jest.fn(),
-            generateStructuredTimelinePost: jest.fn(),
-            generateStructuredSupportPost: jest.fn(),
-            inferImageSearchQuery: jest.fn(),
-        } as any,
-        xApi: {
-            getMentions: jest.fn(),
-            getUserProfile: jest.fn(),
-            getTweetDetails: jest.fn(),
-            replyToMention: jest.fn(),
-            getFollowers: jest.fn(),
-            addListMember: jest.fn(),
-            getUserTweets: jest.fn(),
-            tweet: jest.fn(),
-            uploadMedia: jest.fn(),
-            cachedNumericMyUserId: 'my_id',
-        } as any,
-        tasks: {
-            enqueueReplyTask: jest.fn(),
-            enqueueSupportTask: jest.fn().mockResolvedValue({ name: 'task_support_1' }),
-        } as any,
-        storage: {
-            downloadImage: jest.fn(),
-            uploadImage: jest.fn().mockResolvedValue('gs://bucket/img'),
-            generateSignedUrl: jest.fn().mockResolvedValue('https://storage.googleapis.com/signed-url'),
-        } as any,
+        getPublicSupporters: jest.fn().mockResolvedValue({
+            totalCount: 0,
+            page: 1,
+            limit: 20,
+            totalPages: 0,
+            items: [],
+        }),
+        getImageByHash: jest.fn().mockResolvedValue(null),
+        saveImageMetadata: jest.fn().mockResolvedValue(undefined),
+    };
+    const gemini: jest.Mocked<IGeminiService> = {
+        analyzeUserProfile: jest.fn(),
+        analyzeImageCaption: jest.fn(),
+        generateEmbedding: jest.fn().mockResolvedValue(new Array(768).fill(0.1)),
+        generateStructuredReply: jest.fn().mockResolvedValue({
+            detectedLanguage: 'ja',
+            thought: '内省モック',
+            reply: 'Mock response',
+        }),
+        selectRelevantImageCandidate: jest.fn().mockResolvedValue(0),
+        generateDreaming: jest.fn(),
+        generateTimelineSummary: jest.fn(),
+        generateEvolutionPrompt: jest.fn(),
+        auditEvolutionPrompt: jest.fn(),
+        generateStructuredNewsPost: jest.fn(),
+        generateStructuredPollPost: jest.fn(),
+        generateStructuredTimelinePost: jest.fn(),
+        generateStructuredTimelinePostWithImageQuery: jest.fn(),
+        generateStructuredSupportPost: jest.fn(),
+    };
+    const xApi: jest.Mocked<IXApiService> = {
+        getMentions: jest.fn(),
+        getUserProfile: jest.fn(),
+        getTweetDetails: jest.fn(),
+        replyToMention: jest.fn(),
+        getFollowers: jest.fn(),
+        addListMember: jest.fn(),
+        getUserTweets: jest.fn(),
+        tweet: jest.fn(),
+        uploadMedia: jest.fn(),
+        deleteTweet: jest.fn(),
+        cachedNumericMyUserId: 'my_id',
+    };
+    const tasks: jest.Mocked<ITasksService> = {
+        enqueueReplyTask: jest.fn(),
+        enqueueSupportTask: jest.fn().mockResolvedValue({ name: 'task_support_1' }),
+    };
+    const storage: jest.Mocked<IStorageService> = {
+        downloadImage: jest.fn(),
+        uploadImage: jest.fn().mockResolvedValue('gs://bucket/img'),
+        generateSignedUrl: jest.fn().mockResolvedValue('https://storage.googleapis.com/signed-url'),
+    };
+    return {
+        persona: rebeccaPersona,
+        firestore,
+        gemini,
+        xApi,
+        tasks,
+        storage,
     };
 };

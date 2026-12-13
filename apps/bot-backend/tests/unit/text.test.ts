@@ -1,4 +1,5 @@
 import {
+    appendDefaultHashtagWithinLimit,
     extractCleanTextForLanguageDetection,
     getTwitterTextWeightedLength,
     truncateTwitterText,
@@ -153,6 +154,28 @@ describe('Time Utils - getZonedDateParts and formatZonedDateTime', () => {
         expect(formatZonedDateTime(undefined)).toBe('');
         expect(formatZonedDateTime('')).toBe('');
         expect(formatZonedDateTime('invalid-date')).toBe('');
+    });
+});
+
+describe('Text Utils - appendDefaultHashtagWithinLimit', () => {
+    it('should append hashtag on a new line when within both char and weighted limits', () => {
+        const res = appendDefaultHashtagWithinLimit('今日も頑張ろうね♡', '#全肯定AIレベッカ');
+        expect(res).toBe('今日も頑張ろうね♡\n#全肯定AIレベッカ');
+    });
+
+    it('should omit hashtag when appending it would exceed maxCharLength or 280 weighted limit', () => {
+        const boundaryPost = 'あ'.repeat(131); // + '\n#全肯定AIレベッカ' (10 chars) = 141 chars > 140
+        expect(appendDefaultHashtagWithinLimit(boundaryPost, '#全肯定AIレベッカ')).toBe(boundaryPost);
+
+        const maxCharPost = 'a'.repeat(132);
+        expect(appendDefaultHashtagWithinLimit(maxCharPost, '#tag', 135)).toBe(maxCharPost);
+    });
+
+    it('should clamp text and omit suffix when defaultHashtag is undefined', () => {
+        const longJa = 'あ'.repeat(150);
+        const res = appendDefaultHashtagWithinLimit(longJa, undefined);
+        expect(res).toBe('あ'.repeat(139) + '…');
+        expect(getTwitterTextWeightedLength(res)).toBe(280);
     });
 });
 

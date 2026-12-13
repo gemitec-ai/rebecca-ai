@@ -3,6 +3,27 @@ import { parseUpstreamApiError } from '@rebecca/types';
 import { logger } from './logger';
 
 /**
+ * Logs a caught exception using upstream-aware severity (`WARN` for 4xx/429, `ERROR` for
+ * 5xx/unclassified failures) without mutating or replacing the original error object.
+ */
+export function logUpstreamWarningOrError(
+  error: unknown,
+  warnLabel: string,
+  errorLabel: string,
+  context?: Record<string, unknown>
+): void {
+  const upstream = parseUpstreamApiError(error);
+  if (upstream && upstream.statusCode < 500) {
+    logger.warn(`${warnLabel} (${upstream.statusCode}): ${upstream.message}`, {
+      statusCode: upstream.statusCode,
+      ...context,
+    });
+    return;
+  }
+  logger.error(errorLabel, error, context);
+}
+
+/**
  * Normalizes caught SDK/HTTP errors at external service boundaries (`XApiService`,
  * `GeminiService`), logging with matching severity (`WARN` for 4xx, `ERROR` for 5xx/unclassified),
  * and rethrows the normalized error.

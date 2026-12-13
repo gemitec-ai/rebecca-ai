@@ -2,6 +2,8 @@ import { sanitizeUntrustedPromptText } from '@rebecca/memory';
 import { AppDependencies } from '../../types';
 import { executePostPipeline } from '../../core/postPipeline';
 import { buildSystemPrompt } from '../../core/contextInjector';
+import { logUpstreamWarningOrError } from '../../utils/httpError';
+import { appendDefaultHashtagWithinLimit } from '../../utils/text';
 import { IAnniversaryProvider, AnniversaryItem, AnniversaryResult } from './types';
 import { logger } from '../../utils/logger';
 
@@ -93,39 +95,30 @@ ${safeExtendedPrompt ? `\n【拡張ペルソナ・近況】\n${safeExtendedPromp
 - 読み手が自分の予定や体験を一言リプライしたくなるような、具体的で答えやすい問いかけを末尾に必ず含めること。
 - 特定の個人への返信ではなく、タイムライン全体のフォロワーに向けたオープンな語りかけとすること。
 - 「今日は◯◯の日なんだって！」「◯◯の日だし〜」のように、選んだ記念日名を自然に会話に盛り込んでください。
+- imageQuery には記念日に合わせた${personaName}のイラスト情景（「場所・動作/衣装・表情/雰囲気」を含む20〜40文字の日本語、不要時は ""）を出力すること。
 ${defaultHashtag ? `- ハッシュタグ（${defaultHashtag} 等）はシステムが自動付与するため、本文中には絶対に含めないでください。` : ''}`;
 
-      const structuredPost = await this.deps.gemini.generateStructuredTimelinePost(systemInstruction, anniversaryPrompt);
-      let postText = structuredPost.reply;
+      const structuredPost = await this.deps.gemini.generateStructuredTimelinePostWithImageQuery(
+        systemInstruction,
+        anniversaryPrompt,
+      );
+      const postText = appendDefaultHashtagWithinLimit(structuredPost.reply, defaultHashtag);
       const thought = structuredPost.thought;
 
-      if (defaultHashtag) {
-        const hashtag = `\n${defaultHashtag}`;
-        if (postText.length + hashtag.length <= 140) {
-          postText += hashtag;
-        }
-      }
-
-      logger.info('[ProactiveAnniversaryUseCase] Generated Post', { postText });
+      logger.info('[ProactiveAnniversaryUseCase] Generated Post', {
+        postText,
+        imageQuery: structuredPost.imageQuery,
+      });
 
       // Identify which anniversary name was referenced
       const matchedItem = anniversaries.find((a) => postText.includes(a.name));
       const anniversaryTitle = matchedItem ? matchedItem.name : undefined;
 
-      const matchedSafeName = matchedItem
-        ? sanitizeUntrustedPromptText(matchedItem.name, 120, { collapseHorizontalRules: true })
-        : '';
-      const matchedSafeDesc = matchedItem?.description
-        ? sanitizeUntrustedPromptText(matchedItem.description, 400, { collapseHorizontalRules: true })
-        : '';
-
       const pipelineResult = await executePostPipeline(this.deps, {
         postType: 'anniversary',
         text: postText,
         thought,
-        imageContext: matchedItem
-          ? `記念日: ${matchedSafeName}\n内容: ${matchedSafeDesc}\nタイムライン状況: ${safeTimelineSummary}`
-          : `タイムライン状況: ${safeTimelineSummary}`,
+        imageQuery: structuredPost.imageQuery,
         metadata: {
           anniversaryTitle,
         },
@@ -138,7 +131,11 @@ ${defaultHashtag ? `- ハッシュタグ（${defaultHashtag} 等）はシステ�
         ...(anniversaryTitle ? { anniversaryTitle } : {}),
       };
     } catch (error) {
-      logger.error('[ProactiveAnniversaryUseCase] Unexpected error during execution', error);
+      logUpstreamWarningOrError(
+        error,
+        '[ProactiveAnniversaryUseCase] Upstream warning',
+        '[ProactiveAnniversaryUseCase] Unexpected error during execution',
+      );
       throw error;
     }
   }

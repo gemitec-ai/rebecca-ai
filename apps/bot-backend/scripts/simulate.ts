@@ -4,6 +4,7 @@ import path from 'path';
 import { GoogleGenAI  } from '@google/genai';
 import config from '../src/config';
 import { getActivePersona } from '@rebecca/persona';
+import { buildMultilingualAutoDetectGuidelines, routePromptScript } from '@rebecca/prompt';
 import { buildSystemPrompt } from '../src/core/contextInjector';
 
 // Initialize GenAI for Persona Generation
@@ -77,10 +78,11 @@ X（Twitter）でのリプライを想定し、短文（100文字以内）で発
             contents: prompt,
             config: { maxOutputTokens: 100 }
         }));
-        return response.text.trim();
+        return response.text?.trim() ?? '';
     } catch (e) {
-        console.error(`Error generating persona reply for ${persona.name}:`, e.message);
-        return "エラーです...";
+        const message = e instanceof Error ? e.message : String(e);
+        console.error(`Error generating persona reply for ${persona.name}:`, message);
+        throw e;
     }
 };
 
@@ -111,20 +113,36 @@ const runSimulation = async () => {
 
             // 2. Generate active persona's response
             const workingMemory = getWorkingMemory(episodicBuffer);
+            const recentUserTexts = episodicBuffer
+                .filter((m: { role: string }) => m.role === 'user')
+                .slice(-3)
+                .map((m: { content: string }) => m.content);
+            const promptLang = routePromptScript(userText, recentUserTexts);
             const { systemInstruction: systemPrompt } = await buildSystemPrompt({
                 persona: activePersona,
                 promptContext: 'reply',
-                lang: 'ja',
+                lang: promptLang,
                 gemini,
                 anchoringContext: [userText],
+                platformGuidelines: buildMultilingualAutoDetectGuidelines(promptLang, {
+                    cjkMaxChars: 130,
+                    latinMaxChars: 240,
+                }),
             });
             
-            const structured = await withRetry(() => gemini.generateStructuredReply(systemPrompt, workingMemory, userText));
+            const structured = await withRetry(() =>
+                gemini.generateStructuredReply({
+                    systemInstruction: systemPrompt,
+                    history: workingMemory,
+                    userInput: userText,
+                    promptLang,
+                }),
+            );
             const replyText = structured.reply;
             if (structured.thought) {
                 reportMd += `> *Thought:* ${structured.thought}\n\n`;
             }
-            episodicBuffer.push({ role: 'model', content: replyText });
+            episodicBuffer.push({ role: 'model', content: replyText, thought: structured.thought });
             reportMd += `**${activePersona.metadata.englishName}:** ${replyText}\n\n`;
 
             // Delay for rate limit avoidance
@@ -177,13 +195,14 @@ ${personaLog}
             }), 3, 20000); // 20s delay between retries
             
             fullEvalReport += `### Evaluation for Persona ${persona.id} (${persona.name})\n`;
-            fullEvalReport += evalResponse.text.trim() + "\n\n";
+            fullEvalReport += (evalResponse.text?.trim() ?? '(No evaluation returned)') + "\n\n";
             
             // Sleep to avoid rate limits between evaluations
             await sleep(10000);
         } catch (e) {
-            console.error(`Error during evaluation for Persona ${persona.id}:`, e.message);
-            fullEvalReport += `### Evaluation for Persona ${persona.id} (${persona.name})\nError: ${e.message}\n\n`;
+            const message = e instanceof Error ? e.message : String(e);
+            console.error(`Error during evaluation for Persona ${persona.id}:`, message);
+            fullEvalReport += `### Evaluation for Persona ${persona.id} (${persona.name})\nError: ${message}\n\n`;
         }
     }
 

@@ -38,6 +38,23 @@ export const getValidatedTimezone = (tz?: string): string => {
   }
 };
 
+const parseBoundedNumber = (
+  raw: string | undefined,
+  defaultValue: number,
+  min: number,
+  max: number,
+  parser: (input: string) => number,
+): number => {
+  if (raw === undefined || raw.trim() === '') {
+    return defaultValue;
+  }
+  const parsed = parser(raw.trim());
+  if (!Number.isFinite(parsed)) {
+    return defaultValue;
+  }
+  return Math.max(min, Math.min(max, parsed));
+};
+
 /**
  * Parses an integer environment value with explicit min/max clamping.
  * Falls back to `defaultValue` when the input is undefined, blank, or non-numeric.
@@ -53,16 +70,24 @@ export const parseBoundedInt = (
   defaultValue: number,
   min: number,
   max: number,
-): number => {
-  if (raw === undefined || raw.trim() === '') {
-    return defaultValue;
-  }
-  const parsed = Number.parseInt(raw.trim(), 10);
-  if (!Number.isFinite(parsed)) {
-    return defaultValue;
-  }
-  return Math.max(min, Math.min(max, parsed));
-};
+): number => parseBoundedNumber(raw, defaultValue, min, max, (s) => Number.parseInt(s, 10));
+
+/**
+ * Parses a floating-point environment value with explicit min/max clamping.
+ * Falls back to `defaultValue` when the input is undefined, blank, or non-finite (`NaN`/`Infinity`).
+ *
+ * @param raw - Raw environment variable string.
+ * @param defaultValue - Fallback value when input is absent or non-finite.
+ * @param min - Inclusive lower bound.
+ * @param max - Inclusive upper bound.
+ * @returns Clamped float value within `[min, max]`.
+ */
+export const parseBoundedFloat = (
+  raw: string | undefined,
+  defaultValue: number,
+  min: number,
+  max: number,
+): number => parseBoundedNumber(raw, defaultValue, min, max, Number.parseFloat);
 
 /**
  * Application configuration settings.
@@ -124,13 +149,11 @@ export default {
     model: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
     embeddingModel: process.env.GEMINI_EMBEDDING_MODEL || 'gemini-embedding-2',
     judgeModel: process.env.GEMINI_JUDGE_MODEL || process.env.JUDGE_MODEL || 'gemini-3.1-flash-lite',
-    languageModel: process.env.GEMINI_LANGUAGE_MODEL || 'gemini-3.1-flash-lite',
     visionModel: process.env.GEMINI_VISION_MODEL || 'gemini-3.5-flash-lite',
-    imageInferenceModel: process.env.GEMINI_IMAGE_INFERENCE_MODEL || 'gemini-3.5-flash-lite',
     searchModel: process.env.GEMINI_SEARCH_MODEL || 'gemini-3.5-flash-lite',
     newsPostModel: process.env.GEMINI_NEWS_POST_MODEL || 'gemini-3.5-flash-lite',
-    temperature: parseFloat(process.env.GEMINI_TEMPERATURE || '1.20'),
-    topP: parseFloat(process.env.GEMINI_TOP_P || '0.95'),
+    temperature: parseBoundedFloat(process.env.GEMINI_TEMPERATURE, 1.2, 0, 2),
+    topP: parseBoundedFloat(process.env.GEMINI_TOP_P, 0.95, 0, 1),
     thinkingLevel: getValidatedThinkingLevel(process.env.GEMINI_THINKING_LEVEL),
   },
 
@@ -153,7 +176,7 @@ export default {
    */
   images: {
     cooldownDays: parseInt(process.env.IMAGE_COOLDOWN_DAYS || '14', 10),
-    similarityThreshold: parseFloat(process.env.IMAGE_SIMILARITY_THRESHOLD || '0.35'),
+    similarityThreshold: parseBoundedFloat(process.env.IMAGE_SIMILARITY_THRESHOLD, 0.35, 0, 1),
     bucketName: process.env.IMAGE_BUCKET_NAME || 'rebecca-ai-gal-images',
     allowedDomains: (process.env.ALLOWED_IMAGE_DOMAINS || 'twimg.com,twitter.com,x.com,storage.googleapis.com')
       .split(',')
@@ -183,7 +206,7 @@ export default {
    */
   news: {
     dedupLookbackDays: Math.max(1, parseInt(process.env.NEWS_DEDUP_LOOKBACK_DAYS || '30', 10) || 30),
-    dedupSimilarityThreshold: Math.max(0.1, Math.min(1.0, parseFloat(process.env.NEWS_DEDUP_SIMILARITY_THRESHOLD || '0.82') || 0.82)),
+    dedupSimilarityThreshold: parseBoundedFloat(process.env.NEWS_DEDUP_SIMILARITY_THRESHOLD, 0.82, 0.1, 1.0),
   },
 
   /**

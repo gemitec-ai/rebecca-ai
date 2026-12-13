@@ -6,6 +6,7 @@ import { GeminiService } from '../src/services/gemini';
 import { getWorkingMemory } from '../src/core/memory';
 import { buildSystemPrompt } from '../src/core/contextInjector';
 import { getActivePersona } from '@rebecca/persona';
+import { buildMultilingualAutoDetectGuidelines, routePromptScript } from '@rebecca/prompt';
 import config from '../src/config';
 
 const persona = getActivePersona();
@@ -36,8 +37,8 @@ const writeDB = (data: Record<string, unknown>) => {
 };
 
 const rl = readline.createInterface({
-    input: process.stdin as unknown as NodeJS.ReadableStream,
-    output: process.stdout as unknown as NodeJS.WritableStream
+    input: process.stdin,
+    output: process.stdout,
 });
 
 console.log("==================================================");
@@ -73,22 +74,37 @@ const chatLoop = async () => {
             // Generate Context and Memory
             const workingMemory = getWorkingMemory(userData.episodicBuffer);
             const extendedPrompt = '';
+            const recentUserTexts = (userData.episodicBuffer ?? [])
+                .filter((item: { role?: string; content?: string }) => item.role === 'user' && typeof item.content === 'string')
+                .slice(-3)
+                .map((item: { content: string }) => item.content);
+            const promptLang = routePromptScript(input, recentUserTexts);
 
             const { systemInstruction: systemPrompt } = await buildSystemPrompt({
                 persona,
                 promptContext: 'chat',
-                lang: 'ja',
+                lang: promptLang,
                 gemini,
                 anchoringContext: [input],
                 includeTemporalContext: true,
                 userData,
                 extendedPrompt,
+                platformGuidelines: buildMultilingualAutoDetectGuidelines(promptLang, {
+                    cjkMaxChars: 130,
+                    latinMaxChars: 240,
+                }),
             });
             
             // Fetch Structured Reply from Gemini
-            const result = await gemini.generateStructuredReply(systemPrompt, workingMemory, input);
+            const result = await gemini.generateStructuredReply({
+                systemInstruction: systemPrompt,
+                history: workingMemory,
+                userInput: input,
+                promptLang,
+            });
             
-            console.log(`\n💭 [内省 Thought]: ${result.thought}`);
+            console.log(`\n🌐 [Language]: ${result.detectedLanguage}`);
+            console.log(`💭 [内省 Thought]: ${result.thought}`);
             console.log(`💋 [${persona.metadata.displayName} Reply]: ${result.reply}\n`);
 
             // Save to local JSON DB
@@ -101,7 +117,7 @@ const chatLoop = async () => {
             appendRawLog('local_user', input, result.thought, result.reply);
 
         } catch (error) {
-            console.error('\nエラーが発生しました:', (error as Error).message);
+            console.error('\nエラーが発生しました:', error instanceof Error ? error.message : String(error));
         }
 
         chatLoop();

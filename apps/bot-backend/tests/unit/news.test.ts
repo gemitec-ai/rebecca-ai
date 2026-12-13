@@ -68,6 +68,7 @@ describe('ProactiveNewsUseCase Unit Tests', () => {
             selectedTitle: '完全新作ゲーム発表！',
             thought: '新作ゲーム、マスターが好きそうだから教えてあげたい',
             reply: '完全新作ゲーム発表！楽しみね！',
+            imageQuery: '',
         });
 
         const result = await new ProactiveNewsUseCase(deps, mockNewsProvider, testNewsConfig).execute();
@@ -118,6 +119,7 @@ describe('ProactiveNewsUseCase Unit Tests', () => {
             selectedTitle: 'ブルボン新商品',
             thought: '秋スイーツ美味しそう！',
             reply: 'ブルボン新商品楽しみね！',
+            imageQuery: '',
         });
 
         const result = await new ProactiveNewsUseCase(
@@ -149,6 +151,7 @@ describe('ProactiveNewsUseCase Unit Tests', () => {
             selectedTitle: 'News 1',
             thought: 'thought',
             reply: 'reply',
+            imageQuery: '',
         });
 
         const result = await new ProactiveNewsUseCase(deps, mockNewsProvider, testNewsConfig).execute();
@@ -167,6 +170,7 @@ describe('ProactiveNewsUseCase Unit Tests', () => {
             selectedTitle: 'Unknown Title',
             thought: 'thought',
             reply: 'reply',
+            imageQuery: '',
         });
 
         await expect(new ProactiveNewsUseCase(deps, mockNewsProvider, testNewsConfig).execute()).rejects.toThrow(
@@ -192,6 +196,7 @@ describe('ProactiveNewsUseCase Unit Tests', () => {
             selectedTitle: 'News 1',
             thought: 'short thought',
             reply: shortPost,
+            imageQuery: '',
         });
 
         const result = await new ProactiveNewsUseCase(deps, mockNewsProvider, testNewsConfig).execute();
@@ -210,6 +215,7 @@ describe('ProactiveNewsUseCase Unit Tests', () => {
             selectedTitle: 'News 1',
             thought: 'long thought',
             reply: longPost,
+            imageQuery: '',
         });
 
         const result = await new ProactiveNewsUseCase(deps, mockNewsProvider, testNewsConfig).execute();
@@ -228,17 +234,18 @@ describe('ProactiveNewsUseCase Unit Tests', () => {
             selectedTitle: 'News 1',
             thought: 'coffee thought',
             reply: text,
+            imageQuery: 'coffee',
         });
         deps.firestore.getTimelineSummary.mockResolvedValue('summary');
-        deps.gemini.inferImageSearchQuery.mockResolvedValue('coffee');
         deps.gemini.generateEmbedding.mockResolvedValue([0.1, 0.2]);
         deps.firestore.findImagesByVector.mockResolvedValue([
             {
                 id: 'hash123',
                 url: 'gs://bucket/images/hash123.jpg',
+                caption: 'café coffee illustration',
             },
         ]);
-        deps.gemini.verifyImageRelevance.mockResolvedValue(true);
+        deps.gemini.selectRelevantImageCandidate.mockResolvedValue(0);
         deps.storage.downloadImage.mockResolvedValue(Buffer.from('image'));
         deps.xApi.uploadMedia.mockResolvedValue('media_123');
 

@@ -28,10 +28,41 @@ import type {
   RewardImageDoc,
   PublicSupporterCreditsResponse,
 } from '@rebecca/types';
-import type { StructuredPersonaResponse } from '@rebecca/persona';
+import type { Language, StructuredPersonaResponse } from '@rebecca/persona';
+import type { SupportedDialogueLanguage } from '@rebecca/prompt';
 import type { StructuredNewsPostResponse } from '../features/news/types';
 import type { StructuredPollPostResponse } from '../features/poll/types';
 import type { StructuredSupportPostResponse } from '../features/support/types';
+
+/** Raw image payload attached to the current turn for inline multimodal synthesis. */
+export interface BotAttachedImage {
+  readonly base64: string;
+  readonly mimeType: string;
+}
+
+/** Input contract for single-pass multilingual reply generation. */
+export interface GenerateStructuredReplyOptions {
+  readonly systemInstruction: string;
+  readonly history: ConversationLogEntry[];
+  readonly userInput: string;
+  readonly promptLang: Language;
+  readonly attachedImages?: readonly BotAttachedImage[];
+  readonly includeImageQuery?: boolean;
+  /** Whether to emit an archival `imageSummary` when `attachedImages` is non-empty (defaults to `false`). */
+  readonly includeImageSummary?: boolean;
+}
+
+/** Validated single-pass reply output containing inline detectedLanguage, thought, reply, and optional metadata. */
+export interface StructuredBotReplyResponse extends StructuredPersonaResponse {
+  readonly detectedLanguage: SupportedDialogueLanguage;
+  readonly imageQuery?: string;
+  readonly imageSummary?: string;
+}
+
+/** Validated structured timeline post output paired with an inline illustration query. */
+export interface StructuredTimelinePostWithImageQueryResponse extends StructuredPersonaResponse {
+  readonly imageQuery: string;
+}
 
 export interface GetRecentTimelinePostsOptions {
   limit?: number;
@@ -130,26 +161,43 @@ export interface IFirestoreService {
 // ---------------------------------------------------------------------------
 
 /**
- * Manages all interactions with Google's Gemini Large Language Models.
- * Responsible for text generation, memory consolidation (Dreaming),
- * embedding creation, and image analysis.
+ * Manages all interactions with Google Gemini Large Language Models.
+ * Implements `IGeminiService` with fail-fast schema and error propagation boundaries.
  */
 export interface IGeminiService {
-  generateStructuredReply(systemInstruction: string, history: ConversationLogEntry[], userInput: string, lang?: 'ja' | 'en'): Promise<StructuredPersonaResponse>;
-  verifyImageRelevance(imageCaption: string, postText: string): Promise<boolean>;
+  /** Generates a single-pass structured reply (`detectedLanguage`, `thought`, `reply`, optional `imageQuery`/`imageSummary`). */
+  generateStructuredReply(options: GenerateStructuredReplyOptions): Promise<StructuredBotReplyResponse>;
+  /** Evaluates up to N illustration candidates in one structured call and returns the 0-based index or `null`. */
+  selectRelevantImageCandidate(
+    postText: string,
+    candidates: ReadonlyArray<{ readonly caption: string }>,
+  ): Promise<number | null>;
+  /** Consolidates episodic memory into the user's Layer 3 core profile. */
   generateDreaming(systemPrompt: string, episodicBuffer: ConversationLogEntry[], coreProfile: UserCoreProfile): Promise<UserCoreProfile>;
+  /** Synthesizes a Layer 1 persona evolution addendum from recent logs. */
   generateEvolutionPrompt(prompt: string): Promise<string>;
+  /** Audits a candidate Layer 1 evolution prompt for safety compliance. */
   auditEvolutionPrompt(candidatePrompt: string, auditInstruction: string): Promise<{ pass: boolean; reason?: string }>;
+  /** Extracts initial user profile attributes from an X profile bio. */
   analyzeUserProfile(prompt: string): Promise<UserCoreProfile>;
+  /** Generates a structured news commentary tweet choosing one candidate headline. */
   generateStructuredNewsPost(systemInstruction: string, prompt: string, candidateHeadlines: string[]): Promise<StructuredNewsPostResponse>;
+  /** Generates a structured poll tweet with 3–4 bounded choices. */
   generateStructuredPollPost(systemInstruction: string, prompt: string): Promise<StructuredPollPostResponse>;
+  /** Generates a structured timeline post (`thought` and `reply`). */
   generateStructuredTimelinePost(systemInstruction: string, prompt: string): Promise<StructuredPersonaResponse>;
-  generateTimelineSummary(prompt: string, systemInstruction?: string): Promise<string>;
-  detectLanguage(prompt: string): Promise<'ja' | 'en'>;
+  /** Generates a structured timeline post paired with an inline `imageQuery` (`soliloquy`, `anniversary`). */
+  generateStructuredTimelinePostWithImageQuery(
+    systemInstruction: string,
+    prompt: string,
+  ): Promise<StructuredTimelinePostWithImageQueryResponse>;
+  /** Generates a concise natural-language summary of recent timeline posts. */
+  generateTimelineSummary(prompt: string | string[], systemInstruction?: string): Promise<string>;
+  /** Computes a 768-dimensional semantic embedding vector. */
   generateEmbedding(text: string): Promise<number[]>;
-  generateSearchQuery(prompt: string): Promise<string>;
-  analyzeImageCaption(imageBuffer: Buffer, mimeType: string, prompt: string): Promise<string>;
-  inferImageSearchQuery(prompt: string): Promise<string | null>;
+  /** Generates an objective descriptive caption for an image buffer. */
+  analyzeImageCaption(imageBuffer: Buffer, mimeType: string, prompt?: string): Promise<string>;
+  /** Generates a structured supporter appreciation post (`thought` and `replyBody`). */
   generateStructuredSupportPost(systemInstruction: string, prompt: string): Promise<StructuredSupportPostResponse>;
 }
 

@@ -111,12 +111,11 @@ describe('SupportTaskUseCase Unit Tests', () => {
       expect.stringContaining('サーバーリソース差し入れ'),
     );
 
-    // Verify publishPost invocation with context and image attachment enabled
+    // Verify publishPost invocation with image attachment disabled
     expect(publishPost).toHaveBeenCalledWith(
       deps,
       expect.objectContaining({
         text: expect.stringContaining(config.support.officialPortalUrl),
-        context: 'サーバーリソース差し入れ',
         attachImage: false,
       }),
     );

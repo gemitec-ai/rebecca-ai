@@ -1,11 +1,17 @@
 import { sanitizeUntrustedPromptText } from '@rebecca/memory';
-import { XApiUser } from '@rebecca/types';
-import { AppDependencies } from '../../types';
+import {
+  buildMultilingualAutoDetectGuidelines,
+  routePromptScript,
+} from '@rebecca/prompt';
+import type { XApiUser } from '@rebecca/types';
 import { buildSystemPrompt } from '../../core/contextInjector';
-import { checkAndIncrementRateLimits } from '../../core/rateLimiter';
 import { executePostPipeline } from '../../core/postPipeline';
-import { downloadImage } from '../../utils/image';
+import { checkAndIncrementRateLimits } from '../../core/rateLimiter';
+import type { AppDependencies } from '../../types';
+import { logUpstreamWarningOrError } from '../../utils/httpError';
 import { logger } from '../../utils/logger';
+import { downloadAttachedImages } from '../../utils/mediaAttachments';
+import { truncateTwitterText, TWITTER_MAX_WEIGHTED_LENGTH } from '../../utils/text';
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -30,18 +36,11 @@ function shuffleArray<T>(items: readonly T[]): T[] {
 }
 
 /**
- * Encapsulates the business logic for the random engagement background job.
- * Responsible for selecting an eligible target user (prioritizing untouched followers before
- * falling back to long-term cooldown-eligible followers), analyzing their profile and recent activity,
- * and generating a contextually relevant, AI-driven interaction.
+ * Orchestrates proactive follower engagement outreach.
+ * Passes raw sanitized profile bio and downloaded tweet images directly into a single-pass
+ * multilingual generation call (`detectedLanguage`, `thought`, `reply`, `imageQuery`).
  */
 export class RandomEngagementUseCase {
-  /**
-   * Instantiates the RandomEngagementUseCase.
-   *
-   * @param deps - The application dependencies required to execute the engagement workflow.
-   * @param config - Engagement configuration injected from the central app config.
-   */
   constructor(
     private deps: AppDependencies,
     private config: RandomEngagementConfig,
@@ -49,14 +48,6 @@ export class RandomEngagementUseCase {
 
   /**
    * Executes the random engagement workflow.
-   *
-   * This process retrieves cached followers, prioritizes users who have never been engaged before
-   * (falling back to users past the configured cooldown window only once all non-blocked users have
-   * been reached), analyzes their profile and recent posts to build context, and posts an @mention.
-   *
-   * @returns A promise resolving to an object detailing the operation's outcome,
-   *          including the status, the username of the engaged user (if successful),
-   *          and an optional reason string (if skipped or failed).
    */
   async execute(): Promise<{ status: string; processedUser?: string; reason?: string }> {
     logger.info('[RandomEngagementUseCase] Starting Random Engagement Batch');
@@ -79,6 +70,25 @@ export class RandomEngagementUseCase {
         userId: targetUser.id,
       });
 
+      const profileResp = await this.deps.xApi.getUserProfile(targetUser.id);
+      const xUser = profileResp?.data;
+      if (!xUser?.username) {
+        logger.info('[RandomEngagementUseCase] Target user profile unavailable. Skipping', {
+          userId: targetUser.id,
+        });
+        return { status: 'skipped', reason: 'Target user profile unavailable' };
+      }
+      const username = xUser.username;
+      const description = xUser.description ?? '';
+
+      const latestTweet = await this.fetchLatestUserTweet(targetUser.id);
+      if (!latestTweet.tweetId) {
+        logger.info('[RandomEngagementUseCase] User has no recent organic tweets to engage with. Skipping', {
+          userId: targetUser.id,
+        });
+        return { status: 'skipped', reason: 'No valid tweets to engage with' };
+      }
+
       const rateLimitResult = await checkAndIncrementRateLimits(this.deps, targetUser.id);
       if (!rateLimitResult.allowed) {
         logger.warn('[RandomEngagementUseCase] Rate limit hit for user', {
@@ -88,161 +98,195 @@ export class RandomEngagementUseCase {
         return { status: 'skipped', reason: 'rate_limited' };
       }
 
-      const profileResp = await this.deps.xApi.getUserProfile(targetUser.id);
-      const username = profileResp.data.username;
-      const description = profileResp.data.description || '';
       const safeUsername = sanitizeUntrustedPromptText(username, 64);
       const safeDescription = sanitizeUntrustedPromptText(description, 500, {
         collapseHorizontalRules: true,
       });
-      logger.info('[RandomEngagementUseCase] Resolved username for random engagement', {
-        userId: targetUser.id,
-        username,
+      const safeTweetText = sanitizeUntrustedPromptText(latestTweet.text, 1000, {
+        collapseHorizontalRules: true,
       });
-      
-      const profilePrompt = `あなたはAIキャラクターのシステムです。ユーザーのX(Twitter)のプロフィール文を分析し、ユーザーの属性や好みをJSONで出力してください。
-【プロフィール文】
-${safeDescription}
 
-出力フォーマット（必ずJSONのみ）:
-{
-  "attributes": ["社会人", "エンジニア"など],
-  "preferences": ["ゲーム", "酒"など]
-}`;
-      const profileAnalysis = await this.deps.gemini.analyzeUserProfile(profilePrompt);
-      const safeProfileAnalysisJson = sanitizeUntrustedPromptText(
-        JSON.stringify(profileAnalysis),
-        1000,
-        { collapseHorizontalRules: true },
+      // Route based strictly on raw user tweet + bio (without Japanese template headers biasing detection)
+      const promptLang = routePromptScript(latestTweet.text, safeDescription ? [safeDescription] : []);
+
+      const tweetContext =
+        promptLang === 'en'
+          ? `\n[Latest Tweet]\n${safeTweetText}`
+          : `\n【直近の投稿内容】\n${safeTweetText}`;
+      const attachedImages = await downloadAttachedImages(
+        latestTweet.photoUrls,
+        '[RandomEngagementUseCase] Failed to download tweet photo attachment',
+        { tweetId: latestTweet.tweetId },
       );
-      logger.info('[RandomEngagementUseCase] Profile analysis completed', {
-        userId: targetUser.id,
-        profileAnalysis,
-      });
 
-      let tweetContext = '';
-      let targetTweetId: string | undefined = undefined;
-      try {
-        const recentTweets = await this.deps.xApi.getUserTweets(targetUser.id, 5);
-        if (recentTweets.data && recentTweets.data.length > 0) {
-          const latestTweet = recentTweets.data[0];
-          targetTweetId = latestTweet.id;
-          const safeTweetText = sanitizeUntrustedPromptText(latestTweet.text, 1000, {
-            collapseHorizontalRules: true,
-          });
-          tweetContext += `\n【直近の投稿内容】\n${safeTweetText}`;
-          
-          const mediaKeys = latestTweet.attachments?.mediaKeys;
-          const mediaIncludes = recentTweets.includes?.media || [];
-          
-          const hasMedia = mediaKeys && mediaKeys.length > 0 && mediaIncludes.length > 0;
-          if (hasMedia) {
-            for (const media of mediaIncludes) {
-              if (media.type !== 'photo' || !media.url) continue;
-
-              const { buffer, mimeType } = await downloadImage(media.url);
-              const captionPrompt = `この画像に写っている状況、被写体の表情、および感情を説明するテキスト（キャプション）を生成してください。ベクトル検索のクエリとして使用するため、具体的なキーワード（場所、服の色、表情、シチュエーション）を豊富に含めた自然な日本語にしてください。途中で途切れないように、必ず完全な文章（句点で終わる）で出力してください。`;
-              const imageCaption = await this.deps.gemini.analyzeImageCaption(buffer, mimeType, captionPrompt);
-              
-              if (imageCaption) {
-                const safeImageCaption = sanitizeUntrustedPromptText(imageCaption, 1000, {
-                  collapseHorizontalRules: true,
-                });
-                tweetContext += `\n\n【ユーザーが添付した画像の内容】\n${safeImageCaption}`;
-              }
-            }
-          }
-        }
-      } catch(e) {
-        logger.error('[RandomEngagementUseCase] Failed to fetch recent tweets for random engagement', e, {
-          userId: targetUser.id,
-        });
-      }
-
-      if (!targetTweetId) {
-        logger.info('[RandomEngagementUseCase] User has no recent organic tweets to engage with. Skipping', {
-          userId: targetUser.id,
-        });
-        return { status: 'skipped', reason: 'No valid tweets to engage with' };
-      }
-
-      const detectSourceText = sanitizeUntrustedPromptText(`${safeDescription} ${tweetContext}`, 1500);
-      const detectPrompt = `このテキストは何語ですか？日本語（ローマ字表記を含む）であれば'ja'、それ以外（主に英語）であれば'en'と、2文字の言語コードのみを出力してください。\nテキスト: "${detectSourceText}"`;
-      const lang = await this.deps.gemini.detectLanguage(detectPrompt);
+      const anchoringContext =
+        promptLang === 'en'
+          ? [
+              '[Situation] Spontaneous friendly first public mention to a new follower',
+              safeDescription ? `[Target Profile] ${safeDescription}` : '',
+              tweetContext,
+            ]
+          : [
+              '【シチュエーション】フォローしてくれたフォロワーへの親しみやすい不意打ち挨拶・絡みメンション',
+              safeDescription ? `【相手プロフィール】${safeDescription}` : '',
+              tweetContext,
+            ];
 
       const { systemInstruction: systemPrompt } = await buildSystemPrompt({
         persona: this.deps.persona,
         promptContext: 'random_engagement',
-        lang,
+        lang: promptLang,
         gemini: this.deps.gemini,
-        anchoringContext: [
-          '【シチュエーション】フォローしてくれたフォロワーへの親しみやすい不意打ち挨拶・絡みメンション',
-          safeDescription ? `【相手プロフィール】${safeDescription}` : '',
-          tweetContext,
-        ],
+        anchoringContext,
+        platformGuidelines: buildMultilingualAutoDetectGuidelines(promptLang, {
+          cjkMaxChars: 130,
+          latinMaxChars: 240,
+        }),
       });
-      const userInput = `【ターゲットユーザー情報】\nユーザー名: @${safeUsername}\nプロフィール: ${safeDescription}\n分析属性: ${safeProfileAnalysisJson}\n${tweetContext}\n\n上記を踏まえて、ターゲットユーザーの最近の活動や投稿内容に言及しつつ、不意打ちで話しかける独立したメンション投稿を作成してください。`;
 
-      const structured = await this.deps.gemini.generateStructuredReply(systemPrompt, [], userInput);
+      const userInput = this.buildEngagementUserInput(
+        promptLang,
+        safeUsername,
+        safeDescription,
+        tweetContext,
+        attachedImages.length > 0,
+      );
+
+      const structured = await this.deps.gemini.generateStructuredReply({
+        systemInstruction: systemPrompt,
+        history: [],
+        userInput,
+        promptLang,
+        ...(attachedImages.length > 0 ? { attachedImages } : {}),
+        includeImageQuery: true,
+      });
+
       let finalText = structured.reply.trim();
       const thought = structured.thought;
 
-      if (!finalText.includes(`@${username}`)) {
+      if (!finalText.toLowerCase().includes(`@${username.toLowerCase()}`)) {
         finalText = `@${username}\n${finalText}`;
       }
+      finalText = truncateTwitterText(finalText, TWITTER_MAX_WEIGHTED_LENGTH);
 
       logger.info('[RandomEngagementUseCase] Generated Engagement Text', {
-        text: finalText,
+        userId: targetUser.id,
+        detectedLanguage: structured.detectedLanguage,
+        replyLength: finalText.length,
+        imageQuery: structured.imageQuery,
       });
 
       await executePostPipeline(this.deps, {
         postType: 'random_engagement',
         text: finalText,
         thought,
-        imageContext: `相手ユーザー: @${safeUsername}\nプロフィール: ${safeDescription}\n投稿コンテキスト: ${tweetContext}`,
+        imageQuery: structured.imageQuery,
       });
 
       await this.deps.firestore.updateLastListInteraction(targetUser.id);
 
       return { status: 'success', processedUser: username };
     } catch (e) {
-      logger.error('[RandomEngagementUseCase] Error in RandomEngagementUseCase.execute', e);
+      logUpstreamWarningOrError(
+        e,
+        '[RandomEngagementUseCase] Execution aborted due to upstream warning',
+        '[RandomEngagementUseCase] Error in RandomEngagementUseCase.execute',
+      );
       throw e;
     }
   }
 
+  private async fetchLatestUserTweet(userId: string): Promise<{
+    tweetId?: string;
+    text: string;
+    photoUrls: string[];
+  }> {
+    const recentTweets = await this.deps.xApi.getUserTweets(userId, 5);
+    if (!recentTweets.data || recentTweets.data.length === 0) {
+      return { text: '', photoUrls: [] };
+    }
+
+    const latestTweet = recentTweets.data[0];
+    const mediaKeys = latestTweet.attachments?.mediaKeys ?? [];
+    const mediaByKey = new Map<string, string>();
+    for (const media of recentTweets.includes?.media ?? []) {
+      if (media.mediaKey && media.type === 'photo' && media.url) {
+        mediaByKey.set(media.mediaKey, media.url);
+      }
+    }
+
+    const photoUrls: string[] = [];
+    for (const key of mediaKeys) {
+      const url = mediaByKey.get(key);
+      if (url) {
+        photoUrls.push(url);
+      }
+    }
+
+    return {
+      tweetId: latestTweet.id,
+      text: latestTweet.text,
+      photoUrls,
+    };
+  }
+
+  private buildEngagementUserInput(
+    promptLang: 'ja' | 'en',
+    safeUsername: string,
+    safeDescription: string,
+    tweetContext: string,
+    hasAttachedImages: boolean,
+  ): string {
+    if (promptLang === 'en') {
+      return `[Target Account Info]
+Username: @${safeUsername}
+Bio: ${safeDescription}
+${tweetContext}
+${hasAttachedImages ? '\n(Photo(s) are attached to the target tweet. React naturally to relevant visual details.)' : ''}
+
+Based on the context above, craft a spontaneous public mention greeting @${safeUsername} referencing their recent activity or post, along with a concise Japanese visual scene query ("imageQuery", or "" if no illustration fits).`;
+    }
+
+    return `【ターゲットユーザー情報】
+ユーザー名: @${safeUsername}
+プロフィール: ${safeDescription}
+${tweetContext}
+${hasAttachedImages ? '\n（ターゲットの直近投稿には画像が添付されています。画像の要素も踏まえて自然に言及してください。）' : ''}
+
+上記を踏まえて、ターゲットユーザーの最近の活動や投稿内容に言及しつつ、不意打ちで話しかける独立したメンション投稿と、投稿に調和するイラスト検索用の日本語クエリ（imageQuery。画像が不要な場合は空文字 ""）を生成してください。`;
+  }
+
   /**
    * Selects a non-blocked engagement target from cached followers.
-   *
-   * Strictly prioritizes followers who have never been engaged before (`lastInteraction` absent),
-   * falling back to followers whose last interaction is older than `cooldownDays` only after all
-   * non-blocked untouched followers have been exhausted.
    */
   private async selectTargetUser(
     members: Pick<XApiUser, 'id'>[],
   ): Promise<Pick<XApiUser, 'id'> | null> {
-    const interactions = await this.deps.firestore.getAllListInteractions();
-    const cooldownCutoffMs = Date.now() - this.config.cooldownDays * MS_PER_DAY;
+    const interactionsMap = await this.deps.firestore.getAllListInteractions();
+    const cooldownMs = this.config.cooldownDays * MS_PER_DAY;
+    const now = Date.now();
 
-    const untouched: Pick<XApiUser, 'id'>[] = [];
-    const cooldownEligible: Pick<XApiUser, 'id'>[] = [];
+    const untouchedCandidates: Pick<XApiUser, 'id'>[] = [];
+    const expiredCooldownCandidates: Pick<XApiUser, 'id'>[] = [];
 
-    for (const member of members) {
-      const lastInteraction = interactions.get(member.id);
+    for (const user of members) {
+      const lastInteraction = interactionsMap.get(user.id);
       if (!lastInteraction) {
-        untouched.push(member);
-      } else if (lastInteraction.getTime() <= cooldownCutoffMs) {
-        cooldownEligible.push(member);
+        untouchedCandidates.push(user);
+      } else if (now - lastInteraction.getTime() >= cooldownMs) {
+        expiredCooldownCandidates.push(user);
       }
     }
 
-    const tiers = [shuffleArray(untouched), shuffleArray(cooldownEligible)];
-    for (const candidates of tiers) {
-      for (const candidate of candidates) {
-        const userDoc = await this.deps.firestore.getUserDoc(candidate.id);
-        if (userDoc?.status !== 'BLOCKED') {
-          return candidate;
-        }
+    const prioritizedPool = [
+      ...shuffleArray(untouchedCandidates),
+      ...shuffleArray(expiredCooldownCandidates),
+    ];
+
+    for (const user of prioritizedPool) {
+      const userDoc = await this.deps.firestore.getUserDoc(user.id);
+      if (userDoc?.status !== 'BLOCKED') {
+        return user;
       }
     }
 

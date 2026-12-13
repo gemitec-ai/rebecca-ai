@@ -730,6 +730,7 @@ describe('Campaign Narrative Event Engine Unit Tests', () => {
       (deps.xApi.getTweetDetails as jest.Mock).mockResolvedValue({ data: { id: 'm1' } });
       (deps.firestore.getActiveCampaign as jest.Mock).mockResolvedValue(mockActiveCampaign);
       (deps.gemini.generateStructuredReply as jest.Mock).mockResolvedValue({
+        detectedLanguage: 'ja',
         thought: 'マスターが疲れてるみたいだからまず労おう',
         reply: 'お疲れ様！今日も大変だったね',
       });
@@ -743,17 +744,17 @@ describe('Campaign Narrative Event Engine Unit Tests', () => {
       });
 
       expect(deps.gemini.generateStructuredReply).toHaveBeenCalledWith(
-        expect.stringContaining('Rebecca is having fun on Waikiki beach.'),
-        expect.anything(),
-        expect.anything(),
-        'ja',
+        expect.objectContaining({
+          systemInstruction: expect.stringContaining('Rebecca is having fun on Waikiki beach.'),
+          promptLang: 'ja',
+        }),
       );
       // Verify Empathy Priority prompt rule was injected
       expect(deps.gemini.generateStructuredReply).toHaveBeenCalledWith(
-        expect.stringContaining('共感・ユーザーファースト（Empathy Priority）'),
-        expect.anything(),
-        expect.anything(),
-        'ja',
+        expect.objectContaining({
+          systemInstruction: expect.stringContaining('共感・ユーザーファースト（Empathy Priority）'),
+          promptLang: 'ja',
+        }),
       );
     });
   });

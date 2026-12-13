@@ -2,6 +2,9 @@
  * @fileoverview Type definitions and abstract interface contracts for News Providers.
  */
 
+import type { StructuredPersonaResponse } from '@rebecca/persona';
+import type { ProactiveBatchResult } from '../../types';
+
 /**
  * Canonical news categories supported by the proactive news feature.
  */
@@ -13,6 +16,9 @@ export const NEWS_CATEGORIES = [
   'グルメ・スイーツ',
 ] as const;
 
+/**
+ * Union type of canonical news categories supported by the proactive news feature.
+ */
 export type NewsCategory = (typeof NEWS_CATEGORIES)[number];
 
 /**
@@ -27,6 +33,9 @@ export interface NewsItem {
   category: NewsCategory;
 }
 
+/**
+ * Strategy callback selecting the target news category for an execution run.
+ */
 export type CategorySelector = () => NewsCategory;
 
 /**
@@ -47,19 +56,23 @@ export interface INewsProvider {
  * Enriched candidate news item with semantic embedding vector and original NewsItem metadata.
  */
 export interface CandidateNewsItem {
+  /** Normalized headline title used as enum constraint and persistence identifier. */
   headline: string;
+  /** 768-dimensional semantic embedding vector of the headline. */
   embedding: number[];
+  /** Original structured news item returned by the provider. */
   item: NewsItem;
 }
-
-import { ProactiveBatchResult } from '../../types';
 
 /**
  * Configuration required for proactive news usecase execution.
  */
 export interface NewsUseCaseConfig {
+  /** Lookback horizon in days for vector-based duplicate exclusion. */
   dedupLookbackDays: number;
+  /** Minimum cosine similarity threshold above which a headline is considered duplicate. */
   dedupSimilarityThreshold: number;
+  /** Canonical IANA time zone identifier for logging and prompt context. */
   timezone: string;
 }
 
@@ -69,8 +82,6 @@ export interface NewsUseCaseConfig {
  */
 export interface NewsResult extends ProactiveBatchResult {}
 
-import type { StructuredPersonaResponse } from '@rebecca/persona';
-
 /**
  * Structured output representation produced by Gemini for news posts,
  * containing the exact headline title selected from candidates constrained by enum.
@@ -79,5 +90,6 @@ import type { StructuredPersonaResponse } from '@rebecca/persona';
 export interface StructuredNewsPostResponse extends StructuredPersonaResponse {
   /** The exact headline title selected from candidates, constrained by enum. */
   readonly selectedTitle: string;
+  /** Concise Japanese visual scene description for illustration vector search, or `""` when omitted. */
+  readonly imageQuery: string;
 }
-

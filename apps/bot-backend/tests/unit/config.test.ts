@@ -12,7 +12,6 @@ describe('Config', () => {
         delete process.env.GEMINI_EMBEDDING_MODEL;
         delete process.env.GEMINI_JUDGE_MODEL;
         delete process.env.JUDGE_MODEL;
-        delete process.env.GEMINI_LANGUAGE_MODEL;
         delete process.env.RAG_MAX_MEMORIES;
         delete process.env.GLOBAL_DAILY_LIMIT;
         delete process.env.SPAM_MINUTE_LIMIT;
@@ -33,7 +32,6 @@ describe('Config', () => {
         expect(config.gemini.model).toBe('gemini-3.5-flash-lite');
         expect(config.gemini.embeddingModel).toBe('gemini-embedding-2');
         expect(config.gemini.judgeModel).toBe('gemini-3.1-flash-lite');
-        expect(config.gemini.languageModel).toBe('gemini-3.1-flash-lite');
         expect(Number(config.rag.maxMemories)).toBe(100);
         expect(Number(config.limits.globalDailyLimit)).toBe(500);
         expect(Number(config.limits.spamMinuteLimit)).toBe(3);
@@ -54,7 +52,6 @@ describe('Config', () => {
         process.env.GEMINI_MODEL = 'custom-model';
         process.env.GEMINI_EMBEDDING_MODEL = 'custom-embed';
         process.env.GEMINI_JUDGE_MODEL = 'custom-judge';
-        process.env.GEMINI_LANGUAGE_MODEL = 'custom-lang';
         process.env.RAG_MAX_MEMORIES = '50';
         process.env.GLOBAL_DAILY_LIMIT = '100';
         process.env.SPAM_MINUTE_LIMIT = '1';
@@ -75,7 +72,6 @@ describe('Config', () => {
         expect(config.gemini.model).toBe('custom-model');
         expect(config.gemini.embeddingModel).toBe('custom-embed');
         expect(config.gemini.judgeModel).toBe('custom-judge');
-        expect(config.gemini.languageModel).toBe('custom-lang');
         expect(Number(config.rag.maxMemories)).toBe(50);
         expect(Number(config.limits.globalDailyLimit)).toBe(100);
         expect(Number(config.limits.spamMinuteLimit)).toBe(1);
@@ -121,5 +117,25 @@ describe('Config', () => {
         process.env.EVOLUTION_LOOKBACK_DAYS = '9999';
         cfg = require('../../src/config/index').default;
         expect(cfg.evolution.lookbackDays).toBe(365);
+    });
+
+    it('should sanitize non-finite floats and clamp bounded floats for temperature, topP, and thresholds', () => {
+        process.env.GEMINI_TEMPERATURE = 'not-a-float';
+        process.env.GEMINI_TOP_P = '1.8';
+        process.env.IMAGE_SIMILARITY_THRESHOLD = '-0.5';
+        process.env.NEWS_DEDUP_SIMILARITY_THRESHOLD = 'Infinity';
+
+        const cfg = require('../../src/config/index').default;
+        expect(cfg.gemini.temperature).toBe(1.2);
+        expect(cfg.gemini.topP).toBe(1);
+        expect(cfg.images.similarityThreshold).toBe(0);
+        expect(cfg.news.dedupSimilarityThreshold).toBe(0.82);
+
+        jest.resetModules();
+        process.env.GEMINI_TEMPERATURE = '2.9';
+        process.env.GEMINI_TOP_P = 'invalid';
+        const cfg2 = require('../../src/config/index').default;
+        expect(cfg2.gemini.temperature).toBe(2);
+        expect(cfg2.gemini.topP).toBe(0.95);
     });
 });
