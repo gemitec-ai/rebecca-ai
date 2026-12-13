@@ -344,6 +344,7 @@ export function createProductionLoungeDependencies(
       geoPolicy,
       xOAuth2Port,
       firebaseAuthClient,
+      config.allowedXUserIds,
     ),
     accountUseCase: new LoungeAccountUseCase(
       authRepository,

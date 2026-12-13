@@ -263,6 +263,27 @@ export function loadTrialHmacKeyring(
   return { activeVersion, keys };
 }
 
+/** Parses optional comma-separated numeric X user ID allowlist strictly at startup. */
+function parseOptionalXUserIdAllowlist(
+  env: NodeJS.ProcessEnv,
+  key: string,
+): ReadonlySet<string> | undefined {
+  // TODO(#540): Migrate alpha env allowlist (LOUNGE_ALLOWED_X_USER_IDS) to a Firestore-backed dynamic invite list for Beta.
+  const raw = readOptionalEnv(env, key);
+  if (raw === undefined) {
+    return undefined;
+  }
+  const entries = raw.split(',').map((segment) => segment.trim());
+  for (const entry of entries) {
+    if (!/^\d{1,30}$/.test(entry)) {
+      throw new Error(
+        `Invalid X user ID "${entry}" in ${key}; expected comma-separated numeric X user IDs`,
+      );
+    }
+  }
+  return new Set(entries);
+}
+
 /** Complete validated Private Lounge runtime configuration. */
 export interface LoungeRuntimeEnvironmentConfig {
   readonly port: number;
@@ -314,6 +335,8 @@ export interface LoungeRuntimeEnvironmentConfig {
   readonly globalDailyTurnCap: number;
   /** Optional dedicated private GCS bucket storing user-uploaded chat thumbnails (`image/webp`). */
   readonly attachmentBucketName?: string;
+  /** Optional alpha allowlist of numeric X user IDs permitted to authenticate (`undefined` = unrestricted). */
+  readonly allowedXUserIds?: ReadonlySet<string>;
 }
 
 /**
@@ -580,6 +603,7 @@ export function loadLoungeRuntimeConfig(
   if (!isLocalEmulatorMode && !attachmentBucketName) {
     throw new Error('LOUNGE_ATTACHMENT_BUCKET_NAME is required outside local emulator mode');
   }
+  const allowedXUserIds = parseOptionalXUserIdAllowlist(env, 'LOUNGE_ALLOWED_X_USER_IDS');
 
   return {
     port: parsePositiveIntEnv(env, 'PORT', 8083),
@@ -631,5 +655,6 @@ export function loadLoungeRuntimeConfig(
     globalDailySignupCap: parsePositiveIntEnv(env, 'LOUNGE_GLOBAL_DAILY_SIGNUP_CAP', 2000),
     globalDailyTurnCap: parsePositiveIntEnv(env, 'LOUNGE_GLOBAL_DAILY_TURN_CAP', 50000),
     ...(attachmentBucketName ? { attachmentBucketName } : {}),
+    ...(allowedXUserIds ? { allowedXUserIds } : {}),
   };
 }

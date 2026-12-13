@@ -666,4 +666,124 @@ describe('X OAuth 2.0 PKCE + Firebase Custom Token Exchange', () => {
       }),
     ).rejects.toMatchObject({ statusCode: 401 });
   });
+
+  it('enforces LOUNGE_ALLOWED_X_USER_IDS across exchange, signUp, and login without minting tokens or creating users for blocked IDs', async () => {
+    const createUserWithConsent = jest.fn();
+    const findUserByUid = jest.fn().mockResolvedValue(null);
+    const authRepo: ILoungeAuthRepository = {
+      findUserByUid,
+      findUserByXUserId: jest.fn(),
+      createUserWithConsent,
+      updateUserPreferences: jest.fn(),
+      updateUserDisclaimerConsent: jest.fn(),
+      recordLoginTimestamp: jest.fn(),
+      updateUserStatus: jest.fn(),
+      revokeSession: jest.fn(),
+      deleteUser: jest.fn(),
+    };
+    const verifyBearerToken = jest.fn();
+    const authVerifier: ILoungeAuthVerifierPort = { verifyBearerToken };
+    const exchangeCodeForProfile = jest.fn();
+    const createCustomToken = jest.fn(async () => 'minted_alpha_token');
+    const firebaseIdentity: IFirebaseIdentityClient = {
+      createCustomToken,
+      verifyIdToken: jest.fn(),
+      revokeRefreshTokens: jest.fn(),
+      deleteUser: jest.fn(),
+    };
+    const geoPolicy = { phase2EeaEnabled: false, allowDefaultGeoFallback: true };
+    const clientGeo = {
+      countryCode: 'JP',
+      isEeaResident: false,
+      currency: 'JPY' as const,
+      hasTrustedGeoHeader: true,
+    };
+
+    const restrictedUseCase = new LoungeAuthUseCase(
+      authRepo,
+      authVerifier,
+      'v1.45.2',
+      1,
+      20,
+      geoPolicy,
+      { exchangeCodeForProfile },
+      firebaseIdentity,
+      new Set(['9000000001']),
+    );
+
+    // 1) Non-allowlisted X user blocked before minting custom token
+    exchangeCodeForProfile.mockResolvedValueOnce({
+      xUserId: '9000000999',
+      username: 'blocked_user',
+      name: 'Blocked User',
+    });
+    await expect(
+      restrictedUseCase.exchangeXOAuth2Code(
+        {
+          code: 'valid_code',
+          codeVerifier: VALID_VERIFIER,
+          redirectUri: 'https://lounge.example.com/auth/x/callback',
+        },
+        clientGeo,
+      ),
+    ).rejects.toMatchObject({ statusCode: 403, code: 'ALPHA_ACCESS_RESTRICTED' });
+    expect(createCustomToken).not.toHaveBeenCalled();
+
+    // 2) Allowlisted X user succeeds in custom token exchange
+    exchangeCodeForProfile.mockResolvedValueOnce({
+      xUserId: '9000000001',
+      username: 'alpha_tester',
+      name: 'Alpha Tester',
+    });
+    const allowedToken = await restrictedUseCase.exchangeXOAuth2Code(
+      {
+        code: 'valid_code_2',
+        codeVerifier: VALID_VERIFIER,
+        redirectUri: 'https://lounge.example.com/auth/x/callback',
+      },
+      clientGeo,
+    );
+    expect(allowedToken.customToken).toBe('minted_alpha_token');
+    expect(createCustomToken).toHaveBeenCalledWith(
+      'x_9000000001',
+      expect.objectContaining({ xUserId: '9000000001' }),
+    );
+
+    // 3) Defense-in-depth on signUpWithX & loginWithX
+    const nowIso = new Date().toISOString();
+    verifyBearerToken.mockResolvedValue({
+      uid: 'x_9000000999',
+      xUserId: '9000000999',
+      xHandle: '@blocked_user',
+      displayName: 'Blocked User',
+    });
+    await expect(
+      restrictedUseCase.signUpWithX(
+        {
+          idToken: 'id_token_blocked',
+          disclaimerConsent: {
+            disclaimerVersion: 1,
+            agreedToGeminiTrainingUsage: true,
+            agreedToZeroPiiProhibition: true,
+            agreedToOneWayMemoryIsolation: true,
+            agreedToNonEeaEligibility: true,
+            scrolledToBottomAt: nowIso,
+            consentedAt: nowIso,
+          },
+          language: 'ja',
+          timezone: 'Asia/Tokyo',
+        },
+        clientGeo,
+      ),
+    ).rejects.toMatchObject({ statusCode: 403, code: 'ALPHA_ACCESS_RESTRICTED' });
+    expect(createUserWithConsent).not.toHaveBeenCalled();
+
+    await expect(
+      restrictedUseCase.loginWithX(
+        { idToken: 'id_token_blocked' },
+        clientGeo,
+      ),
+    ).rejects.toMatchObject({ statusCode: 403, code: 'ALPHA_ACCESS_RESTRICTED' });
+    expect(findUserByUid).not.toHaveBeenCalled();
+  });
 });

@@ -689,6 +689,20 @@ describe('Private Lounge Config, Hybrid Quota Engine & Stripe Billing Lifecycle'
       expect(cfg.legalUrls.tosUrl).toBe('https://rebecca-ai.net/tos');
       expect(cfg.firebaseWebConfig?.projectId).toBe('proj-1');
       expect(cfg.firebaseWebConfig?.tenantId).toBe('tenant-lounge');
+      expect(cfg.allowedXUserIds).toBeUndefined();
+
+      const alphaCfg = loadLoungeRuntimeConfig({
+        ...validProdEnv,
+        LOUNGE_ALLOWED_X_USER_IDS: ' 1000000001 , 1000000002 ',
+      });
+      expect(Array.from(alphaCfg.allowedXUserIds ?? [])).toEqual(['1000000001', '1000000002']);
+
+      expect(() =>
+        loadLoungeRuntimeConfig({ ...validProdEnv, LOUNGE_ALLOWED_X_USER_IDS: '@handle_not_allowed' }),
+      ).toThrow(/Invalid X user ID/);
+      expect(() =>
+        loadLoungeRuntimeConfig({ ...validProdEnv, LOUNGE_ALLOWED_X_USER_IDS: '1000000001,' }),
+      ).toThrow(/Invalid X user ID/);
     });
   });
 

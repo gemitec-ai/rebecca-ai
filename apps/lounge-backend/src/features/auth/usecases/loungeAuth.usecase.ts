@@ -13,6 +13,7 @@ import {
 } from '../../../utils/clientGeo';
 import {
   LoungeAuthError,
+  LoungeForbiddenError,
   LoungeHttpError,
   LoungeQuotaExhaustedError,
   LoungeValidationError,
@@ -85,6 +86,7 @@ export class LoungeAuthUseCase implements ILoungeAuthUseCase {
     private readonly geoPolicy: LoungeGeoCompliancePolicy,
     private readonly xOAuth2Port?: ILoungeXOAuth2Port,
     private readonly firebaseIdentityClient?: IFirebaseIdentityClient,
+    private readonly allowedXUserIds?: ReadonlySet<string>,
   ) {}
 
   /**
@@ -120,6 +122,7 @@ export class LoungeAuthUseCase implements ILoungeAuthUseCase {
         requireNonEeaEligibility: !this.geoPolicy.phase2EeaEnabled,
       });
       const identity = await this.verifyIdentityToken(sanitized.idToken);
+      this.assertAllowedXUserId(identity.xUserId, traceHeader);
       const isEeaResident = clientGeo?.isEeaResident ?? false;
       const user = await this.authRepository.createUserWithConsent({
         uid: identity.uid,
@@ -177,6 +180,7 @@ export class LoungeAuthUseCase implements ILoungeAuthUseCase {
 
     const sanitized = parseAndValidateLoginRequest(request);
     const identity = await this.verifyIdentityToken(sanitized.idToken);
+    this.assertAllowedXUserId(identity.xUserId, traceHeader);
     const user = await this.authRepository.findUserByUid(identity.uid);
     if (!user) {
       throw new LoungeAuthError(401, 'Private Lounge user not registered');
@@ -232,6 +236,7 @@ export class LoungeAuthUseCase implements ILoungeAuthUseCase {
       throw new LoungeHttpError(503, 'X OAuth 2.0 is not configured');
     }
     const profile = await this.xOAuth2Port.exchangeCodeForProfile(request);
+    this.assertAllowedXUserId(profile.xUserId, traceHeader);
     const uid = `x_${profile.xUserId}`;
     const claims = {
       xUserId: profile.xUserId,
@@ -251,6 +256,24 @@ export class LoungeAuthUseCase implements ILoungeAuthUseCase {
 
     loungeLogger.info('Exchanged X OAuth 2.0 code for Firebase custom token', { uid }, traceHeader);
     return { customToken };
+  }
+
+  private assertAllowedXUserId(xUserId: string, traceHeader?: string): void {
+    // TODO(#540): Replace env allowlist check with Firestore-backed dynamic Beta invite lookup when scaling beyond alpha.
+    if (!this.allowedXUserIds || this.allowedXUserIds.size === 0) {
+      return;
+    }
+    if (!this.allowedXUserIds.has(xUserId)) {
+      loungeLogger.warn(
+        'Rejected Private Lounge authentication for non-allowlisted X user',
+        { xUserId },
+        traceHeader,
+      );
+      throw new LoungeForbiddenError(
+        'Private Lounge is currently limited to invited alpha testers',
+        { code: 'ALPHA_ACCESS_RESTRICTED' },
+      );
+    }
   }
 
   private async verifyIdentityToken(idToken: string): Promise<LoungeVerifiedIdentity> {
