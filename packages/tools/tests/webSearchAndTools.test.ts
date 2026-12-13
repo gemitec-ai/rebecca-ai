@@ -28,6 +28,8 @@ describe('@rebecca/tools multi-provider contracts and dialogue orchestration', (
           required: ['query'],
         },
       });
+      expect(SEARCH_WEB_TOOL_DECLARATION.description).toContain('breaking news');
+      expect(SEARCH_WEB_TOOL_DECLARATION.description).toContain('DO NOT call this tool');
     });
 
     it('invokes IWebSearchProvider or callbacks and supports custom empty-query fallback text', async () => {

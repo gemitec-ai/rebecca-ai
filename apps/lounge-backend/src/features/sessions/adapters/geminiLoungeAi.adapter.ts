@@ -88,6 +88,9 @@ function toGeminiSchemaField(field: StructuredPersonaSchemaField): Schema {
     ...(field.maxItems !== undefined ? { maxItems: String(field.maxItems) } : {}),
     ...(field.properties ? { properties } : {}),
     ...(field.required ? { required: [...field.required] } : {}),
+    ...(field.propertyOrdering && field.propertyOrdering.length > 0
+      ? { propertyOrdering: [...field.propertyOrdering] }
+      : {}),
   };
 }
 
@@ -100,6 +103,9 @@ function toGeminiObjectSchema(schemaDef: StructuredPersonaObjectSchema): Schema 
     type: Type.OBJECT,
     properties,
     required: [...schemaDef.required],
+    ...(schemaDef.propertyOrdering && schemaDef.propertyOrdering.length > 0
+      ? { propertyOrdering: [...schemaDef.propertyOrdering] }
+      : {}),
   };
 }
 

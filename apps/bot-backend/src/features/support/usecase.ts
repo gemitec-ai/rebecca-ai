@@ -13,6 +13,7 @@ import { sanitizeUntrustedPromptText } from '@rebecca/memory';
 import { AppDependencies } from '../../types';
 import { publishPost } from '../../core/postPublisher';
 import { buildSystemPrompt } from '../../core/contextInjector';
+import { logUpstreamWarningOrError } from '../../utils/httpError';
 import { logger } from '../../utils/logger';
 import { sanitizeSupporterName } from './sanitizer';
 import { ISupportRepository, SupportRepository } from './repository';
@@ -36,7 +37,7 @@ export class SupportTaskUseCase {
     private readonly config: SupportConfig,
     repository?: ISupportRepository,
   ) {
-    this.repository = repository || new SupportRepository(deps.firestore);
+    this.repository = repository ?? new SupportRepository(deps.firestore);
   }
 
   /**
@@ -87,9 +88,11 @@ export class SupportTaskUseCase {
     try {
       const timelineSummary = await this.deps.firestore.getTimelineSummary();
       const extendedPrompt = await this.deps.firestore.getExtendedPrompt();
-      const safeNameForPrompt = sanitizeUntrustedPromptText(safeName, this.config.maxNameLength, {
-        collapseHorizontalRules: true,
-      });
+      const safeNameForPrompt = sanitizeUntrustedPromptText(
+        safeName,
+        Math.max(this.config.maxNameLength, safeName.length),
+        { collapseHorizontalRules: true },
+      );
       const safeItemLabel = sanitizeUntrustedPromptText(transaction.itemLabel, 120, {
         collapseHorizontalRules: true,
       });
@@ -151,12 +154,12 @@ ${safeTimelineSummary || '（特記事項なし）'}
       );
 
       const cleanReplyBody = geminiResponse.replyBody.trim();
-      const finalText = `${cleanReplyBody}\n\n── Official Supporters\n${this.config.officialPortalUrl}\n${defaultHashtag}`;
+      const hashtagLine = defaultHashtag ? `\n${defaultHashtag}` : '';
+      const finalText = `${cleanReplyBody}\n\n── Official Supporters\n${this.config.officialPortalUrl}${hashtagLine}`;
 
       // Support appreciation tweets omit media so X renders the Official Portal OGP card.
       const publishResult = await publishPost(this.deps, {
         text: finalText,
-        context: transaction.itemLabel,
         attachImage: false,
       });
 
@@ -181,7 +184,7 @@ ${safeTimelineSummary || '（特記事項なし）'}
       logger.info('[SupportTaskUseCase] Successfully posted support appreciation tweet', {
         transactionId,
         tweetId: publishResult.tweetId,
-        safeName,
+        isNameSanitized,
         attachedMedia: publishResult.attachedMedia,
       });
 
@@ -196,9 +199,12 @@ ${safeTimelineSummary || '（特記事項なし）'}
       };
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
-      logger.error('[SupportTaskUseCase] Failed to post support appreciation tweet', error, {
-        transactionId,
-      });
+      logUpstreamWarningOrError(
+        error,
+        '[SupportTaskUseCase] Upstream warning while posting support appreciation tweet',
+        '[SupportTaskUseCase] Failed to post support appreciation tweet',
+        { transactionId },
+      );
 
       await this.repository.updateTransaction(transactionId, {
         status: 'failed',

@@ -2,6 +2,8 @@ import { sanitizeUntrustedPromptText } from '@rebecca/memory';
 import { AppDependencies } from '../../types';
 import { executePostPipeline } from '../../core/postPipeline';
 import { buildSystemPrompt } from '../../core/contextInjector';
+import { logUpstreamWarningOrError } from '../../utils/httpError';
+import { appendDefaultHashtagWithinLimit } from '../../utils/text';
 import {
   INewsProvider,
   NewsResult,
@@ -140,6 +142,7 @@ ${safeExtendedPrompt ? `\n【拡張ペルソナ・近況】\n${safeExtendedPromp
 - ニュースの単なる要約や事実紹介だけで完結させないこと。話題に対する独自の着眼点や意見を簡潔に述べた上で、読み手が思わずリプライしたくなる具体的な問いかけ（2択の提示や具体的な選択への問いなど）を末尾に必ず含めること。
 - 曖昧な質問（例: 「どう思いますか？」）は避け、読み手が即座に答えやすい具体的な問いかけとすること。
 - selectedTitle には選定したニュースの【見出しタイトル】を出力すること。
+- imageQuery には本投稿に添える${personaName}のイラスト情景（「場所・動作/衣装・表情/雰囲気」を含む20〜40文字の日本語、不要時は ""）を出力すること。
 ${defaultHashtag ? `- ハッシュタグ（${defaultHashtag} 等）はシステムが自動付与するため、本文中には絶対に含めないでください。` : ''}`;
 
       const candidateHeadlines = candidateNews.map((c) => c.headline);
@@ -148,15 +151,8 @@ ${defaultHashtag ? `- ハッシュタグ（${defaultHashtag} 等）はシステ�
         newsPrompt,
         candidateHeadlines,
       );
-      let postText = structuredPost.reply;
+      const postText = appendDefaultHashtagWithinLimit(structuredPost.reply, defaultHashtag);
       const thought = structuredPost.thought;
-
-      if (defaultHashtag) {
-        const hashtag = `\n${defaultHashtag}`;
-        if (postText.length + hashtag.length <= 140) {
-          postText += hashtag;
-        }
-      }
 
       logger.info('[ProactiveNewsUseCase] Generated Post', { postText });
       logger.info('[ProactiveNewsUseCase] Selected News Title', {
@@ -184,16 +180,17 @@ ${defaultHashtag ? `- ハッシュタグ（${defaultHashtag} 等）はシステ�
       if (chosenEmbedding.length === 0) {
         chosenEmbedding = await this.deps.gemini.generateEmbedding(matchedNews.headline);
       }
-
-      const matchedSafeTitle = sanitizeUntrustedPromptText(matchedNews.headline, 300, {
-        collapseHorizontalRules: true,
-      });
+      if (chosenEmbedding.length === 0) {
+        throw new Error(
+          `[ProactiveNewsUseCase] Failed to obtain embedding for selected headline "${newsTitle}".`,
+        );
+      }
 
       const pipelineResult = await executePostPipeline(this.deps, {
         postType: 'news',
         text: postText,
         thought,
-        imageContext: `ニュース見出し: ${matchedSafeTitle}\nタイムライン状況: ${safeTimelineSummary}`,
+        imageQuery: structuredPost.imageQuery,
         metadata: {
           newsTitle,
           newsEmbedding: chosenEmbedding,
@@ -206,7 +203,11 @@ ${defaultHashtag ? `- ハッシュタグ（${defaultHashtag} 等）はシステ�
         attachedMedia: pipelineResult.attachedMedia,
       };
     } catch (e) {
-      logger.error('[ProactiveNewsUseCase] Error in ProactiveNewsUseCase', e);
+      logUpstreamWarningOrError(
+        e,
+        '[ProactiveNewsUseCase] Upstream warning',
+        '[ProactiveNewsUseCase] Error in ProactiveNewsUseCase',
+      );
       throw e;
     }
   }

@@ -1,27 +1,13 @@
-import { LOUNGE_SUPPORTED_LANGUAGES, type LoungeLanguage } from '@rebecca/types';
+import { isSupportedDialogueLanguage } from '@rebecca/prompt';
+import type { LoungeLanguage } from '@rebecca/types';
 import { LoungeValidationError } from './errors';
-
-/** Human-readable language directive labels shared across Lounge prompt synthesis and locale rules. */
-export const LOUNGE_LANGUAGE_LABELS: Readonly<Record<LoungeLanguage, string>> = {
-  ja: 'Japanese (日本語)',
-  en: 'English',
-  de: 'German (Deutsch)',
-  pt: 'Portuguese (Português)',
-  es: 'Spanish (Español)',
-  'zh-HK': 'Traditional Chinese with Hong Kong Cantonese nuance (繁體中文・香港)',
-  vi: 'Vietnamese (Tiếng Việt)',
-  th: 'Thai (ภาษาไทย)',
-};
 
 const ISO_DATE_TIME_PATTERN =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
 
 /** Type predicate narrowing untrusted strings to an allowlisted `LoungeLanguage`. */
 export function isSupportedLoungeLanguage(value: unknown): value is LoungeLanguage {
-  return (
-    typeof value === 'string' &&
-    LOUNGE_SUPPORTED_LANGUAGES.some((allowed) => allowed === value)
-  );
+  return isSupportedDialogueLanguage(value);
 }
 
 /**

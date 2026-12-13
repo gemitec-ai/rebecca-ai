@@ -17,11 +17,11 @@
 - **画像ストレージ**: Cloud Storage (GCS)
 - **定期バッチ処理**: Cloud Scheduler
 - **LLMエンジン**: 
-  - メイン会話・記憶統合・キーワード推論: Gemini 3.5 Flash Lite（Thinking Level: `MEDIUM`, Temperature: `1.20`, Top-P: `0.95`）
+  - メイン会話・記憶統合・1パス `imageQuery` 生成・インライン画像認識: Gemini 3.5 Flash Lite（Thinking Level: `MEDIUM`, Temperature: `1.20`, Top-P: `0.95`, 構造化出力 `maxOutputTokens: 8192`）
   - Web検索グラウンディング (Google Search Grounding): Gemini 3.5 Flash-Lite (`GEMINI_SEARCH_MODEL`)
   - ニュース投稿構造化: Gemini 3.5 Flash Lite
-  - 画像認識 (Vision): Gemini 3.5 Flash Lite
-  - 言語判定・安全性監査 (LLM-as-a-Judge): Gemini 3.1 Flash Lite
+  - 画像認識フォールバック（アセット一括登録・親投稿キャッシュ遅延補完）: Gemini 3.5 Flash Lite
+  - 安全性監査 (LLM-as-a-Judge)・一括バッチ画像整合審査: Gemini 3.1 Flash Lite
   - ベクトル化処理: gemini-embedding-2
 - **連携API**: X (Twitter) API v2 (ライブラリ: `@xdevplatform/xdk`)
 
@@ -51,7 +51,7 @@ Bot実行基盤 (`bot-backend`) は、Cloud SchedulerやBFFトリガーから呼
 | `/batch/soliloquy-post` | `GET` | 21:00 (毎日) | 180秒 | タイムライン要約、自己進化プロンプト、時間帯を反映した自律独り言ポストを生成・投稿。 |
 | `/batch/asset-embeddings` | `GET` | 03:30, 09:30, 15:30, 21:30 (計4回/日) | 300秒 | アップロードされた画像のうち、埋め込み未生成の画像アセットに対してベクトルをバッチ自己修復生成。 |
 | `/batch/campaign-post` | `GET` | 毎時00分 (1時間刻み) | 180秒 | **キャンペーン投稿バッチ**: 進行中キャンペーンの当日スロットを判定し、世界観・演出ヒントに基づいたストーリー投稿をXへ自動パブリッシュ。 |
-| `/worker/reply` | `POST` | Cloud Tasks (1〜3分遅延) | - | メンションへの返信文（`{ thought, reply }`）を生成し、Xへ投稿。 |
+| `/worker/reply` | `POST` | Cloud Tasks (1〜3分遅延) | - | 1パス8言語構造化生成（`{ detectedLanguage, thought, reply, imageSummary? }`）で返信文を生成し、Xへ投稿。 |
 
 ## 2. キャラクター仕様・ペルソナ (Persona Specification)
 レベッカは **Gemitec** 製の自律型パーソナルAI（フラッグシップ機「**Unit-001**」）という公式設定のキャラクターです。
@@ -74,20 +74,21 @@ Bot実行基盤 (`bot-backend`) は、Cloud SchedulerやBFFトリガーから呼
 - **動的Few-Shotペルソナアンカー (Dynamic Few-Shot Anchoring)**:
   - 120パターンの状況別マスターデータ（状況、内省、行動指針、発話例）を内包。
   - ユーザーの入力テキストのベクトルとトリガーの埋め込みベクトルのコサイン類似度に基づき、関連性の高い上位3パターンを抽出してシステムプロンプトに動的注入します。
-- **構造化出力 (Structured Internal Monologue & Reply)**:
-  - Gemini APIの Structured Outputs (`{ thought, reply }`) を使用して、キャラクターとしての本音と思考過程 (`thought`) と実際の返答 (`reply`) を同時に生成。
-  - X（Twitter）には `reply` のみを出力し、Firestoreには `thought` も含めて記録することで、管理画面での分析や将来のモデル進化に活用します。
-- **Xプラットフォーム制約（リプライ時のみ適用）**: 
+- **構造化出力・8言語1パス判定 (Structured Internal Monologue, Multilingual Auto-Detect & Reply)**:
+  - Gemini API の Structured Outputs (`{ detectedLanguage, thought, reply, imageQuery?, imageSummary? }`) を使用し、`@rebecca/prompt` のゼロコールUnicodeスクリプト事前ルーター (`routePromptScript`) と `detectedLanguage` 先頭配置スキーマにより、8言語（`ja` / `en` / `de` / `pt` / `es` / `zh-HK` / `vi` / `th`、未対応言語は `en` 統一）で1回生成します。Bot・Lounge 共通ルールとして、内省（`thought`）はベースプロンプト言語（日本語会話では `ja`、それ以外は性別中立の `en`）、返答（`reply`）は対象言語のみで厳格に出力します。
+  - ユーザーやエンゲージ対象の添付画像は別LLMを挟まず当ターンでマルチモーダル入力し、`imageSummary` を記憶・ログへ保存します。また RAG 検索はクエリ書き換えLLMを廃し、直近会話ウィンドウを直接ベクトル化して高速・高精度に取得します。
+  - X（Twitter）には `reply` のみを投稿し、Firestore には `thought` や `imageSummary` を記録して分析やメモリ進化に活用します。
+- **Xプラットフォーム制約（リプライ時のみ適用）**:
   1. URLの出力禁止
-  2. 【重要】130文字以内の短文・テンポ感の維持
+  2. 【重要】文字数・テンポ感の維持（1〜2文のテンポよい短さで、日本語・広東語 `ja`/`zh-HK` は110文字以内、ラテン・タイ文字圏 `en`/`de`/`pt`/`es`/`vi`/`th` は150文字以内。なお `search_web` 使用時の英語回答もテンポ良く簡潔に保つ）
   3. 過度な性表現・R-18・過激な肉体的スキンシップの拒否（公開SNSであることを理由に可愛く毅然と拒否）
   4. お疲れ・疲弊検知時は、一切の建前を無視した1200%全肯定の激甘擁護モードへ移行
-  5. 言語判定により、英語ユーザーにはネイティブなEnglish Slangでギャルを表現する。
+  5. 共有マルチリンガルポリシー（`@rebecca/prompt`）により、全8言語で性別中立性とキャラクターの口調を維持する。
 - **1対1プライベート対話コンテキスト（`chat`）**:
   - X（Twitter）の公開SNS制約（130文字制限、過度な防衛バリア等）を課さず、親愛と包容力に満ちた1対1の対話を行うためのコンテキスト。
   - 対話履歴（Contents）の往復ペア単位での認識と、RAGエピソード記憶の自然な統合、テンポの良い返答目安（100〜180文字）を規定。
 - **汎用Web検索グラウンディング（`search_web`）**:
-  - ユーザーから質問や調査を依頼された場合、または客観的事実や最新情報の確認が必要な場合に自動でGoogle Search Groundingツール（`search_web`）を呼び出し、正確な事実を確認した上でスマートに返答する。グラウンディング検索には検索モデル（`GEMINI_SEARCH_MODEL` / `gemini-3.5-flash-lite`）を使用し、クォータ制約やモデル特性に応じた高精度な情報収集を行う。
+  - ユーザーから質問や調査を依頼された場合、または最新時事・天気・価格・客観的事実の確認が必要な場合のみ自動でGoogle Search Groundingツール（`search_web`）を呼び出し、日常の挨拶・雑談・翻訳・内部メタデータ生成では呼び出さず直接応答します（また検索クォータ超過・一時エラー時は障害分離して返信処理を継続）。検索には設定モデル（`GEMINI_SEARCH_MODEL` / `gemini-3.5-flash-lite`）を使用します。
 
 ## 3. 機能一覧 (Feature List)
 1. **自動リプライ機能 (Mention Polling & Reply Worker)**
@@ -95,15 +96,15 @@ Bot実行基盤 (`bot-backend`) は、Cloud SchedulerやBFFトリガーから呼
 2. **ステルスオンボーディング機能 (Stealth Onboarding)**
    - レベッカを新規フォローしたユーザーを自動で「特別扱い」リストに追加する。
 3. **ランダムエンゲージメント機能 (Random Engagement)**
-   - 「特別扱い」リストのメンバーからランダムにユーザーを選び、プロフィールを分析した上で不意打ちのメンションを1回だけ送る。
+   - 「特別扱い」リストのメンバーからユーザーを選び、最新の公開プロフィール文（`safeDescription`）と添付画像を1パスの8言語マルチモーダル構造化出力（`imageQuery` 含む）で処理し、不意打ちのメンションを送る。
 4. **記憶統合・ドリーミング (Dreaming Batch)**
    - 日々の会話ログ（Episodic Buffer）を統合し、ユーザーごとの長期記憶（Core Profile）を自動更新する。ユーザー間の連続呼び出しによるGemini APIレートリミット（15 RPM）枯渇を防ぐため、ユーザー処理間に4,500msのスロットリングを導入。個別ユーザーの処理失敗が他ユーザーに波及しないトランザクション隔離と部分成功（partial_success）のステータス管理を実施。
 5. **自己内省・タイムライン要約 (Self-Reflection Batch)**
    - タイムライン全体の投稿からレベッカ自身の最新の関心・文脈（Layer 2 Timeline Summary）を抽出し、`system/persona.timeline_summary` を更新。Fail-Fast設計を採用し、Geminiのクォータ枯渇や空文字生成時には既存の要約を空文字で破壊的に上書きせず、明示的にエラーを送出して処理を中断・保護する。
 6. **自己進化機能 (Evolution Batch)**
    - 全ユーザーの会話トレンドを分析し、より寄り添えるようにプロンプト（集合無意識トレンド）を自己アップデートする。
-7. **ニュース自発投稿機能 (Proactive News Post & Image Re-ranking)**
-   - ニュースを取得し、ギャル視点での意見を生成。投稿内容に合った画像をベクトル検索（類似度閾値 `IMAGE_SIMILARITY_THRESHOLD`）および LLM-as-a-Judge Re-ranking (`verifyImageRelevance`) で判定し、適切な画像のみを添付。無関係な画像の場合はテキストのみで投稿する。
+7. **自発投稿・一括画像選定機能 (Proactive Posts & Single-Batch Image Selection)**
+   - ニュース取得・独り言・記念日・ランダム絡みの本文生成と同時に `imageQuery` を1パスで生成し、類似度閾値（`IMAGE_SIMILARITY_THRESHOLD`）以上のイラスト上位3件を1回の構造化バッチ判定（`selectRelevantImageCandidate`）で評価・選定し、適合画像がない場合はテキストのみで投稿する。
 8. **ダイナミックレートリミット (Dynamic Rate Limit)**
    - API制限を超過しないよう、Daily Active Users (DAU) に応じて1ユーザーあたりの1日の返信上限を動的に変動。さらに1ユーザーあたり1日最大5件のハードリミット（`USER_DAILY_LIMIT`）で上限を厳格化。Firestoreのトランザクションを用いて堅牢に管理します。
 9. **システム記憶レイヤー管理 (System Memory Layers)**
@@ -154,7 +155,7 @@ Xタイムラインへ投稿された自発ポスト・キャンペーンポス�
 - **Document ID**: 自動採番UIDまたはポストID
 - **Format** (`TimelinePost`):
   - `tweetId` (String - Optional): X Status ID
-  - `text` (String): 投稿本文（140文字以内）
+  - `text` (String): 投稿本文（X 重み付き上限 `280` 以内：CJK 自発・返信は `140` 文字以内、非 CJK エンゲージは最大 `240` 文字）
   - `thought` (String - Optional): ペルソナの思考・内省プロセス
   - `postType` (`'soliloquy' | 'news' | 'anniversary' | 'random_engagement' | 'campaign'`): 投稿種別
   - `status` (`'SUCCESS' | 'FAILED' | 'PENDING'`): 投稿状態
@@ -183,7 +184,7 @@ Xタイムラインへ投稿された自発ポスト・キャンペーンポス�
 - **Format** (`RagMemory`):
   - `userId` (String): ユーザーID
   - `text` (String): 会話のエピソード要約テキスト
-  - `embedding` (Array of Numbers): 768次元埋め込みベクトル (`text-embedding-004`)
+  - `embedding` (Array of Numbers): 768次元埋め込みベクトル (`gemini-embedding-2`)
   - `timestamp` (String - ISO 8601): 生成日時
 
 ### Collection: `images`
@@ -288,9 +289,9 @@ Cloud Functions用 Eventarc イベント重複実行防止ログ。
 1. 定期バッチとしてエンドポイントがトリガーされる。
 2. Firestoreの `processed_followers` キャッシュ（`getListMembersFromCache`）から全フォロワー候補を取得し、`list_interaction_history`（一括取得 `getAllListInteractions`）と照合する。
 3. `BLOCKED` ユーザーを除外しつつ、**未交流（履歴なし）のフォロワーを最優先**でランダム選出し、非ブロック未交流者が全員完了した場合のみクールダウン期間（`RANDOM_ENGAGEMENT_COOLDOWN_DAYS`、デフォルト **365日**）を経過したフォロワーへフォールバックする。
-4. 対象者のプロフィール文、および**直近のツイート（画像が添付されていればGemini Visionで内容も解析）**をX APIで取得し、Geminiに総合的に分析させる（趣味、属性、最近の活動など）。
-5. 分析結果と直近のタイムライン状況をもとに `random_engagement` 用の不意打ちコンテキストプロンプトを構築し、メンション文章を生成。
-6. 対象者の最新ツイートを「引用/リプライ」するのではなく、API制限を回避するため、文脈を含めた**独立した新規ツイート（@メンション付き）**としてXへ投稿し、対象者の `list_interaction_history` を更新して完了。
+4. 対象者のプロフィール文、および直近のツイート（最新投稿に一致する写真メディアを含む）をX APIで取得し、事前の文字種ルーター（`routePromptScript`）でベース言語を判定する。
+5. 動的アンカーを伴う `random_engagement` システムプロンプトを構築し、添付写真をそのまま `generateStructuredReply` へ渡して1パスで `{ detectedLanguage, thought, reply, imageQuery }` を生成する。
+6. `imageQuery` が空でなければ埋め込み検索上位3件を一括バッチ審査（`selectRelevantImageCandidate`）して最適画像を添え、**独立した新規ツイート（@メンション付き）**として投稿し、`list_interaction_history` を更新する。
 
 ### 5.4 自己内省バッチ (Self-Reflection Flow)
 1. 毎日深夜4時05分（JST）に Cloud Scheduler (`rebecca-self-reflection-batch`) が起動（04:00のタイムライン同期バッチ完了後に実行）。
@@ -310,8 +311,8 @@ Cloud Functions用 Eventarc イベント重複実行防止ログ。
 3. **ベクトル重複排除（RAG化）**: 過去48時間以内の投稿ニュースの埋め込みベクトル（`newsEmbedding`）を取得し、新規ヘッドラインとのコサイン類似度（`cosineSimilarity >= 0.82`）を計算して既出トピックを前段で完全除外。
 4. **自律独り言モードへのフォールバック**:
    - 重複除外後の新鮮な記事が0件の場合（または独立した独り言スロット `/batch/soliloquy-post` 実行時）、レベッカ自身の記憶（`timelineSummary`）、自己進化（`extendedPrompt`）、時間帯（朝・昼・夕・夜・深夜）を反映した「日常の独り言・思考つぶやき」を自動生成。
-5. **ニュース投稿**: 新鮮な記事が存在する場合、Geminiにニュースを選ばせ、「タイムライン用」のプロンプトでギャル視点のポスト文を生成。
-6. 生成された文から画像検索用クエリを推論し、Firestoreの `images` コレクションから意味的に合致する画像をベクトル検索（KNN）で取得。
+5. **自発投稿・ニュース・記念日生成**: 単一の構造化生成（`generateStructuredNewsPost` / `generateStructuredTimelinePostWithImageQuery`）で `thought`・`reply`（ニュース時は `selectedTitle` も含む）とイラスト検索用 `imageQuery` を同時に生成する。
+6. `imageQuery` が空文字でなければ `gemini-embedding-2` でベクトル検索（上位3件）を実行し、1回のバッチ画像審査（`selectRelevantImageCandidate`）で適合する1枚を選定してGCSから取得する。
 7. 該当画像があればGCSから取得してXにアップロードし、テキストと共に投稿。`timeline_history` に `postType`、`newsTitle`、`newsEmbedding` を保存する。
 
 ### 5.7 キャンペーン自発ポスト & リプライ連動フロー (Campaign Narrative Flow)

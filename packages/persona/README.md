@@ -26,7 +26,7 @@ The module exports the persona definition, structured metadata, and helper utili
 - **`REBECCA_METADATA` / `rebeccaPersona`**: Strongly typed `PersonaMetadata` object and canonical Rebecca persona definition for direct programmatic access without string parsing.
 - **`getActivePersona(id?: string)`**: Resolves the active `IPersonaDefinition` implementation (e.g. `rebeccaPersona`), exposing `getCoreIdentityPrompt`, `composePrompt`, `getDreamingPrompt`, `formatAbsenceInstruction`, `findTopPatterns`, and `buildFewShotPrompt`.
 - **`findTopPersonaPatterns` / `buildPersonaFewShotPrompt`**: Dynamic few-shot anchoring utilities consumed by `@rebecca/prompt`.
-- **`createStructuredPersonaSchema` / `PERSONA_RESPONSE_SCHEMA` / `parsePersonaJsonObject` / `parsePersonaResponse`**: Unified Honne & Tatemae Structured Outputs schema builder (`{ thought, reply }`) and resilient JSON parsing.
+- **`createStructuredPersonaSchema` / `PERSONA_RESPONSE_SCHEMA` / `parsePersonaJsonObject` / `parsePersonaResponse`**: Unified Honne & Tatemae Structured Outputs schema builder (`{ thought, reply }`, supporting optional extensions and explicit Gemini `propertyOrdering` alignment) and resilient JSON parsing.
 
 ---
 

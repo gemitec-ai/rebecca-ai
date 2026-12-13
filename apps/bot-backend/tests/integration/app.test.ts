@@ -52,17 +52,28 @@ jest.mock('../../src/services/firestore', () => ({
 
 jest.mock('../../src/services/gemini', () => {
     const mock = {
-        generateStructuredReply: jest.fn().mockResolvedValue({ thought: '内省モック', reply: 'Mock AI Reply' }),
-        verifyImageRelevance: jest.fn().mockResolvedValue(true),
-        generateSearchQuery: jest.fn().mockResolvedValue('Mock Query'),
+        generateStructuredReply: jest.fn().mockResolvedValue({
+            detectedLanguage: 'ja',
+            thought: '内省モック',
+            reply: 'Mock AI Reply',
+        }),
+        selectRelevantImageCandidate: jest.fn().mockResolvedValue(0),
         generateEmbedding: jest.fn().mockResolvedValue([0.1, 0.2, 0.3]),
-        detectLanguage: jest.fn().mockResolvedValue('ja'),
-        generateStructuredNewsPost: jest.fn().mockResolvedValue({ selectedTitle: 'Test News Headline', thought: 'ニュース思考', reply: 'Mock News Post' }),
+        generateStructuredNewsPost: jest.fn().mockResolvedValue({
+            selectedTitle: 'Test News Headline',
+            thought: 'ニュース思考',
+            reply: 'Mock News Post',
+            imageQuery: 'Mock Query',
+        }),
         generateStructuredTimelinePost: jest.fn().mockResolvedValue({ thought: '独り言思考', reply: 'Mock Soliloquy Post' }),
+        generateStructuredTimelinePostWithImageQuery: jest.fn().mockResolvedValue({
+            thought: '独り言思考',
+            reply: 'Mock Soliloquy Post',
+            imageQuery: 'Mock Query',
+        }),
         analyzeUserProfile: jest.fn().mockResolvedValue({ attributes: ['test'] }),
-        inferImageSearchQuery: jest.fn().mockResolvedValue('Mock Query'),
         generateEvolutionPrompt: jest.fn().mockResolvedValue('Mock Prompt'),
-        auditEvolutionPrompt: jest.fn().mockResolvedValue({ isSafe: true }),
+        auditEvolutionPrompt: jest.fn().mockResolvedValue({ pass: true }),
         generateTimelineSummary: jest.fn().mockResolvedValue('Mock Summary'),
         generateDreaming: jest.fn().mockResolvedValue({}),
         analyzeImageCaption: jest.fn().mockResolvedValue('Mock image caption'),
@@ -288,7 +299,6 @@ describe('Integration Tests', () => {
                 text: '@rebecca_ai Hello',
                 authorId: 'user_1'
             };
-            (gemini.detectLanguage as jest.Mock).mockResolvedValueOnce('en');
             const response = await request(app)
                 .post('/worker/reply')
                 .set('x-worker-secret', 'test_secret')
@@ -300,8 +310,9 @@ describe('Integration Tests', () => {
             expect(gemini.generateStructuredReply).toHaveBeenCalled();
             
             const generateStructuredReplyCalls = (gemini.generateStructuredReply as jest.Mock).mock.calls;
-            const lastCall = generateStructuredReplyCalls[generateStructuredReplyCalls.length - 1];
-            expect(lastCall[0]).toContain('developed by Gemitec.'); // BASE_SYSTEM_PROMPT_EN starts or contains this
+            const lastCallArg = generateStructuredReplyCalls[generateStructuredReplyCalls.length - 1][0];
+            expect(lastCallArg.promptLang).toBe('en');
+            expect(lastCallArg.systemInstruction).toContain('developed by Gemitec.'); // BASE_SYSTEM_PROMPT_EN starts or contains this
 
             // Check if reply was posted
             expect(xApi.replyToMention).toHaveBeenCalledWith('12345', 'Mock AI Reply');
@@ -450,6 +461,7 @@ describe('Integration Tests', () => {
                 selectedTitle: 'Test News Headline',
                 thought: 'ニュース思考',
                 reply: 'Mock News Post',
+                imageQuery: 'ニュースを見る姿',
             });
             (xApi.tweet as jest.Mock).mockResolvedValueOnce({ data: { id: 'mock_tweet_id' } });
             
@@ -462,16 +474,17 @@ describe('Integration Tests', () => {
 
         it('should execute alternate soliloquy post and return 200 when news is skipped (no headlines)', async () => {
             mockGetNews.mockResolvedValueOnce([]);
-            (gemini.generateStructuredTimelinePost as jest.Mock).mockResolvedValueOnce({
+            (gemini.generateStructuredTimelinePostWithImageQuery as jest.Mock).mockResolvedValueOnce({
                 thought: 'ニュースないから独り言',
                 reply: 'Mock Soliloquy Alternate Post',
+                imageQuery: '',
             });
             (xApi.tweet as jest.Mock).mockResolvedValueOnce({ data: { id: 'mock_tweet_id' } });
 
             const response = await request(app).get('/batch/news-post').set('x-batch-secret', 'test_secret');
 
             expect(response.status).toBe(200);
-            expect(gemini.generateStructuredTimelinePost).toHaveBeenCalled();
+            expect(gemini.generateStructuredTimelinePostWithImageQuery).toHaveBeenCalled();
             expect(xApi.tweet).toHaveBeenCalledWith(expect.stringContaining('Mock Soliloquy Alternate Post'), expect.any(Object));
         }, 15000);
 
@@ -484,7 +497,7 @@ describe('Integration Tests', () => {
             expect(response.body).toEqual({
                 error: 'Internal Server Error',
             });
-            expect(gemini.generateStructuredTimelinePost).not.toHaveBeenCalled();
+            expect(gemini.generateStructuredTimelinePostWithImageQuery).not.toHaveBeenCalled();
         }, 15000);
     });
 
@@ -493,21 +506,22 @@ describe('Integration Tests', () => {
             require('../../src/config').default.batchSecret = 'test_secret';
         });
         it('should process soliloquy-post successfully', async () => {
-            (gemini.generateStructuredTimelinePost as jest.Mock).mockResolvedValueOnce({
+            (gemini.generateStructuredTimelinePostWithImageQuery as jest.Mock).mockResolvedValueOnce({
                 thought: '独り言思考',
                 reply: 'Mock Soliloquy Post',
+                imageQuery: '',
             });
             (xApi.tweet as jest.Mock).mockResolvedValueOnce({ data: { id: 'mock_tweet_soliloquy' } });
 
             const response = await request(app).get('/batch/soliloquy-post').set('x-batch-secret', 'test_secret');
 
             expect(response.status).toBe(200);
-            expect(gemini.generateStructuredTimelinePost).toHaveBeenCalled();
+            expect(gemini.generateStructuredTimelinePostWithImageQuery).toHaveBeenCalled();
             expect(xApi.tweet).toHaveBeenCalledWith(expect.stringContaining('Mock Soliloquy Post'), expect.any(Object));
         }, 15000);
 
         it('should return 500 Internal Server Error when soliloquy generation fails', async () => {
-            (gemini.generateStructuredTimelinePost as jest.Mock).mockRejectedValueOnce(
+            (gemini.generateStructuredTimelinePostWithImageQuery as jest.Mock).mockRejectedValueOnce(
                 new Error('Gemini API returned empty structured response or content was filtered'),
             );
 
@@ -547,14 +561,24 @@ describe('Integration Tests', () => {
         });
         it('should process random engagement successfully', async () => {
             (firestore.getListMembersFromCache as jest.Mock).mockResolvedValueOnce([{ id: 'target_1' }]);
-            (gemini.generateStructuredReply as jest.Mock).mockResolvedValueOnce({ thought: '内省モック', reply: 'Mock Engagement Reply' });
+            (gemini.generateStructuredReply as jest.Mock).mockResolvedValueOnce({
+                detectedLanguage: 'en',
+                thought: '内省モック',
+                reply: 'Mock Engagement Reply',
+                imageQuery: '',
+            });
 
             const response = await request(app).get('/batch/random-engagement').set('x-batch-secret', 'test_secret');
 
             expect(response.status).toBe(200);
             expect(firestore.getListMembersFromCache).toHaveBeenCalled();
-            // xApi.tweet is used for engagement (posting to target)
-            expect(xApi.tweet).toHaveBeenCalled();
+            expect(xApi.tweet).toHaveBeenCalledWith(
+                expect.stringContaining('Mock Engagement Reply'),
+                { mediaIds: [] },
+            );
+            expect(firestore.saveTimelinePost).toHaveBeenCalledWith(
+                expect.objectContaining({ postType: 'random_engagement' }),
+            );
         });
     });
 

@@ -1,17 +1,28 @@
 import { AppDependencies, PostType, PollData, PollResultStatus } from '../types';
 import { publishPost, PublishPostResult } from './postPublisher';
 
+/**
+ * Input parameters for executing the unified timeline post pipeline.
+ */
 export interface ExecutePostPipelineParams {
+  /** Canonical category of the timeline post being published. */
   postType: PostType;
+  /** Final sanitized text to post to X and persist. */
   text: string;
+  /** Private internal monologue paired with the post. */
   thought?: string;
-  imageContext?: string;
+  /** Inline illustration search query generated alongside the post (`""` skips image attachment). */
+  imageQuery?: string;
+  /** Whether to evaluate and attach a matching illustration. Defaults to `true`. */
   attachImage?: boolean;
+  /** Optional target tweet ID when publishing a quote post. */
   quoteTweetId?: string;
+  /** Optional X Poll attachment settings. */
   poll?: {
     options: string[];
     durationMinutes: number;
   };
+  /** Optional feature-specific persistence metadata attached to the timeline post document. */
   metadata?: {
     newsTitle?: string;
     newsEmbedding?: number[];
@@ -22,8 +33,11 @@ export interface ExecutePostPipelineParams {
   };
 }
 
+/**
+ * Result returned after successfully publishing and persisting a timeline post.
+ */
 export interface PostPipelineResult {
-  status: 'success' | 'failed';
+  status: 'success';
   post: string;
   attachedMedia: boolean;
   tweetId?: string;
@@ -34,8 +48,8 @@ export interface PostPipelineResult {
 }
 
 /**
- * Unified pipeline that coordinates multimodal image inference, post publishing to X,
- * and persistence to Firestore's timeline_posts collection.
+ * Unified pipeline that coordinates single-batch illustration matching from inline `imageQuery`,
+ * X publication, and persistence to Firestore's timeline_posts collection.
  *
  * @param deps - Injected application dependencies.
  * @param params - Pipeline execution parameters including text, persona thought, and domain metadata.
@@ -49,7 +63,7 @@ export const executePostPipeline = async (
     postType,
     text,
     thought,
-    imageContext,
+    imageQuery,
     attachImage = true,
     quoteTweetId,
     poll,
@@ -58,7 +72,7 @@ export const executePostPipeline = async (
 
   const publishResult: PublishPostResult = await publishPost(deps, {
     text,
-    context: imageContext,
+    imageQuery,
     attachImage,
     ...(quoteTweetId ? { quoteTweetId } : {}),
     ...(poll ? { poll } : {}),
@@ -82,12 +96,19 @@ export const executePostPipeline = async (
     ...(metadata?.pollResultTweetId ? { pollResultTweetId: metadata.pollResultTweetId } : {}),
   });
 
+  const resultMetadata =
+    metadata?.newsTitle || metadata?.anniversaryTitle
+      ? {
+          ...(metadata.newsTitle ? { newsTitle: metadata.newsTitle } : {}),
+          ...(metadata.anniversaryTitle ? { anniversaryTitle: metadata.anniversaryTitle } : {}),
+        }
+      : undefined;
+
   return {
     status: 'success',
     post: publishResult.text,
     attachedMedia: publishResult.attachedMedia,
     tweetId: publishResult.tweetId,
-    ...(metadata?.newsTitle ? { metadata: { newsTitle: metadata.newsTitle } } : {}),
-    ...(metadata?.anniversaryTitle ? { metadata: { anniversaryTitle: metadata.anniversaryTitle } } : {}),
+    ...(resultMetadata ? { metadata: resultMetadata } : {}),
   };
 };

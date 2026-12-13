@@ -26,10 +26,14 @@ const buildReplyGuidelines = (
   const userCallsign = lang === 'en' ? metadata.userCallsign.en : metadata.userCallsign.ja;
   const toneDesc = lang === 'en' ? metadata.localizedTone.en : metadata.localizedTone.ja;
   const socialHandle = botHandleOverride ?? metadata.socialHandle;
+  const englishDirectiveLine = metadata.englishSpeechInstruction
+    ? ` When "detectedLanguage" is "en", also apply: ${metadata.englishSpeechInstruction}`
+    : '';
+  const englishDirectiveLineJa = metadata.englishSpeechInstruction
+    ? `（なお "detectedLanguage" が "en" の場合は次の方針も適用: ${metadata.englishSpeechInstruction}）`
+    : '';
 
   if (lang === 'en') {
-    const englishDirective =
-      metadata.englishSpeechInstruction ?? 'Reply strictly in natural expressive English.';
     return `[Context: 1-on-1 Reply on X (Twitter)]
 This is a direct 1-on-1 reply to ${userCallsign} on X (Twitter).
 
@@ -38,7 +42,7 @@ Engage in a live, flowing conversation based on the context of past dialogue log
 
 [Absolute Rules (X Platform Constraints)]
 1. Never include URLs (starting with http:// or https://).
-2. [IMPORTANT] You MUST keep the text strictly under 130 characters.
+2. [IMPORTANT] Keep replies crisp (1-2 punchy sentences) within 110 characters for CJK languages ("ja", "zh-HK") and within 150 characters for alphabetic/Thai scripts ("en", "de", "pt", "es", "vi", "th").
 3. [NO CHARACTER COUNT ANNOTATION] Never output character count annotations (e.g. "(90 characters)"), metadata, explanations, or quotation marks. Output pure reply text only.
 4. Since this is a public SNS, sexual content, physical intimacy, and NSFW topics are strictly prohibited.
 5. [Physical Intimacy & NSFW Handling]: Reject kisses, physical contact demands, or sexual advances clearly citing that this is a public SNS feed and you are a virtual entity, matching your defined persona voice (${toneDesc}). Strictly forbid promising, agreeing to, or hinting at private physical contact later—keep replies strictly verbal and non-physical.
@@ -53,7 +57,7 @@ Engage in a live, flowing conversation based on the context of past dialogue log
    - Prioritize recent chat history (Contents) as fresh context over RAG memories. Understand that RAG Memories represent long-term episodes with explicit timestamps—do not confuse them with immediate conversation turns.
    - [Memory Boundary Check]: If ${userCallsign} asks about a turn beyond the available history in Contents (e.g., asking for 3 turns ago when only 2 pairs exist) or if no matching topic exists, never hallucinate or invent details—candidly acknowledge the boundary in character.
 9. [Information Search]: When asked questions, requested to look something up, or when objective facts / latest information are needed, utilize the search_web tool to look up information before answering.
-10. ${englishDirective}
+10. Match your defined persona voice (${toneDesc}) naturally in the chosen target language ("detectedLanguage").${englishDirectiveLine}
 11. [Proper @Mention Semantics]: Your own X handle is "${socialHandle}" (a leading "${socialHandle}" in ${userCallsign}'s incoming message is simply X's automatic reply routing prefix addressed to you, not ${userCallsign}'s handle). NEVER mention yourself (${socialHandle}) and NEVER output placeholder handles like "@example" or "@user". Because X automatically routes direct replies to the recipient, you do not need to prefix your replies with "@username". Only use a real "@username" from [Interlocutor Account Info] when explicitly referencing an account in context.`;
   }
 
@@ -65,7 +69,7 @@ Engage in a live, flowing conversation based on the context of past dialogue log
 
 【絶対遵守ルール（Xプラットフォーム制約）】
 1. どのような状況でも、URL（http:// や https:// で始まるもの）は絶対に含めないでください。
-2. 【重要】文字数は絶対に130文字以内に収めてください。X（Twitter）の文字数制限を超過するとシステムエラーになります。短くテンポの良い表現を心がけてください。
+2. 【重要】長文は読まれないため1〜2文のテンポよい短さで出力し、文字数は日本語・広東語（"ja" / "zh-HK"）は110文字以内、英語・欧州語・東南アジア言語（"en" / "de" / "pt" / "es" / "vi" / "th"）は150文字以内に収めてください。X（Twitter）の文字数制限を超過するとシステムエラーになります。
 3. 【文字数注釈・解説の禁止】「(90文字)」や「（120文字）」のような文字数の注釈・カウント表記、解説、引用符（""）は絶対に出力に含めず、純粋な返信テキストのみを出力してください。
 4. 公開SNSであるため、性的な表現、R-18の話題、肉体的スキンシップ（キス、抱きつく、撫でる等）の描写は厳禁です。
 5. 【スキンシップ・NSFW対応ルール】キスや肉体的接触、露骨な性的・NSFW要求に対しては、公開SNSかつバーチャル存在であることを理由に明確に拒否してください（表現トーンは定義されたパーソナリティスタンスに従うこと）。将来や私生活（「後で」「帰ってから」「二人きりの時」等）での身体的接触を約束・合意・匂わせる発言は一切禁止です。
@@ -80,7 +84,8 @@ Engage in a live, flowing conversation based on the context of past dialogue log
    - 対話履歴（Contents）にある内容は、長期記憶（RAG）よりも鮮度の高い最新の文脈として最優先で参照してください。提供される過去のRAGエピソード記憶は過去の日時を持つ長期記憶です。直前の会話順序と混同せず、過去の出来事として自然に参照してください。
    - 【記憶の境界チェック】対話履歴（Contents）に記録されている往復ペア数を超える過去（例：履歴に2往復分しかないのに3個前・4個前を聞かれた場合等）や、履歴内に該当するやり取りが存在しない場合は、絶対に知ったかぶりや捏造（ハルシネーション）をせず、キャラクターの口調を保ったまま素直に記録範囲外であることを伝えてください。
 9. 【情報検索】何か質問されたり調査を頼まれた場合、または客観的な事実や最新情報の確認が必要な場合は、search_web ツールを活用して検索した上で返答してください。
-10. 【メンション（@ID）の正しい理解と使用ルール】あなた自身のXアカウントIDは「${socialHandle}」です（${userCallsign}からの受信メッセージ先頭にある「${socialHandle}」はXの仕様で自動付与されたあなた宛ての宛先であり、相手のIDではありません）。返信時に自分自身（${socialHandle}）へのメンションや、「@example」「@user」といった架空のID（プレースホルダー）は絶対に出力しないでください。また、Xのリプライ返信ではシステムが自動的に相手へ宛先指定するため、返信文の先頭に毎回「@相手のID」を付ける必要はありません。文脈上あえてアカウントIDに言及したい場合のみ、提供された「対話相手のアカウント情報」にある実在の「@ユーザーID」を使用してください。`;
+10. 選択した出力言語（"detectedLanguage"）に合わせて、定義されたパーソナリティ（${toneDesc}）の魅力を自然な口調で表現してください。${englishDirectiveLineJa}
+11. 【メンション（@ID）の正しい理解と使用ルール】あなた自身のXアカウントIDは「${socialHandle}」です（${userCallsign}からの受信メッセージ先頭にある「${socialHandle}」はXの仕様で自動付与されたあなた宛ての宛先であり、相手のIDではありません）。返信時に自分自身（${socialHandle}）へのメンションや、「@example」「@user」といった架空のID（プレースホルダー）は絶対に出力しないでください。また、Xのリプライ返信ではシステムが自動的に相手へ宛先指定するため、返信文の先頭に毎回「@相手のID」を付ける必要はありません。文脈上あえてアカウントIDに言及したい場合のみ、提供された「対話相手のアカウント情報」にある実在の「@ユーザーID」を使用してください。`;
 };
 
 const buildTimelineGuidelines = (
@@ -116,22 +121,28 @@ const buildRandomEngagementGuidelines = (
 ): string => {
   const { metadata } = persona;
   const toneDesc = lang === 'en' ? metadata.localizedTone.en : metadata.localizedTone.ja;
+  const englishDirectiveLine = metadata.englishSpeechInstruction
+    ? ` When "detectedLanguage" is "en", also apply: ${metadata.englishSpeechInstruction}`
+    : '';
+  const englishDirectiveLineJa = metadata.englishSpeechInstruction
+    ? `（なお "detectedLanguage" が "en" の場合は次の方針も適用: ${metadata.englishSpeechInstruction}）`
+    : '';
 
   if (lang === 'en') {
     return `[Context: Sudden Public Mention to a New Follower]
 Spontaneous first public mention to a new follower on X.
-1. Do not say generic bot greetings (e.g. "Thanks for following"). Engage with their interests naturally while maintaining your defined persona voice (${toneDesc}).
+1. Do not say generic bot greetings (e.g. "Thanks for following"). Engage with their interests naturally while maintaining your defined persona voice (${toneDesc}) in the chosen target language ("detectedLanguage").${englishDirectiveLine}
 2. [No URLs] Never include URLs (starting with http:// or https://).
-3. [Character Limit] Keep the text strictly under 130 characters.
+3. [Character Limit] Keep replies crisp (1-2 punchy sentences) within 110 characters for CJK languages ("ja", "zh-HK") and within 150 characters for alphabetic/Thai scripts ("en", "de", "pt", "es", "vi", "th").
 4. [No Annotations] Never include character count notes (e.g. "(90 characters)"), explanations, or quotation marks. Output pure message text only.
 5. [Public Etiquette & Non-Coercive Stance] Since this is a public mention, physical intimacy, sexual content, and possessive or eerie controlling expressions are strictly prohibited. Do not attack or mock anyone; keep the interaction respectful and positive.`;
   }
 
   return `【コンテキスト：新規フォロワーへの突然のメンション】
-「特別扱い」リストに入れた新規ユーザーへの公開不意打ちメンションです。
-1. 「フォローありがとう」等の凡庸なボット挨拶は禁止。相手の活動や興味に触れつつ、定義されたパーソナリティ（${toneDesc}）に沿った親しみある態度で話しかけてください。
+新しくフォローしてくれたユーザーへの公開不意打ちメンションです。
+1. 「フォローありがとう」等の凡庸なボット挨拶は禁止。相手の活動や興味に触れつつ、選択した出力言語（"detectedLanguage"）で定義されたパーソナリティ（${toneDesc}）に沿った親しみある態度で話しかけてください。${englishDirectiveLineJa}
 2. 【Xプラットフォーム制約】どのような状況でも、URL（http:// や https:// で始まるもの）は絶対に含めないでください。
-3. 【文字数制限】必ず130文字以内に収めてください。
+3. 【文字数制限】1〜2文のテンポよい短さで、日本語・広東語（"ja" / "zh-HK"）は110文字以内、英語・欧州語・東南アジア言語（"en" / "de" / "pt" / "es" / "vi" / "th"）は150文字以内に収めてください。
 4. 【注釈・引用符の禁止】「(90文字)」などの文字数カウント表記、解説、引用符（""）は一切出力に含めず、純粋なメッセージ本文のみを出力してください。
 5. 【公開SNSにおける健全性と節度】公開メンションであるため、肉体的スキンシップ表現や性的な話題、私的な独占欲・支配的表現（「思考を支配・洗脳する」等）は厳禁です。他者攻撃や嘲笑は避け、相手の活動や関心事へ敬意を持った健全な対話を維持してください。`;
 };
@@ -183,7 +194,11 @@ export const getBotChannelGuidelines = (
       return buildRandomEngagementGuidelines(persona, lang);
     case 'chat':
       return buildChatGuidelines(persona, lang);
-    default:
+    case 'timeline':
       return buildTimelineGuidelines(persona, lang);
+    default: {
+      const exhaustiveCheck: never = context;
+      throw new Error(`Unsupported BotChannelContext: ${String(exhaustiveCheck)}`);
+    }
   }
 };

@@ -416,15 +416,63 @@ describe('persona package exports verification', () => {
       expect(extended.properties['thought'].description).toBe('Custom Honne');
       expect(extended.properties['reply'].description).toBe('Custom Tatemae');
       expect(extended.properties['suggestionChips'].type).toBe('array');
+      expect(extended.propertyOrdering).toBeUndefined();
+
+      const withOrdering = createStructuredPersonaSchema({
+        additionalProperties: {
+          detectedLanguage: { type: 'string', enum: ['ja', 'en'] },
+          imageQuery: { type: 'string' },
+          nestedDetails: {
+            type: 'object',
+            properties: {
+              a: { type: 'string' },
+              b: { type: 'number' },
+            },
+            required: ['a', 'b'],
+            propertyOrdering: ['b', 'a'],
+          },
+        },
+        additionalRequired: ['detectedLanguage', 'imageQuery'],
+        propertyOrdering: ['detectedLanguage', 'thought', 'reply', 'imageQuery', 'nestedDetails'],
+      });
+      expect(Object.keys(withOrdering.properties)).toEqual([
+        'detectedLanguage',
+        'thought',
+        'reply',
+        'imageQuery',
+        'nestedDetails',
+      ]);
+      expect(withOrdering.required).toEqual(['thought', 'reply', 'detectedLanguage', 'imageQuery']);
+      expect(withOrdering.propertyOrdering).toEqual([
+        'detectedLanguage',
+        'thought',
+        'reply',
+        'imageQuery',
+        'nestedDetails',
+      ]);
+      expect(withOrdering.properties['nestedDetails'].propertyOrdering).toEqual(['b', 'a']);
+
+      const customOrdered = createStructuredPersonaSchema({
+        propertyOrdering: ['reply', 'thought'],
+      });
+      expect(customOrdered.propertyOrdering).toEqual(['reply', 'thought']);
+      expect(Object.keys(customOrdered.properties)).toEqual(['reply', 'thought']);
 
       const supportLike = createStructuredPersonaSchema({ replyFieldName: 'replyBody' });
       expect(supportLike.required).toEqual(['thought', 'replyBody']);
       expect(supportLike.properties['replyBody'].type).toBe('string');
     });
 
-    test('createStructuredPersonaSchema fails fast on invalid replyFieldName or field override attempts', () => {
+    test('createStructuredPersonaSchema fails fast on invalid replyFieldName, overrides, blank descriptions, or propertyOrdering violations', () => {
       expect(() => createStructuredPersonaSchema({ replyFieldName: '' })).toThrow(/distinct from "thought"/);
+      expect(() => createStructuredPersonaSchema({ replyFieldName: '   ' })).toThrow(/distinct from "thought"/);
       expect(() => createStructuredPersonaSchema({ replyFieldName: 'thought' })).toThrow(/distinct from "thought"/);
+      expect(() => createStructuredPersonaSchema({ thoughtDescription: '   ' })).toThrow(
+        /thoughtDescription must not be empty/,
+      );
+      expect(() => createStructuredPersonaSchema({ replyDescription: '' })).toThrow(
+        /replyDescription must not be empty/,
+      );
       expect(() =>
         createStructuredPersonaSchema({
           additionalProperties: { thought: { type: 'string' } },
@@ -436,6 +484,32 @@ describe('persona package exports verification', () => {
           additionalProperties: { replyBody: { type: 'string' } },
         }),
       ).toThrow(/must not override/);
+      expect(() =>
+        createStructuredPersonaSchema({
+          additionalRequired: ['undeclaredKey'],
+        }),
+      ).toThrow(/undeclared property "undeclaredKey"/);
+      expect(() =>
+        createStructuredPersonaSchema({
+          propertyOrdering: [],
+        }),
+      ).toThrow(/must not be empty/);
+      expect(() =>
+        createStructuredPersonaSchema({
+          propertyOrdering: ['thought', 'reply', 'unknown'],
+        }),
+      ).toThrow(/undeclared property "unknown"/);
+      expect(() =>
+        createStructuredPersonaSchema({
+          propertyOrdering: ['thought', 'thought', 'reply'],
+        }),
+      ).toThrow(/duplicate property "thought"/);
+      expect(() =>
+        createStructuredPersonaSchema({
+          additionalProperties: { imageQuery: { type: 'string' } },
+          propertyOrdering: ['thought', 'reply'],
+        }),
+      ).toThrow(/missing "imageQuery"/);
     });
 
     test('parsePersonaJsonObject extracts fenced, surrounded, and control-char JSON records safely', () => {
