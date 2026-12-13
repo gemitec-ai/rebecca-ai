@@ -1085,14 +1085,14 @@ export type LoungeOrderStatus =
 export type LoungePortalFlow = 'default' | 'payment_method_update' | 'subscription_cancel';
 
 /**
- * Supported UI and conversational response languages in the Rebecca Private Lounge.
+ * Canonical 8 dialogue languages supported across the platform.
  */
-export type LoungeLanguage = 'ja' | 'en' | 'de' | 'pt' | 'es' | 'zh-HK' | 'vi' | 'th';
+export type DialogueLanguage = 'ja' | 'en' | 'de' | 'pt' | 'es' | 'zh-HK' | 'vi' | 'th';
 
 /**
- * Single Source of Truth list of Private Lounge supported BCP-47 language codes.
+ * Single Source of Truth list of canonical supported dialogue BCP-47 language codes.
  */
-export const LOUNGE_SUPPORTED_LANGUAGES: readonly LoungeLanguage[] = [
+export const SUPPORTED_DIALOGUE_LANGUAGES: readonly DialogueLanguage[] = [
   'ja',
   'en',
   'de',
@@ -1102,6 +1102,16 @@ export const LOUNGE_SUPPORTED_LANGUAGES: readonly LoungeLanguage[] = [
   'vi',
   'th',
 ] as const;
+
+/**
+ * Supported UI and conversational response languages in the Rebecca Private Lounge.
+ */
+export type LoungeLanguage = DialogueLanguage;
+
+/**
+ * Single Source of Truth list of Private Lounge supported BCP-47 language codes.
+ */
+export const LOUNGE_SUPPORTED_LANGUAGES: readonly LoungeLanguage[] = SUPPORTED_DIALOGUE_LANGUAGES;
 
 /**
  * AI persona emotional state surfaced as icon expressions on chat turns.
