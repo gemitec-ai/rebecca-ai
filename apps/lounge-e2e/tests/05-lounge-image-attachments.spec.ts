@@ -76,8 +76,13 @@ test.describe('Private Lounge CUJ 05: User Image Attachment Upload, BFF Proxy De
 
     const userThumbImg = page.locator('.from-user img.chat-user-attachment-img').first();
     await expect(userThumbImg).toBeVisible({ timeout: 15000 });
-    const naturalWidth = await userThumbImg.evaluate((el: HTMLImageElement) => el.naturalWidth);
-    expect(naturalWidth).toBeGreaterThan(0);
+    await expect
+      .poll(
+        () =>
+          userThumbImg.evaluate((el: HTMLImageElement) => (el.complete ? el.naturalWidth : 0)),
+        { timeout: 10000 },
+      )
+      .toBeGreaterThan(0);
 
     // 4) Reload persists thumbnail streamed securely via authenticated BFF proxy
     const reloadImagePromise = page.waitForResponse(
@@ -92,8 +97,13 @@ test.describe('Private Lounge CUJ 05: User Image Attachment Upload, BFF Proxy De
 
     const reloadedThumb = page.locator('.from-user img.chat-user-attachment-img').first();
     await expect(reloadedThumb).toBeVisible({ timeout: 15000 });
-    const reloadWidth = await reloadedThumb.evaluate((el: HTMLImageElement) => el.naturalWidth);
-    expect(reloadWidth).toBeGreaterThan(0);
+    await expect
+      .poll(
+        () =>
+          reloadedThumb.evaluate((el: HTMLImageElement) => (el.complete ? el.naturalWidth : 0)),
+        { timeout: 10000 },
+      )
+      .toBeGreaterThan(0);
     await expect(page.locator('#topbar-turns-value')).toHaveText(/^\s*22\s+\S+/);
   });
 });
