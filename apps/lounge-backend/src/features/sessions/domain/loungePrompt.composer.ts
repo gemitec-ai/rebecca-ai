@@ -4,13 +4,16 @@ import {
   sanitizeUntrustedPromptText,
 } from '@rebecca/memory';
 import { getActivePersona, type IPersonaDefinition, type Language } from '@rebecca/persona';
-import { composeSystemPrompt, formatZonedDateTime, type PromptSection } from '@rebecca/prompt';
+import {
+  composeSystemPrompt,
+  DIALOGUE_LANGUAGE_LABELS,
+  formatZonedDateTime,
+  type PromptSection,
+  type SupportedDialogueLanguage,
+} from '@rebecca/prompt';
 import type { DialogueTurn } from '@rebecca/tools';
 import type { ConversationLogEntry } from '@rebecca/types';
-import {
-  LOUNGE_LANGUAGE_LABELS,
-  normalizeIanaTimezoneOrDefault,
-} from '../../../utils/locale';
+import { normalizeIanaTimezoneOrDefault } from '../../../utils/locale';
 import { DEFAULT_LOUNGE_TIMEZONE } from '../../billing/domain/loungeCatalog.constants';
 import type { LoungeChatPipelineInput } from '../ports/loungeAi.port';
 import { buildLoungeLanguageLockGuidelines } from './loungeLanguagePolicy.constants';
@@ -30,7 +33,7 @@ export interface ComposedLoungeDialoguePrompt {
 export function buildLoungeChannelGuidelines(
   persona: Pick<IPersonaDefinition, 'metadata'>,
   promptLang: Language,
-  responseLanguage: keyof typeof LOUNGE_LANGUAGE_LABELS,
+  responseLanguage: SupportedDialogueLanguage,
   allowWebSearch: boolean,
 ): string {
   const userCallsign =
@@ -39,7 +42,7 @@ export function buildLoungeChannelGuidelines(
     promptLang === 'en' ? persona.metadata.englishName : persona.metadata.displayName;
   const toneDesc =
     promptLang === 'en' ? persona.metadata.localizedTone.en : persona.metadata.localizedTone.ja;
-  const outputLanguageLabel = LOUNGE_LANGUAGE_LABELS[responseLanguage];
+  const outputLanguageLabel = DIALOGUE_LANGUAGE_LABELS[responseLanguage];
   const searchRuleEn = allowWebSearch
     ? '5. [Information Search]: Whenever up-to-date events, schedules, prices, weather, or external factual verification improves your reply, autonomously call the search_web tool before writing your final answer.'
     : '5. [Search Budget Reached]: Daily search quota is currently exhausted; respond candidly from conversation and memory context without inventing unverified real-time facts.';
@@ -51,7 +54,7 @@ export function buildLoungeChannelGuidelines(
     return `[Context: Private Lounge 1-on-1 Sanctuary with ${userCallsign}]
 This is an intimate, persistent 1-on-1 conversation inside the Private Lounge with ${userCallsign}.
 [Target Output Language]
-Output "reply" naturally in ${outputLanguageLabel} while keeping your internal "thought" in the same persona mindset.
+Output "reply" naturally in ${outputLanguageLabel} while keeping your internal "thought" concisely in English matching the same persona mindset.
 
 [Dialogue History (Contents), Public Continuity & Memory Hierarchy]
 1. Immediate working dialogue history (Contents) takes priority over long-term memories. One turn-pair is "user + ${personaName}"; traverse backward by pairs when referencing earlier turns.
@@ -75,7 +78,7 @@ ${searchRuleEn}
   return `【コンテキスト：プライベートラウンジ 1対1対話（相手: ${userCallsign}）】
 これは会員限定のプライベート空間における${userCallsign}との継続的な1対1対話です。
 【出力言語要件】
-発話本文（reply）は自然な「${outputLanguageLabel}」で出力し、内心の思考（thought）とキャラクター性を一貫させてください。
+発話本文（reply）は自然な「${outputLanguageLabel}」で出力し、内心の思考（thought）はベース言語（日本語会話では日本語、それ以外は英語）でキャラクター性を一貫させてください。
 
 【対話履歴（Contents）・記憶階層・片方向引き継ぎルール】
 1. 直近の対話履歴（Contents）を最優先の文脈として参照してください。1往復は「userの発言 ＋ ${personaName}の返答」のペアです。

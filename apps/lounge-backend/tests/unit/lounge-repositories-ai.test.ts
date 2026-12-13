@@ -7,6 +7,10 @@ import { getApp, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import request from 'supertest';
 import { getActivePersona } from '@rebecca/persona';
+import {
+  DIALOGUE_LANGUAGE_DIRECTIVES,
+  DIALOGUE_LANGUAGE_LABELS,
+} from '@rebecca/prompt';
 import { COLLECTIONS, getCollections } from '@rebecca/db';
 import {
   AssetStatus,
@@ -44,7 +48,6 @@ import {
   buildLoungeLanguageLockGuidelines,
   buildLoungeReplySchemaDescriptions,
   buildLoungeSynthesisReminder,
-  LOUNGE_LANGUAGE_DIRECTIVES,
 } from '../../src/features/sessions/domain/loungeLanguagePolicy.constants';
 import {
   buildLoungeChannelGuidelines,
@@ -57,7 +60,6 @@ import {
 import { createLoungeBatchAuthMiddleware } from '../../src/middleware/loungeBatchAuth';
 import { LoungeUpstreamUnavailableError } from '../../src/utils/errors';
 import { deleteQueryInBatches } from '../../src/utils/firestoreBatch';
-import { LOUNGE_LANGUAGE_LABELS } from '../../src/utils/locale';
 
 jest.mock('firebase-admin/app', () => ({
   initializeApp: jest.fn().mockReturnValue({ name: 'lounge-bff-auth' }),
@@ -2175,29 +2177,34 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
 
       // Verify per-language directives and trailing placement after Japanese anchors across all 8 languages
       for (const lang of LOUNGE_SUPPORTED_LANGUAGES) {
-        expect(LOUNGE_LANGUAGE_DIRECTIVES[lang].trim().length).toBeGreaterThan(40);
+        expect(DIALOGUE_LANGUAGE_DIRECTIVES[lang].trim().length).toBeGreaterThan(40);
         const lockBlock = buildLoungeLanguageLockGuidelines(lang);
-        expect(lockBlock).toContain(LOUNGE_LANGUAGE_LABELS[lang]);
-        expect(lockBlock).toContain(LOUNGE_LANGUAGE_DIRECTIVES[lang]);
+        expect(lockBlock).toContain(DIALOGUE_LANGUAGE_LABELS[lang]);
+        expect(lockBlock).toContain(DIALOGUE_LANGUAGE_DIRECTIVES[lang]);
         expect(lockBlock).not.toMatch(/honne|tatemae/i);
         const reminder = buildLoungeSynthesisReminder(lang);
-        expect(reminder).toContain(LOUNGE_LANGUAGE_LABELS[lang]);
+        expect(reminder).toContain(DIALOGUE_LANGUAGE_LABELS[lang]);
         expect(reminder).toContain('Inner Thought');
         expect(reminder).toContain('Reply');
         expect(reminder).not.toMatch(/honne|tatemae/i);
         const schemaDescs = buildLoungeReplySchemaDescriptions(lang);
-        expect(schemaDescs.thoughtDescription).toContain(LOUNGE_LANGUAGE_LABELS[lang]);
-        expect(schemaDescs.replyDescription).toContain(LOUNGE_LANGUAGE_LABELS[lang]);
+        if (lang === 'ja') {
+          expect(schemaDescs.thoughtDescription).toContain(DIALOGUE_LANGUAGE_LABELS.ja);
+        } else {
+          expect(schemaDescs.thoughtDescription).toContain('English ("en"');
+          expect(schemaDescs.thoughtDescription).toContain('zero Japanese characters');
+        }
+        expect(schemaDescs.replyDescription).toContain(DIALOGUE_LANGUAGE_LABELS[lang]);
         expect(schemaDescs.thoughtDescription).not.toMatch(/honne|tatemae/i);
         expect(schemaDescs.replyDescription).not.toMatch(/honne|tatemae/i);
-        expect(LOUNGE_LANGUAGE_DIRECTIVES[lang]).not.toMatch(
+        expect(DIALOGUE_LANGUAGE_DIRECTIVES[lang]).not.toMatch(
           /rebecca|レベッカ|playfully affectionate|ai or technical metaphors|reboot|never formal "sie"/i,
         );
       }
-      expect(LOUNGE_LANGUAGE_DIRECTIVES['zh-HK']).toContain('Hong Kong Cantonese');
-      expect(LOUNGE_LANGUAGE_DIRECTIVES['zh-HK']).toContain('書面語');
-      expect(LOUNGE_LANGUAGE_DIRECTIVES.th).toContain('NEVER output ANY Japanese characters');
-      expect(LOUNGE_LANGUAGE_DIRECTIVES.vi).toContain("NEVER assume the user's gender");
+      expect(DIALOGUE_LANGUAGE_DIRECTIVES['zh-HK']).toContain('Hong Kong Cantonese');
+      expect(DIALOGUE_LANGUAGE_DIRECTIVES['zh-HK']).toContain('書面語');
+      expect(DIALOGUE_LANGUAGE_DIRECTIVES.th).toContain('NEVER output ANY Japanese characters');
+      expect(DIALOGUE_LANGUAGE_DIRECTIVES.vi).toContain("NEVER assume the user's gender");
       expect(buildLoungeSynthesisReminder('zh-HK')).toContain('Hong Kong Cantonese');
       expect(buildLoungeSynthesisReminder('th')).toContain('Thai script only');
       expect(buildLoungeSynthesisReminder('vi')).toContain('gender neutral');
@@ -2240,7 +2247,7 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
         ).toBeGreaterThan(
           composedMulti.systemInstruction.indexOf('[Dynamic Few-Shot Persona Anchors]'),
         );
-        expect(composedMulti.systemInstruction).toContain(LOUNGE_LANGUAGE_DIRECTIVES[lang]);
+        expect(composedMulti.systemInstruction).toContain(DIALOGUE_LANGUAGE_DIRECTIVES[lang]);
       }
     });
 
