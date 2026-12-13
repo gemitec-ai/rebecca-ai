@@ -72,7 +72,7 @@ describe('multilingual prompt routing and shared 8-language policies', () => {
     const enGuide = buildMultilingualAutoDetectGuidelines('en');
     expect(enGuide).toContain('[MULTILINGUAL DETECTION & OUTPUT LANGUAGE LOCK');
     expect(enGuide).toContain("STRICTLY from the interlocutor's (user's) own message(s)");
-    expect(enGuide).toContain('Write internal "thought" concisely in English ("en")');
+    expect(enGuide).toContain('first-person in-character inner monologue');
     expect(enGuide).toContain('Simplified Mandarin Chinese');
     expect(enGuide).toContain(DIALOGUE_LANGUAGE_DIRECTIVES.ja);
     expect(enGuide).toContain(DIALOGUE_LANGUAGE_DIRECTIVES.en);
@@ -102,6 +102,7 @@ describe('multilingual prompt routing and shared 8-language policies', () => {
     expect(jaGuide).toContain('【多言語判定・出力言語ロック（最優先）】');
     expect(jaGuide).toContain('既定は "ja"（日本語）');
     expect(jaGuide).toContain('内省思考（"thought"）は日本語（"ja"）');
+    expect(jaGuide).toContain('一人称の率直な心の声');
     expect(jaGuide).toContain('カタカナ呼称');
     expect(jaGuide).toContain(DIALOGUE_LANGUAGE_DIRECTIVES.ja);
     expect(jaGuide).toContain(DIALOGUE_LANGUAGE_DIRECTIVES.es);

@@ -151,8 +151,8 @@ runEval('LLM as a Judge: Prompt Evaluation', () => {
             includeTemporalContext: true,
             userData,
             platformGuidelines: buildMultilingualAutoDetectGuidelines(promptLang, {
-                cjkMaxChars: 130,
-                latinMaxChars: 240,
+                cjkMaxChars: 110,
+                latinMaxChars: 150,
             }),
         });
         const structured = await retryAsync(() =>

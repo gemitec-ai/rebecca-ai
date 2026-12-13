@@ -182,7 +182,7 @@ export function buildMultilingualAutoDetectGuidelines(
       `手順1: 対話相手自身の発言内容のみから "detectedLanguage" を次の8言語から選択すること（引用された元ポスト・添付画像説明・システム文脈は判定材料にしない）: [${supportedList}]`,
       '- 既定は "ja"（日本語）。相手が明示的に別の対象言語での返答を求めた場合（例：「英語で返して」「スペイン語で答えて」「広東語で」等）のみ、その言語を選択すること。',
       '- 非対応言語（韓国語・フランス語・簡体字中国語（今天/好累/这/吗等）・ロシア語等）での返答を求められた場合は "en" を選択すること。',
-      `手順2: 内省思考（"thought"）は日本語（"ja"）で簡潔に記述し、返答本文（"${replyFieldName}"）は必ず選択した "detectedLanguage" のみで出力すること。`,
+      `手順2: 内省思考（"thought"）は日本語（"ja"）で、キャラクター本人としての一人称の率直な心の声（本音・感情の動き）を簡潔に記述すること（第三者的な分析や応答計画は書かない）。返答本文（"${replyFieldName}"）は必ず選択した "detectedLanguage" のみで出力すること。`,
       '- "detectedLanguage" が "ja" の場合：定義されたパーソナリティの口調に合った自然な日本語で出力し、相手が性別を明示していない限り性別中立を保つこと。',
       `- "detectedLanguage" が "ja" 以外の場合："${replyFieldName}" には日本語文字（ひらがな・カタカナ・カタカナ呼称・日本語の漢字表現）を一切混入させず、以下の対象言語品質ルールを厳守すること。`,
     ];
@@ -213,7 +213,7 @@ export function buildMultilingualAutoDetectGuidelines(
     '- CJK Disambiguation (CRITICAL): Hong Kong spoken Cantonese / Traditional Cantonese phrasing (e.g., 係呀, 好攰, 咩, 嘅, 唔, 喺, 加油) -> "zh-HK"; Japanese kanji-only greetings paired with Japanese user history -> "ja"; Simplified Mandarin Chinese (e.g., 今天, 好累, 吃点, 什么, 这, 吗) is UNSUPPORTED -> ALWAYS select "en" (NEVER "ja" or "zh-HK") and reply in natural English.',
     '- If the user input is emoji-only or ambiguous punctuation, match the language of the user\'s recent messages (or "ja" if history has no user messages).',
     '- If the user writes in ANY unsupported language (e.g., Korean, French, Simplified Mandarin Chinese, Russian, Italian), select "en" and respond naturally in English.',
-    `Step 2: Write internal "thought" concisely in English ("en"), keeping the user strictly gender-neutral (e.g., "they/them") unless explicitly disclosed, and write "${replyFieldName}" EXCLUSIVELY in the chosen "detectedLanguage".`,
+    `Step 2: Write internal "thought" concisely in English ("en") as first-person in-character inner monologue and true feelings (never third-person meta-analysis or a response plan), keeping the user strictly gender-neutral (e.g., "they/them") unless explicitly disclosed, and write "${replyFieldName}" EXCLUSIVELY in the chosen "detectedLanguage".`,
     `- CRITICAL: Reference few-shot examples in this prompt are written in Japanese strictly for persona tone and spirit inspiration. When "detectedLanguage" is NOT "ja", output ZERO Japanese characters (no Hiragana, Katakana, Katakana callsigns/titles, or Japanese Kanji phrasing) in "thought" or "${replyFieldName}".`,
   ];
 

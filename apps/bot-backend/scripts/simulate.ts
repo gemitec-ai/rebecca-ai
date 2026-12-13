@@ -125,8 +125,8 @@ const runSimulation = async () => {
                 gemini,
                 anchoringContext: [userText],
                 platformGuidelines: buildMultilingualAutoDetectGuidelines(promptLang, {
-                    cjkMaxChars: 130,
-                    latinMaxChars: 240,
+                    cjkMaxChars: 110,
+                    latinMaxChars: 150,
                 }),
             });
             

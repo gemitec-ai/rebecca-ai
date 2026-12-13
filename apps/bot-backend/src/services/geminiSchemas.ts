@@ -54,9 +54,9 @@ export const createStructuredReplySchema = (options?: {
 
   return createStructuredPersonaSchema({
     thoughtDescription:
-      'Private inner thoughts, true feelings, and response plan written concisely in the base prompt language (Japanese when the conversation prompt is Japanese, English otherwise), keeping the user strictly gender-neutral unless explicitly disclosed.',
+      'First-person in-character inner monologue, true feelings, and emotional shifts (Honne) written concisely in the base prompt language (Japanese when the conversation prompt is Japanese, English otherwise)—never third-person meta-analysis or a response plan; keep the user strictly gender-neutral unless explicitly disclosed.',
     replyDescription:
-      'Public X post text written EXCLUSIVELY in detectedLanguage (no Japanese characters when detectedLanguage is not "ja"; <=130 chars for ja/zh-HK, <=240 chars for en/de/pt/es/vi/th).',
+      'Public X post text written EXCLUSIVELY in detectedLanguage (no Japanese characters when detectedLanguage is not "ja"; crisp 1-2 sentences, <=110 chars for ja/zh-HK, <=150 chars for en/de/pt/es/vi/th).',
     additionalProperties,
     additionalRequired,
     propertyOrdering,

@@ -176,8 +176,8 @@ export class ReplyTaskUseCase {
     const baseGuidelines =
       promptLang === 'en' ? REPLY_PLATFORM_GUIDELINES_EN : REPLY_PLATFORM_GUIDELINES_JA;
     const multilingualGuidelines = buildMultilingualAutoDetectGuidelines(promptLang, {
-      cjkMaxChars: 130,
-      latinMaxChars: 240,
+      cjkMaxChars: 110,
+      latinMaxChars: 150,
     });
     const platformGuidelines = `${baseGuidelines}\n\n${multilingualGuidelines}`;
 

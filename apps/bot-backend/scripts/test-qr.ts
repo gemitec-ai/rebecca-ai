@@ -83,8 +83,8 @@ const run = async () => {
             gemini,
             anchoringContext: [tweetContext],
             platformGuidelines: buildMultilingualAutoDetectGuidelines(promptLang, {
-                cjkMaxChars: 130,
-                latinMaxChars: 240,
+                cjkMaxChars: 110,
+                latinMaxChars: 150,
             }),
         });
         const userInput = `【ターゲットユーザー情報】\nユーザー名: @${targetHandle}\n${tweetContext}\n\n上記を踏まえて、ターゲットユーザーの最新の投稿に対して不意打ちで引用リポスト（話しかけ）を行ってください。`;
