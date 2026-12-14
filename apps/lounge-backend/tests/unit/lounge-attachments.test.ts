@@ -489,6 +489,7 @@ describe('Private Lounge User Image Attachment Architecture', () => {
         GEMINI_API_KEY: 'gem',
         LOUNGE_X_OAUTH2_CLIENT_ID: 'cid',
         LOUNGE_X_OAUTH2_CLIENT_SECRET: 'sec',
+        IMAGE_BUCKET_NAME: 'demo-bot-images',
       }),
     ).toThrow(/LOUNGE_ATTACHMENT_BUCKET_NAME is required outside local emulator mode/);
 
@@ -502,6 +503,7 @@ describe('Private Lounge User Image Attachment Architecture', () => {
         FIREBASE_WEB_APP_ID: 'app',
         LOUNGE_TRIAL_HMAC_SECRET_V1: 'sec',
         GEMINI_API_KEY: 'gem',
+        IMAGE_BUCKET_NAME: 'demo-bot-images',
       }),
     ).toThrow(/LOUNGE_ATTACHMENT_BUCKET_NAME is required outside local emulator mode/);
 
@@ -516,6 +518,7 @@ describe('Private Lounge User Image Attachment Architecture', () => {
         LOUNGE_TRIAL_HMAC_SECRET_V1: 'sec',
         GEMINI_API_KEY: 'gem',
         LOUNGE_ATTACHMENT_BUCKET_NAME: 'demo-bucket',
+        IMAGE_BUCKET_NAME: 'demo-bot-images',
       }),
       attachmentBucketName: undefined,
     };

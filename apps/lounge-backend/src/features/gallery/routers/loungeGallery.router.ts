@@ -13,5 +13,8 @@ export function createLoungeGalleryRouter(
   router.get('/', requireAuth, (req: LoungeAuthenticatedRequest, res: Response) =>
     controller.listGallery(req, res),
   );
+  router.get('/:assetId/image', requireAuth, (req: LoungeAuthenticatedRequest, res: Response) =>
+    controller.getGalleryImage(req, res),
+  );
   return router;
 }

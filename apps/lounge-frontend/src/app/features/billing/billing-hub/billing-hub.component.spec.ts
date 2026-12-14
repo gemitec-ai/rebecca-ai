@@ -352,6 +352,10 @@ class InMemoryBillingAppFake
     };
   }
 
+  public async fetchGalleryImageBlob(): Promise<Blob> {
+    return new Blob(['webp'], { type: 'image/webp' });
+  }
+
   public async getCatalog(): Promise<LoungeBillingCatalogDto> {
     return this.catalog;
   }

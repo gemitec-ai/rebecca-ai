@@ -26,6 +26,7 @@ import { GalleryLightboxModalComponent } from './features/gallery/gallery-lightb
 import { GalleryViewComponent } from './features/gallery/gallery-view/gallery-view.component';
 import { DeleteAccountModalComponent } from './features/options/delete-account-modal/delete-account-modal.component';
 import { OptionsViewComponent } from './features/options/options-view/options-view.component';
+import { LoungeGalleryImagePipe } from './shared/pipes/lounge-gallery-image.pipe';
 
 /** Auto-dismiss delay for global API/validation error toasts. */
 export const LOUNGE_ERROR_TOAST_DURATION_MS = 6000;
@@ -65,6 +66,7 @@ const MAX_SET_TIMEOUT_DELAY_MS = 2_147_483_647;
     BillingHubComponent,
     DeleteAccountModalComponent,
     GalleryLightboxModalComponent,
+    LoungeGalleryImagePipe,
   ],
   templateUrl: './app.component.html',
   styleUrl: './app.component.css',

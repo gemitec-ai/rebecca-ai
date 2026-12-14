@@ -78,7 +78,13 @@ import {
   LoungeSessionUseCase,
   type ILoungeSessionUseCase,
 } from './features/sessions/usecases/loungeSession.usecase';
+import {
+  BotImageThumbnailMemoryCache,
+  GcsBotImageBinaryStorageAdapter,
+  InMemoryBotImageBinaryStorageAdapter,
+} from './features/gallery/adapters/gcsBotImageBinaryStorage.adapter';
 import { LoungeGalleryController } from './features/gallery/controllers/loungeGallery.controller';
+import type { IBotImageBinaryStoragePort } from './features/gallery/ports/botImageBinaryStorage.port';
 import { createLoungeGalleryRouter } from './features/gallery/routers/loungeGallery.router';
 import {
   LoungeGalleryRepository,
@@ -170,6 +176,7 @@ export function createProductionLoungeDependencies(
     readonly stripeGateway?: ILoungeStripeGatewayPort;
     readonly authVerifier?: ILoungeAuthVerifierPort;
     readonly attachmentStorage?: ILoungeAttachmentStoragePort;
+    readonly botImageStorage?: IBotImageBinaryStoragePort;
   } = {},
 ): LoungeAppDependencies {
   const config = overrides.config ?? loadLoungeRuntimeConfig(env);
@@ -333,6 +340,18 @@ export function createProductionLoungeDependencies(
     geoPolicy,
   );
 
+  let botImageStorage: IBotImageBinaryStoragePort;
+  if (overrides.botImageStorage) {
+    botImageStorage = overrides.botImageStorage;
+  } else if (config.botImageBucketName) {
+    botImageStorage = new GcsBotImageBinaryStorageAdapter(config.botImageBucketName);
+  } else if (config.isLocalEmulatorMode) {
+    botImageStorage = new InMemoryBotImageBinaryStorageAdapter();
+  } else {
+    throw new Error('IMAGE_BUCKET_NAME is required outside local emulator mode');
+  }
+  const botImageThumbnailCache = new BotImageThumbnailMemoryCache();
+
   return {
     authVerifier,
     authUseCase: new LoungeAuthUseCase(
@@ -373,7 +392,17 @@ export function createProductionLoungeDependencies(
       geoPolicy,
       attachmentUseCase,
     ),
-    galleryUseCase: new LoungeGalleryUseCase(galleryRepository, authRepository, geoPolicy),
+    galleryUseCase: new LoungeGalleryUseCase(
+      galleryRepository,
+      authRepository,
+      geoPolicy,
+      botImageStorage,
+      botImageThumbnailCache,
+      {
+        allowedBucketName: config.botImageBucketName,
+        forbiddenBucketName: config.attachmentBucketName,
+      },
+    ),
     attachmentUseCase,
     billingUseCase,
     batchRouter: createLoungeBatchRouter(dreamingService, batchAuth),

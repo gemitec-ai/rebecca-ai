@@ -542,6 +542,7 @@ describe('Private Lounge Config, Hybrid Quota Engine & Stripe Billing Lifecycle'
         LOUNGE_X_OAUTH2_CLIENT_ID: 'prod-x-oauth2-cid',
         LOUNGE_X_OAUTH2_CLIENT_SECRET: 'prod-x-oauth2-csecret',
         LOUNGE_ATTACHMENT_BUCKET_NAME: 'demo-rebecca-lounge-attachments',
+        IMAGE_BUCKET_NAME: 'demo-rebecca-bot-images',
       };
 
       expect(() => loadLoungeRuntimeConfig({ K_SERVICE: 'lounge-bff' })).toThrow(
@@ -632,6 +633,7 @@ describe('Private Lounge Config, Hybrid Quota Engine & Stripe Billing Lifecycle'
         LOUNGE_X_OAUTH2_CLIENT_SECRET: 'free-x-oauth2-csecret',
         SUPPORT_CONTACT_EMAIL: 'support@example.com',
         LOUNGE_ATTACHMENT_BUCKET_NAME: 'demo-rebecca-lounge-attachments',
+        IMAGE_BUCKET_NAME: 'demo-rebecca-bot-images',
       };
       const freeOnlyCfg = loadLoungeRuntimeConfig(freeOnlyProdEnv);
       expect(freeOnlyCfg.billingEnabled).toBe(false);
@@ -2684,6 +2686,7 @@ describe('Private Lounge Config, Hybrid Quota Engine & Stripe Billing Lifecycle'
         LOUNGE_X_OAUTH2_CLIENT_ID: 'cs-x-oauth2-cid',
         LOUNGE_X_OAUTH2_CLIENT_SECRET: 'cs-x-oauth2-csecret',
         LOUNGE_ATTACHMENT_BUCKET_NAME: 'demo-rebecca-lounge-attachments',
+        IMAGE_BUCKET_NAME: 'demo-rebecca-bot-images',
       });
       const freeOnlyDeps = createProductionLoungeDependencies({}, {
         config: freeOnlyEnv,

@@ -1,6 +1,7 @@
 import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import type { LoungeGalleryItem, LoungeMessage } from '@rebecca/types';
+import { LoungeGalleryPort } from '../../../core/ports/lounge-gallery.port';
 import { LoungeFacadeService } from '../../../core/services/lounge-facade.service';
 import { ChatViewComponent } from '../../chat/chat-view/chat-view.component';
 import { GalleryViewComponent } from './gallery-view.component';
@@ -91,6 +92,10 @@ describe('Broken-image fallback guards (GalleryViewComponent & ChatViewComponent
       providers: [
         provideZonelessChangeDetection(),
         { provide: LoungeFacadeService, useValue: stubFacade },
+        {
+          provide: LoungeGalleryPort,
+          useValue: { listGallery: jest.fn(), fetchGalleryImageBlob: jest.fn() },
+        },
       ],
     }).compileComponents();
 
@@ -141,6 +146,10 @@ describe('Broken-image fallback guards (GalleryViewComponent & ChatViewComponent
       providers: [
         provideZonelessChangeDetection(),
         { provide: LoungeFacadeService, useValue: stubFacade },
+        {
+          provide: LoungeGalleryPort,
+          useValue: { listGallery: jest.fn(), fetchGalleryImageBlob: jest.fn() },
+        },
       ],
     }).compileComponents();
 

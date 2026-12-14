@@ -46,6 +46,10 @@ import {
   LoungeGalleryRepository,
   type ILoungeGalleryRepository,
 } from '../../src/features/gallery/repositories/loungeGallery.repository';
+import {
+  BotImageThumbnailMemoryCache,
+  InMemoryBotImageBinaryStorageAdapter,
+} from '../../src/features/gallery/adapters/gcsBotImageBinaryStorage.adapter';
 import { LoungeGalleryUseCase } from '../../src/features/gallery/usecases/loungeGallery.usecase';
 import type {
   IBotImageAssetSearchPort,
@@ -467,6 +471,12 @@ function buildFakeDeps(
       galleryItems = [];
       cascadeDeletedCount += 1;
     },
+    async findUnlockedGalleryItem(uid: string, assetId: string) {
+      return galleryItems.find((item) => item.uid === uid && item.assetId === assetId && item.unlocked) ?? null;
+    },
+    async findReadyBotImageUrl() {
+      return null;
+    },
   };
 
   const sessionRepository: ILoungeSessionRepository = {
@@ -711,7 +721,13 @@ function buildFakeDeps(
       overrides.globalDailyTurnCap ?? 50000,
       geoPolicy,
     ),
-    galleryUseCase: new LoungeGalleryUseCase(galleryRepository, authRepository, geoPolicy),
+    galleryUseCase: new LoungeGalleryUseCase(
+      galleryRepository,
+      authRepository,
+      geoPolicy,
+      new InMemoryBotImageBinaryStorageAdapter(),
+      new BotImageThumbnailMemoryCache(),
+    ),
     allowedOrigins: ['http://localhost:4300'],
     appVersion: 'v1.45.2',
     disclaimerVersion: requiredDisclaimerVersion,
@@ -1807,6 +1823,7 @@ describe('Rebecca Private Lounge BFF Architecture', () => {
       LOUNGE_X_OAUTH2_CLIENT_ID: 'prod-x-oauth2-cid',
       LOUNGE_X_OAUTH2_CLIENT_SECRET: 'prod-x-oauth2-csecret',
       LOUNGE_ATTACHMENT_BUCKET_NAME: 'demo-rebecca-lounge-attachments',
+      IMAGE_BUCKET_NAME: 'demo-rebecca-bot-images',
     };
     const prodConfig = loadLoungeRuntimeConfig(fullProdEnv);
     const prodDeps = createProductionLoungeDependencies({}, { config: prodConfig });
@@ -2081,6 +2098,9 @@ describe('Rebecca Private Lounge BFF Architecture', () => {
         ...quotaDeps.deps,
         galleryUseCase: {
           async listGallery() {
+            throw new LoungeHttpError(502, 'Internal upstream failure detail');
+          },
+          async getGalleryImage() {
             throw new LoungeHttpError(502, 'Internal upstream failure detail');
           },
         },

@@ -23,7 +23,9 @@
       >
         <span class="material-icons" aria-hidden="true">close</span>
       </button>
-      <img class="lightbox-img" [src]="previewUrl" [alt]="facade.personaDisplayName()" />
+      @if ((previewUrl | loungeGalleryImage:'full'); as lightboxSrc) {
+        <img class="lightbox-img" [src]="lightboxSrc" [alt]="facade.personaDisplayName()" />
+      }
     </div>
   </dialog>
 }

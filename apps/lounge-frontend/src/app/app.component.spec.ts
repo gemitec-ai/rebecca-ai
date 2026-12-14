@@ -503,6 +503,10 @@ class InMemoryLoungeBffFake
       summary: { unlockedCount, totalCount: totalItems },
     };
   }
+
+  public async fetchGalleryImageBlob(): Promise<Blob> {
+    return new Blob(['webp'], { type: 'image/webp' });
+  }
 }
 
 describe('Rebecca Private Lounge Root Shell (AppComponent)', () => {

@@ -93,13 +93,15 @@
                     [attr.aria-label]="facade.t('viewFullImageAria')"
                     (click)="imagePreviewRequested.emit({ imageUrl: msg.imageUrl, event: $event })"
                   >
-                    <img
-                      class="chat-inline-image"
-                      [src]="msg.imageUrl"
-                      [alt]="facade.personaDisplayName()"
-                      (load)="onInlineImageLoad()"
-                      (error)="onInlineImageError(msg.imageUrl)"
-                    />
+                    @if ((msg.imageUrl | loungeGalleryImage:'thumbnail'); as inlineImageSrc) {
+                      <img
+                        class="chat-inline-image"
+                        [src]="inlineImageSrc"
+                        [alt]="facade.personaDisplayName()"
+                        (load)="onInlineImageLoad()"
+                        (error)="onInlineImageError(msg.imageUrl)"
+                      />
+                    }
                     <span class="inline-image-zoom-hint" aria-hidden="true">
                       <span class="material-icons">zoom_in</span>
                     </span>

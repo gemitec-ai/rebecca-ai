@@ -59,12 +59,16 @@
         (focus)="unlockToast.pause()"
         (blur)="unlockToast.resume()"
       >
-        <img
-          [src]="unlockedItem.imageUrl"
-          alt=""
-          aria-hidden="true"
-          class="unlock-toast-thumb"
-        />
+        @if ((unlockedItem.imageUrl | loungeGalleryImage:'thumbnail'); as toastThumbSrc) {
+          <img
+            [src]="toastThumbSrc"
+            alt=""
+            aria-hidden="true"
+            class="unlock-toast-thumb"
+          />
+        } @else {
+          <span class="unlock-toast-thumb" aria-hidden="true"></span>
+        }
         <span class="unlock-toast-body">
           <span class="unlock-toast-kicker">
             <span class="material-icons unlock-toast-kicker-icon" aria-hidden="true"
