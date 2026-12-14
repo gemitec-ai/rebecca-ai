@@ -1,8 +1,8 @@
 import { StructuredPersonaResponse } from './types';
 
 /**
- * Provider-neutral JSON Schema field descriptor compatible with Gemini `responseSchema`
- * and OpenAPI-style structured generation contracts.
+ * Structured JSON Schema field descriptor compatible with OpenAPI-style contracts
+ * and Gemini `responseSchema` (including Gemini's `propertyOrdering` emission hint).
  */
 export interface StructuredPersonaSchemaField {
   readonly type: 'string' | 'number' | 'integer' | 'boolean' | 'array' | 'object';
@@ -13,6 +13,8 @@ export interface StructuredPersonaSchemaField {
   readonly maxItems?: number;
   readonly properties?: Readonly<Record<string, StructuredPersonaSchemaField>>;
   readonly required?: readonly string[];
+  /** Gemini Structured Outputs key emission ordering hint for nested object fields. */
+  readonly propertyOrdering?: readonly string[];
 }
 
 /**
@@ -23,6 +25,8 @@ export interface StructuredPersonaObjectSchema {
   readonly type: 'object';
   readonly properties: Readonly<Record<string, StructuredPersonaSchemaField>>;
   readonly required: readonly string[];
+  /** Explicit JSON key emission ordering hint for Gemini Structured Outputs. */
+  readonly propertyOrdering?: readonly string[];
 }
 
 /**
@@ -39,6 +43,12 @@ export interface CreateStructuredPersonaSchemaOptions {
   readonly additionalProperties?: Readonly<Record<string, StructuredPersonaSchemaField>>;
   /** Additional required property names beyond `thought` and the spoken output field. */
   readonly additionalRequired?: readonly string[];
+  /**
+   * Explicit JSON key emission ordering for Gemini Structured Outputs (`propertyOrdering`) and matching
+   * key insertion order in `properties`. When provided, must be non-empty, duplicate-free, and match
+   * the exact set of declared property keys.
+   */
+  readonly propertyOrdering?: readonly string[];
 }
 
 const DEFAULT_THOUGHT_DESCRIPTION =
@@ -46,15 +56,38 @@ const DEFAULT_THOUGHT_DESCRIPTION =
 const DEFAULT_REPLY_DESCRIPTION = 'The actual reply intended for the user.';
 
 /**
+ * Resolves an optional custom field description without masking explicit blank strings.
+ *
+ * @throws Error If `override` is provided as an empty or whitespace-only string.
+ */
+function resolveSchemaDescription(
+  override: string | undefined,
+  defaultValue: string,
+  optionName: string,
+): string {
+  if (override === undefined) {
+    return defaultValue;
+  }
+  const trimmed = override.trim();
+  if (!trimmed) {
+    throw new Error(`${optionName} must not be empty when explicitly provided.`);
+  }
+  return trimmed;
+}
+
+/**
  * Constructs a strict JSON Schema that enforces both internal monologue (`thought`, Honne)
  * and external spoken output (`reply` or `replyFieldName`, Tatemae) as mandatory properties.
  *
- * Callers can extend the schema with feature-specific fields (such as news headlines,
- * poll choices, or dashboard suggestion chips) without risking accidental omission of `thought`.
+ * Callers can extend the schema with feature-specific fields (such as routing keys, news headlines,
+ * poll choices, or dashboard suggestion chips) and enforce exact JSON emission order via
+ * `propertyOrdering` without risking accidental omission of `thought`.
  *
- * @param options - Optional field descriptions and extra feature-specific schema properties.
+ * @param options - Optional field descriptions, extra properties, and `propertyOrdering`.
  * @returns Structured JSON Schema object with `'thought'` and the spoken output field guaranteed in `required`.
- * @throws Error if `replyFieldName` is blank, equals `'thought'`, or `additionalProperties` attempts to override core fields.
+ * @throws Error if `replyFieldName` is blank/equals `'thought'`, a custom description is blank,
+ *   `additionalProperties` overrides core fields, `additionalRequired` references undeclared keys,
+ *   or `propertyOrdering` is empty, duplicated, or does not cover all declared properties.
  */
 export const createStructuredPersonaSchema = (
   options: CreateStructuredPersonaSchemaOptions = {},
@@ -71,26 +104,78 @@ export const createStructuredPersonaSchema = (
     );
   }
 
-  const properties: Record<string, StructuredPersonaSchemaField> = {
+  const baseProperties: Record<string, StructuredPersonaSchemaField> = {
     thought: {
       type: 'string',
-      description: options.thoughtDescription?.trim() || DEFAULT_THOUGHT_DESCRIPTION,
+      description: resolveSchemaDescription(
+        options.thoughtDescription,
+        DEFAULT_THOUGHT_DESCRIPTION,
+        'thoughtDescription',
+      ),
     },
     [replyFieldName]: {
       type: 'string',
-      description: options.replyDescription?.trim() || DEFAULT_REPLY_DESCRIPTION,
+      description: resolveSchemaDescription(
+        options.replyDescription,
+        DEFAULT_REPLY_DESCRIPTION,
+        'replyDescription',
+      ),
     },
     ...additionalProperties,
   };
+
+  for (const reqKey of options.additionalRequired ?? []) {
+    if (!Object.hasOwn(baseProperties, reqKey)) {
+      throw new Error(
+        `additionalRequired references undeclared property "${reqKey}".`,
+      );
+    }
+  }
 
   const required = Array.from(
     new Set(['thought', replyFieldName, ...(options.additionalRequired ?? [])]),
   );
 
+  let orderedProperties = baseProperties;
+  let resolvedPropertyOrdering: readonly string[] | undefined;
+
+  if (options.propertyOrdering !== undefined) {
+    if (options.propertyOrdering.length === 0) {
+      throw new Error('propertyOrdering must not be empty when explicitly provided.');
+    }
+
+    const seen = new Set<string>();
+    for (const key of options.propertyOrdering) {
+      if (!Object.hasOwn(baseProperties, key)) {
+        throw new Error(`propertyOrdering references undeclared property "${key}".`);
+      }
+      if (seen.has(key)) {
+        throw new Error(`propertyOrdering contains duplicate property "${key}".`);
+      }
+      seen.add(key);
+    }
+
+    for (const declaredKey of Object.keys(baseProperties)) {
+      if (!seen.has(declaredKey)) {
+        throw new Error(
+          `propertyOrdering must include all declared properties (missing "${declaredKey}").`,
+        );
+      }
+    }
+
+    const reordered: Record<string, StructuredPersonaSchemaField> = {};
+    for (const key of options.propertyOrdering) {
+      reordered[key] = baseProperties[key];
+    }
+    orderedProperties = reordered;
+    resolvedPropertyOrdering = [...options.propertyOrdering];
+  }
+
   return {
     type: 'object',
-    properties,
+    properties: orderedProperties,
     required,
+    ...(resolvedPropertyOrdering ? { propertyOrdering: resolvedPropertyOrdering } : {}),
   };
 };
 

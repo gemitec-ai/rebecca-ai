@@ -3,6 +3,8 @@ import { formatTimeContextPeriodLabel, resolveTimeContextPeriod } from '@rebecca
 import { AppDependencies, ProactiveBatchResult } from '../../types';
 import { executePostPipeline } from '../../core/postPipeline';
 import { buildSystemPrompt } from '../../core/contextInjector';
+import { logUpstreamWarningOrError } from '../../utils/httpError';
+import { appendDefaultHashtagWithinLimit } from '../../utils/text';
 import { formatZonedDateTime, getZonedDateParts } from '../../utils/time';
 import { logger } from '../../utils/logger';
 
@@ -30,6 +32,12 @@ export class SoliloquyUseCase {
     private readonly config: SoliloquyUseCaseConfig,
   ) {}
 
+  /**
+   * Executes the autonomous soliloquy post workflow.
+   *
+   * @returns Publication outcome containing the final post text and media attachment flag.
+   * @throws Error When Gemini generation or X publication fails.
+   */
   async execute(): Promise<SoliloquyResult> {
     logger.info('[SoliloquyUseCase] Starting Autonomous Soliloquy Post');
     try {
@@ -47,10 +55,10 @@ export class SoliloquyUseCase {
       const safeExtendedPrompt = extendedPrompt
         ? sanitizeUntrustedPromptText(extendedPrompt, 2000, { collapseHorizontalRules: true })
         : '';
-      const recentSoliloquies = (await this.deps.firestore.getRecentTimelinePosts({
+      const recentSoliloquies = await this.deps.firestore.getRecentTimelinePosts({
         limit: 4,
         postType: 'soliloquy',
-      })) || [];
+      });
 
       const formattedPastSoliloquies = recentSoliloquies.map((p) => {
         const timeStr = formatZonedDateTime(p.timestamp, this.config.timezone);
@@ -102,25 +110,26 @@ ${formattedPastSoliloquies.length > 0 ? formattedPastSoliloquies.map((p, i) => `
 - 【対話の喚起】:
   一方的なつぶやきで完結させず、その日の話題に合わせた具体的で親しみやすい問いかけを末尾に添えること（直近の投稿と同じパターンの質問は避ける）。
 - 直近のタイムライン要約や拡張ペルソナの雰囲気を自然に反映させること。
+- 【イラスト検索クエリ（imageQuery）】: 本投稿に添える${personaName}のイラスト情景を「場所・動作/衣装・表情/雰囲気」を含めて20〜40文字の具体的な日本語で出力すること（事務連絡などでイラスト添付が不自然な場合は "" を出力）。
 ${defaultHashtag ? `- ハッシュタグ（${defaultHashtag} 等）はシステムが自動付与するため、本文中には絶対に含めないでください。` : ''}`;
 
-      const structuredPost = await this.deps.gemini.generateStructuredTimelinePost(systemInstruction, soliloquyPrompt);
-      let postText = structuredPost.reply;
+      const structuredPost = await this.deps.gemini.generateStructuredTimelinePostWithImageQuery(
+        systemInstruction,
+        soliloquyPrompt,
+      );
+      const postText = appendDefaultHashtagWithinLimit(structuredPost.reply, defaultHashtag);
       const thought = structuredPost.thought;
-      if (defaultHashtag) {
-        const hashtag = `\n${defaultHashtag}`;
-        if (postText.length + hashtag.length <= 140) {
-          postText += hashtag;
-        }
-      }
 
-      logger.info('[SoliloquyUseCase] Generated Soliloquy Post', { postText });
+      logger.info('[SoliloquyUseCase] Generated Soliloquy Post', {
+        postText,
+        imageQuery: structuredPost.imageQuery,
+      });
 
       const pipelineResult = await executePostPipeline(this.deps, {
         postType: 'soliloquy',
         text: postText,
         thought,
-        imageContext: safeTimelineSummary,
+        imageQuery: structuredPost.imageQuery,
       });
 
       return {
@@ -129,7 +138,11 @@ ${defaultHashtag ? `- ハッシュタグ（${defaultHashtag} 等）はシステ�
         attachedMedia: pipelineResult.attachedMedia,
       };
     } catch (e) {
-      logger.error('[SoliloquyUseCase] Error in SoliloquyUseCase', e);
+      logUpstreamWarningOrError(
+        e,
+        '[SoliloquyUseCase] Upstream warning',
+        '[SoliloquyUseCase] Error in SoliloquyUseCase',
+      );
       throw e;
     }
   }

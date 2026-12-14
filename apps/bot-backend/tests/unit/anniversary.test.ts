@@ -156,7 +156,6 @@ describe('ProactiveAnniversaryUseCase Unit Tests', () => {
     deps.firestore.getTimelineSummary.mockResolvedValue('Timeline is calm.');
     deps.firestore.getExtendedPrompt.mockResolvedValue('Excited for autumn.');
     deps.gemini.generateEmbedding.mockResolvedValue(new Array(768).fill(0.1));
-    deps.gemini.inferImageSearchQuery.mockResolvedValue('音楽を楽しむ女性');
     deps.firestore.findImagesByVector.mockResolvedValue([]);
     deps.xApi.tweet.mockResolvedValue({ data: { id: 'tweet_anni_123' } });
   });
@@ -171,7 +170,7 @@ describe('ProactiveAnniversaryUseCase Unit Tests', () => {
 
     expect(result.status).toBe('skipped');
     expect(result.reason).toBe('no_anniversaries');
-    expect(deps.gemini.generateStructuredTimelinePost).not.toHaveBeenCalled();
+    expect(deps.gemini.generateStructuredTimelinePostWithImageQuery).not.toHaveBeenCalled();
   });
 
   it('should select anniversary, generate post, and publish to X', async () => {
@@ -183,9 +182,10 @@ describe('ProactiveAnniversaryUseCase Unit Tests', () => {
       getAnniversaries: jest.fn().mockResolvedValue(mockItems),
     };
 
-    deps.gemini.generateStructuredTimelinePost.mockResolvedValue({
+    deps.gemini.generateStructuredTimelinePostWithImageQuery.mockResolvedValue({
       thought: 'クレバの日はビートに乗ってノリノリでいくわよ',
       reply: '今日はクレバの日ね！最高のリズムで心拍数あげてこ♡',
+      imageQuery: '音楽を楽しむ女性',
     });
 
     const useCase = new ProactiveAnniversaryUseCase(deps, mockProvider);

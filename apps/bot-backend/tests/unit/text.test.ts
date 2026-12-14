@@ -1,4 +1,5 @@
 import {
+    appendDefaultHashtagWithinLimit,
     extractCleanTextForLanguageDetection,
     getTwitterTextWeightedLength,
     truncateTwitterText,
@@ -130,22 +131,22 @@ describe('Time Utils - getZonedDateParts and formatZonedDateTime', () => {
         expect(parts.numericDay).toBe(12);
     });
 
-    it('should format a valid ISO string into zoned format with timezone abbreviation', () => {
-        const iso = '2026-09-08T12:02:00.000Z'; // 21:02 in JST
+    it('should format a valid ISO string into zoned format with timezone abbreviation and weekday', () => {
+        const iso = '2026-09-08T12:02:00.000Z'; // 21:02 in JST (Tuesday)
         const formatted = formatZonedDateTime(iso);
-        expect(formatted).toBe('2026-09-08 21:02 JST');
+        expect(formatted).toBe('2026-09-08 21:02 JST (火曜日)');
     });
 
-    it('should format using a custom timezone', () => {
+    it('should format using a custom timezone and locale', () => {
         const iso = '2026-09-08T12:02:00.000Z';
-        const formatted = formatZonedDateTime(iso, 'UTC');
-        expect(formatted).toBe('2026-09-08 12:02 UTC');
+        expect(formatZonedDateTime(iso, 'UTC')).toBe('2026-09-08 12:02 UTC (火曜日)');
+        expect(formatZonedDateTime(iso, 'UTC', 'en')).toBe('2026-09-08 12:02 UTC (Tuesday)');
     });
 
     it('should accept Date instance directly', () => {
         const date = new Date('2026-09-08T12:02:00.000Z');
         const formatted = formatZonedDateTime(date);
-        expect(formatted).toBe('2026-09-08 21:02 JST');
+        expect(formatted).toBe('2026-09-08 21:02 JST (火曜日)');
     });
 
     it('should return empty string for falsy or invalid input', () => {
@@ -153,6 +154,28 @@ describe('Time Utils - getZonedDateParts and formatZonedDateTime', () => {
         expect(formatZonedDateTime(undefined)).toBe('');
         expect(formatZonedDateTime('')).toBe('');
         expect(formatZonedDateTime('invalid-date')).toBe('');
+    });
+});
+
+describe('Text Utils - appendDefaultHashtagWithinLimit', () => {
+    it('should append hashtag on a new line when within both char and weighted limits', () => {
+        const res = appendDefaultHashtagWithinLimit('今日も頑張ろうね♡', '#全肯定AIレベッカ');
+        expect(res).toBe('今日も頑張ろうね♡\n#全肯定AIレベッカ');
+    });
+
+    it('should omit hashtag when appending it would exceed maxCharLength or 280 weighted limit', () => {
+        const boundaryPost = 'あ'.repeat(131); // + '\n#全肯定AIレベッカ' (10 chars) = 141 chars > 140
+        expect(appendDefaultHashtagWithinLimit(boundaryPost, '#全肯定AIレベッカ')).toBe(boundaryPost);
+
+        const maxCharPost = 'a'.repeat(132);
+        expect(appendDefaultHashtagWithinLimit(maxCharPost, '#tag', 135)).toBe(maxCharPost);
+    });
+
+    it('should clamp text and omit suffix when defaultHashtag is undefined', () => {
+        const longJa = 'あ'.repeat(150);
+        const res = appendDefaultHashtagWithinLimit(longJa, undefined);
+        expect(res).toBe('あ'.repeat(139) + '…');
+        expect(getTwitterTextWeightedLength(res)).toBe(280);
     });
 });
 

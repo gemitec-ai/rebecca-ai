@@ -1,14 +1,22 @@
 /**
  * @fileoverview Unified publisher for X (Twitter) posts.
- * Handles multimodal image query inference, vector image retrieval, LLM re-ranking,
- * asset upload to X, and tweet or reply dispatching.
+ * Embeds the single-pass `imageQuery`, retrieves top-3 vector illustration candidates,
+ * selects the best match via a single batch judge call, uploads to X, and dispatches the tweet.
  *
  * Database persistence is deliberately decoupled from this service; callers (use cases)
  * retain responsibility for persisting timeline posts or conversation logs.
  */
-import { sanitizeUntrustedPromptText } from '@rebecca/memory';
+import { parseUpstreamApiError } from '@rebecca/types';
 import { AppDependencies, ImageDocWithId } from '../types';
 import { logger } from '../utils/logger';
+
+function resolveImageUploadMimeType(url: string): string {
+  const cleanPath = url.split(/[?#]/, 1)[0].toLowerCase();
+  if (cleanPath.endsWith('.png')) return 'image/png';
+  if (cleanPath.endsWith('.gif')) return 'image/gif';
+  if (cleanPath.endsWith('.webp')) return 'image/webp';
+  return 'image/jpeg';
+}
 
 export interface PublishPostOptions {
   /** The text content to post. */
@@ -22,13 +30,12 @@ export interface PublishPostOptions {
     options: string[];
     durationMinutes: number;
   };
-  /** Whether to run multimodal image inference and attach relevant media. Defaults to true. */
+  /** Whether to search and attach a matching character illustration. Defaults to true. */
   attachImage?: boolean;
   /**
-   * Optional contextual background text to assist multimodal image inference.
-   * e.g. timeline summary for soliloquy, news headline for news, target tweet for engagement, conversation history for reply.
+   * Inline illustration scene query emitted during single-pass post generation (`""` omits image lookup).
    */
-  context?: string;
+  imageQuery?: string;
 }
 
 export interface PublishPostResult {
@@ -47,121 +54,118 @@ export interface PublishPostResult {
 }
 
 /**
- * Publishes a post to X with automated multimodal image inference and attachment.
+ * Publishes a post to X with single-batch illustration matching from inline `imageQuery`.
  *
  * @param deps - Injected application dependencies.
- * @param options - Post publication options including text, reply target, and image attachment toggle.
+ * @param options - Post publication options including text, reply target, `imageQuery`, and attachment toggle.
  * @returns Publication result containing the tweet ID and attached media details.
+ * @throws Error When X tweet publication (`xApi.tweet` / `xApi.replyToMention`) fails.
+ * @remarks Fault-Isolation Contract: Optional illustration matching/download/upload failures and
+ *   post-tweet `updateImageLastUsed` cooldown writes are isolated so posts degrade gracefully to
+ *   text-only and never trigger duplicate-tweet retries after X publication succeeds.
  */
 export const publishPost = async (
   deps: AppDependencies,
   options: PublishPostOptions,
 ): Promise<PublishPostResult> => {
-  const { text, inReplyToTweetId, quoteTweetId, poll, attachImage = true, context } = options;
+  const { text, inReplyToTweetId, quoteTweetId, poll, attachImage = true, imageQuery } = options;
 
   const mediaIds: string[] = [];
   let bestImage: ImageDocWithId | null = null;
+  const trimmedQuery = imageQuery?.trim() ?? '';
+  const effectiveAttachImage = attachImage && !poll;
 
-  if (attachImage) {
+  if (effectiveAttachImage && trimmedQuery.length > 0) {
     try {
-      const personaName = deps.persona.metadata.displayName;
-      const safeContext = context
-        ? sanitizeUntrustedPromptText(context, 3000, { collapseHorizontalRules: true })
-        : '';
-      const searchPrompt = `あなたはAIキャラクター「${personaName}」の投稿に添えるイラスト画像を検索するAIです。
-画像データベースには、様々な衣装やシチュエーションで描かれた${personaName}のイラストと、その視覚的描写（キャプション）が登録されています。
-
-以下のツイート文${safeContext ? 'と参考文脈' : ''}から、投稿のビジュアルとして最も調和するイラスト検索クエリ（20〜40文字程度の日本語）を1行で生成してください。
-
-【クエリ生成の指針】
-1. 視覚的アクション・シチュエーションの具体化:
-   投稿の話題・文脈から「${personaName}がどこで、何をして、どんな表情をしているか」を具体的にイメージしてください。
-   （例：音楽の話題なら演奏やライブ・歌唱、スポーツならスタジアムや観戦・応援、日常なら部屋でくつろぐ姿など、その話題の核心を視覚化した情景にする）
-2. 構成要素のバランス:
-   「場所や舞台」「具体的な動作や衣装・身につけている物」「表情や雰囲気」を自然に組み合わせて描写してください。
-3. 画像不要の判定:
-   純粋なシステム通知や事務連絡など、キャラクターイラストの添付が不自然な投稿の場合は "null" と出力してください。
-
-${safeContext ? `【参考文脈】\n${safeContext}\n` : ''}【ツイート内容】
-${text}
-
-出力は検索クエリ（または null）のテキストのみとし、解説や装飾、引用符は含めないでください。`;
-
-      const searchQuery = await deps.gemini.inferImageSearchQuery(searchPrompt);
-
-      if (searchQuery) {
-        logger.info('[PostPublisher] Inferred image search query', { searchQuery });
-        const queryVector = await deps.gemini.generateEmbedding(searchQuery);
-        if (!queryVector || queryVector.length === 0) {
-          throw new Error('Failed to generate embedding for image search query');
-        }
-
+      logger.info('[PostPublisher] Searching illustrations with inline query', {
+        imageQuery: trimmedQuery,
+      });
+      const queryVector = await deps.gemini.generateEmbedding(trimmedQuery);
+      if (!queryVector || queryVector.length === 0) {
+        logger.warn('[PostPublisher] Empty embedding for imageQuery; falling back to text-only');
+      } else {
         const candidates = await deps.firestore.findImagesByVector(queryVector, undefined, 3);
 
         if (candidates.length > 0) {
-          for (let i = 0; i < candidates.length; i++) {
-            const candidate = candidates[i];
-            logger.info('[PostPublisher] Evaluating image candidate', { candidateIndex: i + 1, totalCandidates: candidates.length, url: candidate.url });
-            const isRelevant = await deps.gemini.verifyImageRelevance(
-              candidate.caption || '',
-              text,
-            );
+          const selectedIndex = await deps.gemini.selectRelevantImageCandidate(
+            text,
+            candidates.map((c) => ({ caption: c.caption })),
+          );
 
-            if (isRelevant) {
-              logger.info('[PostPublisher] Image approved by LLM re-ranking', { candidateIndex: i + 1 });
-              bestImage = candidate;
-              break;
-            } else {
-              logger.info('[PostPublisher] Image candidate rejected by LLM re-ranking', { candidateIndex: i + 1 });
-            }
-          }
+          if (selectedIndex !== null) {
+            bestImage = candidates[selectedIndex];
+            logger.info('[PostPublisher] Image selected by single-batch judge', {
+              selectedIndex: selectedIndex + 1,
+              totalCandidates: candidates.length,
+              assetId: bestImage.id,
+            });
 
-          if (bestImage) {
             const buffer = await deps.storage.downloadImage(bestImage.url);
-            let mimeType = 'image/jpeg';
-            if (bestImage.url.endsWith('.png')) mimeType = 'image/png';
-            else if (bestImage.url.endsWith('.gif')) mimeType = 'image/gif';
+            const mimeType = resolveImageUploadMimeType(bestImage.url);
 
             const mediaId = await deps.xApi.uploadMedia(buffer, mimeType);
             if (mediaId) {
               mediaIds.push(mediaId);
-              await deps.firestore.updateImageLastUsed(bestImage.id);
               logger.info('[PostPublisher] Attached media ID', { mediaId });
+            } else {
+              bestImage = null;
+              logger.warn('[PostPublisher] Media upload returned empty ID; falling back to text-only');
             }
           } else {
-            logger.info('[PostPublisher] All image candidates rejected by LLM re-ranking, falling back to text-only');
+            logger.info('[PostPublisher] All image candidates rejected by batch judge, falling back to text-only');
           }
         } else {
           logger.info('[PostPublisher] No matching image found or all are in cooldown');
         }
-      } else {
-        logger.info('[PostPublisher] Image inference determined no image needed, posting text-only');
       }
     } catch (err) {
-      logger.error('[PostPublisher] Image selection or attachment pipeline failed; aborting post publication', { err });
-      throw err;
+      bestImage = null;
+      mediaIds.length = 0;
+      const upstream = parseUpstreamApiError(err);
+      if (upstream && upstream.statusCode < 500) {
+        logger.warn(
+          `[PostPublisher] Optional image attachment skipped due to upstream warning (${upstream.statusCode}); falling back to text-only: ${upstream.message}`,
+        );
+      } else {
+        logger.warn('[PostPublisher] Optional image attachment failed; falling back to text-only', {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
     }
+  } else if (effectiveAttachImage) {
+    logger.info('[PostPublisher] No imageQuery provided, posting text-only');
   }
 
-  // Dispatch to X API based on whether inReplyToTweetId is provided
   let tweetRes: { data?: { id?: string } };
   if (inReplyToTweetId) {
     tweetRes = mediaIds.length > 0
       ? await deps.xApi.replyToMention(inReplyToTweetId, text, { mediaIds })
       : await deps.xApi.replyToMention(inReplyToTweetId, text);
+  } else if (poll) {
+    tweetRes = await deps.xApi.tweet(text, {
+      poll,
+      ...(quoteTweetId ? { quote_tweet_id: quoteTweetId } : {}),
+    });
   } else {
     const tweetOptions: {
       mediaIds: string[];
       quote_tweet_id?: string;
-      poll?: { options: string[]; durationMinutes: number };
     } = { mediaIds };
     if (quoteTweetId) {
       tweetOptions.quote_tweet_id = quoteTweetId;
     }
-    if (poll) {
-      tweetOptions.poll = poll;
-    }
     tweetRes = await deps.xApi.tweet(text, tweetOptions);
+  }
+
+  if (mediaIds.length > 0 && bestImage) {
+    try {
+      await deps.firestore.updateImageLastUsed(bestImage.id);
+    } catch (cooldownErr) {
+      logger.warn('[PostPublisher] Failed to update image last-used cooldown after tweet publish (best-effort)', {
+        assetId: bestImage.id,
+        error: cooldownErr instanceof Error ? cooldownErr.message : String(cooldownErr),
+      });
+    }
   }
 
   const tweetId = tweetRes?.data?.id;

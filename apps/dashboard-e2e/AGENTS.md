@@ -4,7 +4,7 @@ Scoped engineering rules for the Playwright End-to-End (E2E) test suite. Inherit
 
 ## 1. Role in the Testing Trophy
 
-- `apps/dashboard-e2e` verifies **full-stack Critical User Journeys (CUJs)** across the compiled Angular SPA (`scripts/serve-frontend.js` on `127.0.0.1:4200`), the Express BFF (`127.0.0.1:8081`), and local Firebase Emulators (`Firestore:8080`, `Auth:9099`, `Storage:9199`).
+- `apps/dashboard-e2e` verifies **full-stack Critical User Journeys (CUJs)** across the compiled Angular SPA (`scripts/serve-frontend.js` on `127.0.0.1:4200`), the Express BFF (`127.0.0.1:8081`), and local Firebase Emulators (`Firestore:8080`, `Auth:9099`, `Storage:9199`, `Functions:5001`).
 - Lock down user-visible integration contracts: authentication/session persistence, sidebar/topbar navigation and route URL transitions, table rendering/filtering/pagination, custom dropdowns and date-picker popovers, right-sliding drawers, confirmation modals, bulk-action bars, async button loading/disabled states, and responsive breakpoints.
 - Keep combinatoric pure-logic or isolated signal permutations in `apps/dashboard-frontend` Jest unit suites so E2E execution remains fast and deterministic.
 

@@ -68,13 +68,13 @@ export interface ToolDefinition {
 export const SEARCH_WEB_TOOL_DECLARATION: ToolDeclaration = {
   name: SEARCH_WEB_TOOL_NAME,
   description:
-    'Searches the web for up-to-date information, facts, or answers when asked questions or requested to investigate a topic.',
+    'Searches the web ONLY to verify real-world, time-sensitive, or external factual information (such as breaking news, current trends, new product/game/media releases, event schedules, weather, prices, sports results, or specific external facts/entities the user asks about or mentions). DO NOT call this tool for casual greetings, emotional banter, creative phrasing or tone ideas, language translation, or generating internal search/routing metadata—respond directly without searching.',
   parameters: {
     type: 'object',
     properties: {
       query: {
         type: 'string',
-        description: 'Search keywords or question to look up on the web',
+        description: 'Concise factual search keywords or question to verify on the web',
       },
     },
     required: ['query'],

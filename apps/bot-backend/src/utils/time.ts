@@ -24,18 +24,21 @@ export const getZonedDateParts = (
 };
 
 /**
- * Formats a Date or ISO-8601 string into a human-readable zoned timestamp: YYYY-MM-DD HH:mm [TZ].
+ * Formats a Date or ISO-8601 string into a human-readable zoned timestamp with localized weekday:
+ * `YYYY-MM-DD HH:mm TZ (Weekday)`.
  *
  * @param isoOrDate - ISO-8601 string or Date object representing the timestamp.
  * @param timezone - Target IANA time zone identifier (defaults to config.appTimezone).
- * @returns Formatted date string with timezone abbreviation (e.g. "2026-09-13 07:30 JST"),
+ * @param lang - Target locale (`'ja'` or `'en'`). Defaults to `'ja'`.
+ * @returns Formatted date string with timezone abbreviation and weekday (e.g. `"2026-09-13 07:30 JST (日曜日)"`),
  *          or an empty string if input is falsy or invalid.
  * @throws RangeError if `timezone` is not a valid IANA time zone identifier when formatting a valid date.
  */
 export const formatZonedDateTime = (
   isoOrDate?: string | Date | null,
   timezone: string = config.appTimezone,
+  lang: 'ja' | 'en' = 'ja',
 ): string => {
-  return formatZonedDateTimeCore(isoOrDate, timezone);
+  return formatZonedDateTimeCore(isoOrDate, timezone, lang);
 };
 

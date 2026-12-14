@@ -74,7 +74,6 @@ describe('X Poll & Result Reaction Unit Tests', () => {
       expect(deps.xApi.tweet).toHaveBeenCalledWith(
         expect.stringContaining('夜ってみんな何して過ごすのが一番幸せ？'),
         {
-          mediaIds: [],
           poll: {
             options: ['🎮 ゲーム・アニメ', '🍺 お酒・晩酌', '🛌 即爆睡', '💃 夜更かしトーク'],
             durationMinutes: 1380,

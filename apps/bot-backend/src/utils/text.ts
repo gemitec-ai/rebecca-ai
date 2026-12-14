@@ -85,3 +85,26 @@ export function truncateTwitterText(text: string, maxWeight: number = TWITTER_MA
 
   return candidate.trimEnd() + ellipsis;
 }
+
+/**
+ * Clamps a timeline post to X weighted limits and appends `defaultHashtag` on a new line when
+ * both the total character length (`<= 140`) and weighted X length (`<= 280`) permit it.
+ */
+export function appendDefaultHashtagWithinLimit(
+  postText: string,
+  defaultHashtag: string | undefined,
+  maxCharLength = 140,
+): string {
+  let finalPost = truncateTwitterText(postText, TWITTER_MAX_WEIGHTED_LENGTH);
+  if (defaultHashtag) {
+    const suffix = `\n${defaultHashtag}`;
+    const candidate = `${finalPost}${suffix}`;
+    if (
+      candidate.length <= maxCharLength &&
+      getTwitterTextWeightedLength(candidate) <= TWITTER_MAX_WEIGHTED_LENGTH
+    ) {
+      finalPost = candidate;
+    }
+  }
+  return finalPost;
+}

@@ -1,8 +1,11 @@
+import { sanitizeUntrustedPromptText } from '@rebecca/memory';
+import { getActivePersona } from '@rebecca/persona';
+import { buildMultilingualAutoDetectGuidelines, routePromptScript } from '@rebecca/prompt';
 import { XApiService } from '../src/services/xApi';
 import { GeminiService } from '../src/services/gemini';
-import { getActivePersona } from '@rebecca/persona';
 import { buildSystemPrompt } from '../src/core/contextInjector';
-import { downloadImage } from '../src/utils/image';
+import { downloadAttachedImages } from '../src/utils/mediaAttachments';
+import { truncateTwitterText, TWITTER_MAX_WEIGHTED_LENGTH } from '../src/utils/text';
 import * as xdk from '@xdevplatform/xdk';
 import config from '../src/config';
 import dotenv from 'dotenv';
@@ -10,15 +13,19 @@ dotenv.config();
 
 const run = async () => {
     console.log('Testing Quote Repost on first followed account...');
+    const { appKey, appSecret, accessToken, accessSecret } = config.xApi;
+    if (!appKey || !appSecret || !accessToken || !accessSecret) {
+        throw new Error('Missing required X API OAuth1 credentials in environment configuration.');
+    }
     const xApi = new XApiService(config.xApi);
     const gemini = new GeminiService(config.gemini);
     try {
         const oauth1Client = new xdk.OAuth1({
-            apiKey: config.xApi.appKey || '',
-            apiSecret: config.xApi.appSecret || '',
+            apiKey: appKey,
+            apiSecret: appSecret,
             callback: 'oob',
-            accessToken: config.xApi.accessToken || '',
-            accessTokenSecret: config.xApi.accessSecret || '',
+            accessToken,
+            accessTokenSecret: accessSecret,
         });
         const client = new xdk.Client({
             oauth1: oauth1Client
@@ -45,44 +52,60 @@ const run = async () => {
         
         const latestTweet = recentTweets.data[0];
         const targetTweetId = latestTweet.id;
-        let tweetContext = `\n【直近の投稿内容】\n${latestTweet.text}`;
-        
-        const mediaKeys = latestTweet.attachments?.media_keys;
-        if (mediaKeys && mediaKeys.length > 0 && recentTweets.includes?.media) {
-            for (const media of recentTweets.includes.media) {
-                if (media.type === 'photo' && media.url) {
-                    console.log(`Downloading image: ${media.url}`);
-                    const { buffer, mimeType } = await downloadImage(media.url);
-                    const imageCaption = await gemini.analyzeImageCaption(buffer, mimeType);
-                    if (imageCaption) {
-                        tweetContext += `\n\n【ユーザーが添付した画像の内容】\n${imageCaption}`;
-                    }
-                }
+        const safeTweetText = sanitizeUntrustedPromptText(latestTweet.text, 1000, {
+            collapseHorizontalRules: true,
+        });
+        const tweetContext = `\n【直近の投稿内容】\n${safeTweetText}`;
+
+        const mediaKeys = latestTweet.attachments?.mediaKeys ?? [];
+        const mediaByKey = new Map<string, string>();
+        for (const media of recentTweets.includes?.media ?? []) {
+            if (media.mediaKey && media.type === 'photo' && media.url) {
+                mediaByKey.set(media.mediaKey, media.url);
             }
         }
+        const photoUrls = mediaKeys
+            .map((key) => mediaByKey.get(key))
+            .filter((url): url is string => Boolean(url));
+        const attachedImages = await downloadAttachedImages(
+            photoUrls,
+            '[test-qr] Failed to download tweet image attachment',
+            { targetTweetId },
+        );
         
         console.log("Tweet Context:", tweetContext);
         
-        const lang = await gemini.detectLanguage(tweetContext);
+        const promptLang = routePromptScript(latestTweet.text);
         const { systemInstruction: systemPrompt } = await buildSystemPrompt({
             persona: getActivePersona(),
             promptContext: 'random_engagement',
-            lang,
+            lang: promptLang,
             gemini,
             anchoringContext: [tweetContext],
+            platformGuidelines: buildMultilingualAutoDetectGuidelines(promptLang, {
+                cjkMaxChars: 110,
+                latinMaxChars: 150,
+            }),
         });
         const userInput = `【ターゲットユーザー情報】\nユーザー名: @${targetHandle}\n${tweetContext}\n\n上記を踏まえて、ターゲットユーザーの最新の投稿に対して不意打ちで引用リポスト（話しかけ）を行ってください。`;
         
-        const structured = await gemini.generateStructuredReply(systemPrompt, [], userInput);
+        const structured = await gemini.generateStructuredReply({
+            systemInstruction: systemPrompt,
+            history: [],
+            userInput,
+            promptLang,
+            ...(attachedImages.length > 0 ? { attachedImages } : {}),
+        });
         const generatedText = structured.reply;
         if (structured.thought) {
             console.log(`Generated Quote Repost Thought:\n${structured.thought}`);
         }
         
-        let finalText = generatedText;
-        if (!finalText.includes(`@${targetHandle}`)) {
+        let finalText = generatedText.trim();
+        if (!finalText.toLowerCase().includes(`@${targetHandle.toLowerCase()}`)) {
             finalText = `@${targetHandle}\n${finalText}`;
         }
+        finalText = truncateTwitterText(finalText, TWITTER_MAX_WEIGHTED_LENGTH);
         
         console.log(`Generated Quote Repost Text:\n${finalText}`);
         

@@ -248,4 +248,146 @@ test.describe('Assets Features E2E Tests', () => {
     expect(imgSrc).not.toContain('size=thumbnail');
     expect(imgSrc).toMatch(/^(blob:|.*\/api\/v1\/(assets|images)\/)/);
   });
+
+  test('Scenario H: Asset Deletion Cascade - deleting an asset triggers Cloud Function to purge lounge_gallery and scrub lounge_messages image fields while preserving text', async ({ page }) => {
+    const projectId = process.env.GCLOUD_PROJECT || 'rebecca-ai-gal-local';
+    const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080';
+    const docsBaseUrl = `http://${firestoreHost}/v1/projects/${projectId}/databases/(default)/documents`;
+    const authHeaders = {
+      Authorization: 'Bearer owner',
+      'Content-Type': 'application/json',
+    };
+
+    const assetId = `img_e2e_cascade_${Date.now()}`;
+    const filename = `${assetId}.png`;
+    const imageUrl = `https://example.com/${filename}`;
+    const targetGalleryId = `uid_e2e_cascade_${assetId}`;
+    const keepGalleryId = `uid_e2e_cascade_keep_${Date.now()}`;
+    const targetMessageId = `msg_e2e_cascade_${Date.now()}`;
+
+    const putDoc = async (collection: string, docId: string, fields: Record<string, unknown>) => {
+      const res = await fetch(`${docsBaseUrl}/${collection}/${docId}`, {
+        method: 'PATCH',
+        headers: authHeaders,
+        body: JSON.stringify({ fields }),
+      });
+      if (!res.ok) {
+        throw new Error(`Failed to seed ${collection}/${docId}: HTTP ${res.status}`);
+      }
+    };
+
+    const getDoc = async (collection: string, docId: string) => {
+      const res = await fetch(`${docsBaseUrl}/${collection}/${docId}`, {
+        headers: authHeaders,
+      });
+      if (res.status === 404) {
+        return { exists: false as const, fields: undefined };
+      }
+      if (!res.ok) {
+        throw new Error(`Failed to read ${collection}/${docId}: HTTP ${res.status}`);
+      }
+      const json = (await res.json()) as { fields?: Record<string, { stringValue?: string }> };
+      return { exists: true as const, fields: json.fields ?? {} };
+    };
+
+    // 1. Seed catalog asset, unlocked lounge_gallery docs (target + unrelated), and lounge_messages doc
+    await putDoc('images', assetId, {
+      filename: { stringValue: filename },
+      url: { stringValue: imageUrl },
+      caption: { stringValue: 'E2E cascade purge target illustration' },
+      status: { stringValue: 'SUCCESS' },
+      useCount: { integerValue: '0' },
+      createdAt: { stringValue: '2026-12-06T00:00:00.000Z' },
+    });
+    await putDoc('lounge_gallery', targetGalleryId, {
+      id: { stringValue: targetGalleryId },
+      uid: { stringValue: 'uid_e2e_cascade' },
+      assetId: { stringValue: assetId },
+      imageUrl: { stringValue: imageUrl },
+      unlocked: { booleanValue: true },
+      unlockedAt: { stringValue: '2026-12-06T00:00:01.000Z' },
+      sourceSessionId: { stringValue: 'uid_e2e_cascade' },
+    });
+    await putDoc('lounge_gallery', keepGalleryId, {
+      id: { stringValue: keepGalleryId },
+      uid: { stringValue: 'uid_e2e_cascade' },
+      assetId: { stringValue: 'img_e2e_unrelated_keep' },
+      imageUrl: { stringValue: 'https://example.com/keep.png' },
+      unlocked: { booleanValue: true },
+      unlockedAt: { stringValue: '2026-12-06T00:00:02.000Z' },
+      sourceSessionId: { stringValue: 'uid_e2e_cascade' },
+    });
+    await putDoc('lounge_messages', targetMessageId, {
+      id: { stringValue: targetMessageId },
+      sessionId: { stringValue: 'uid_e2e_cascade' },
+      uid: { stringValue: 'uid_e2e_cascade' },
+      role: { stringValue: 'ASSISTANT' },
+      content: { stringValue: 'Rebecca reply text must survive cascade purge' },
+      emotion: { stringValue: 'HAPPY' },
+      imageAssetId: { stringValue: assetId },
+      imageUrl: { stringValue: imageUrl },
+      createdAt: { stringValue: '2026-12-06T00:00:03.000Z' },
+    });
+
+    // 2. Reload /assets, search the seeded asset, open its drawer, and delete via Dashboard UI
+    await page.reload();
+    await expect(page.locator('h2', { hasText: /Assets Library|アセットライブラリ/ })).toBeVisible({ timeout: 15000 });
+
+    const searchInput = page.locator('.block-header input.form-control');
+    await searchInput.fill(assetId);
+    const cards = page.locator('.asset-card');
+    await expect(cards).toHaveCount(1, { timeout: 10000 });
+    await cards.first().click();
+
+    const drawer = page.locator('.right-drawer.glass-panel');
+    await expect(drawer).toBeVisible();
+    await expect(drawer).toHaveClass(/open/);
+
+    const deleteBtn = drawer.locator('app-asset-drawer button', { hasText: /Delete Asset|アセットを削除/ });
+    await expect(deleteBtn).toBeVisible();
+    await deleteBtn.click();
+
+    const deleteToast = page.locator('.toast', { hasText: /Successfully deleted asset|削除/ });
+    await expect(deleteToast).toBeVisible({ timeout: 15000 });
+    await expect(drawer).not.toHaveClass(/open/);
+
+    // 3. Verify Firestore catalog deletion + Cloud Functions Eventarc cascade purge via auto-retrying poll
+    await expect
+      .poll(async () => (await getDoc('images', assetId)).exists, { timeout: 15000 })
+      .toBe(false);
+
+    await expect
+      .poll(async () => (await getDoc('lounge_gallery', targetGalleryId)).exists, { timeout: 15000 })
+      .toBe(false);
+
+    await expect
+      .poll(
+        async () => {
+          const msg = await getDoc('lounge_messages', targetMessageId);
+          return {
+            exists: msg.exists,
+            content: msg.fields?.content?.stringValue,
+            hasImageAssetId: Boolean(msg.fields?.imageAssetId),
+            hasImageUrl: Boolean(msg.fields?.imageUrl),
+          };
+        },
+        { timeout: 15000 },
+      )
+      .toEqual({
+        exists: true,
+        content: 'Rebecca reply text must survive cascade purge',
+        hasImageAssetId: false,
+        hasImageUrl: false,
+      });
+
+    // Unrelated gallery record must remain intact
+    const keptGallery = await getDoc('lounge_gallery', keepGalleryId);
+    expect(keptGallery.exists).toBe(true);
+
+    // 4. Reload /assets and confirm the deleted asset does not reappear
+    await page.reload();
+    await expect(page.locator('h2', { hasText: /Assets Library|アセットライブラリ/ })).toBeVisible({ timeout: 15000 });
+    await page.locator('.block-header input.form-control').fill(assetId);
+    await expect(page.locator('.asset-card')).toHaveCount(0, { timeout: 10000 });
+  });
 });

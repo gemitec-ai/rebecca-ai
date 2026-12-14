@@ -16,8 +16,8 @@ Developed with the technical rigor expected of enterprise-grade cloud architectu
 
 - **Triple-Buffer Memory System**: Implements a multi-layered persistent memory architecture, ensuring Rebecca never loses the context of a conversation, seamlessly transitioning from short-term context to long-term memory via RAG (Retrieval-Augmented Generation) and vector search.
 - **Dynamic Few-Shot Persona Anchoring**: Leverages a 120-pattern master persona dataset. On each interaction, user inputs are dynamically matched against trigger embeddings via cosine similarity to inject top-K behavioral exemplars into the system prompt.
-- **Structured Internal Monologue and Reply**: Generates conversational replies using structured outputs (`{ thought, reply }`). Internal thoughts remain private in Firestore for admin analysis and memory evolution, while only the concise `reply` is published to X.
-- **Strict Image Relevance Guard and LLM Re-Ranking**: Ensures contextual relevance for timeline media attachments using vector cosine similarity threshold filtering (default 0.75) followed by LLM-as-a-Judge re-ranking, falling back to text-only posts when no relevant assets exist.
+- **Single-Pass 8-Language Structured Output (`{ detectedLanguage, thought, reply, imageQuery?, imageSummary? }`)**: Generates multilingual responses (`ja`, `en`, `de`, `pt`, `es`, `zh-HK`, `vi`, `th`) with inline multimodal vision and optional illustration query synthesis in one Gemini call. Internal thoughts remain private in Firestore for admin analysis and memory evolution, while only the concise `reply` is published to X.
+- **Single-Batch Illustration Selection Guard**: Evaluates up to 3 vector-matched asset candidates (cosine similarity threshold default `0.35`) in one `gemini-3.1-flash-lite` structured batch judge call (`selectRelevantImageCandidate`), falling back cleanly to text-only posts when no candidate fits.
 - **Dynamic Context Injection**: Rebecca's internal prompts mutate dynamically based on environmental variables such as the time of day (morning routines, late-night deep talks), the user's absence duration, and keyword triggers like "overtime" or "boss" to provide hyper-personalized empathy.
 - **Intentional Humanized Latency**: To avoid the mechanical feel of instant replies, the system injects a randomized, intentional delay (1 to 3 minutes) via Cloud Tasks before responding to X mentions, accurately simulating human typing and thought processes.
 - **Proactive News Deduplication & Autonomous Soliloquy**: Uses deterministic vector cosine similarity against a 30-day historical window to filter out duplicate news stories before generation. When no fresh news is found, or when scheduled directly, the system autonomously transitions into "Soliloquy Mode" to share spontaneous personal reflections, affirmations, and time-of-day greetings without prompt pollution.
@@ -143,11 +143,9 @@ X_MY_USER_ID=your-bot-twitter-user-id
 GEMINI_API_KEY=
 GEMINI_MODEL=gemini-3.5-flash-lite
 GEMINI_JUDGE_MODEL=gemini-3.1-flash-lite
-GEMINI_LANGUAGE_MODEL=gemini-3.1-flash-lite
 GEMINI_EMBEDDING_MODEL=gemini-embedding-2
 GEMINI_VISION_MODEL=gemini-3.5-flash-lite
-GEMINI_IMAGE_INFERENCE_MODEL=gemini-3.5-flash-lite
-GEMINI_SEARCH_MODEL=gemini-2.5-flash
+GEMINI_SEARCH_MODEL=gemini-3.5-flash-lite
 GEMINI_NEWS_POST_MODEL=gemini-3.5-flash-lite
 GEMINI_TEMPERATURE=1.20
 GEMINI_TOP_P=0.95
@@ -175,6 +173,9 @@ POLL_DURATION_MINUTES=1380
 - **`apps/bot-backend`**: The core worker service. Handles RAG memory injection, intent analysis, X API integration, and the background "Dreaming" evolution process.
 - **`apps/dashboard-backend`**: Backend-for-Frontend (BFF) server providing administrative REST endpoints to the control panel, secured via Firebase Auth. Communicates with the bot-backend via internal authenticated HTTP API.
 - **`apps/dashboard-frontend`**: A glassmorphic, Chibi-themed Angular administration control panel for monitoring AI interactions and system health.
+- **`apps/lounge-backend`**: Isolated Rebecca Private Lounge Express 5 BFF handling X-authenticated onboarding, Phase 1 EEA geo-blocking, hybrid daily/charge quota enforcement, Gemini Flash-Lite chat with autonomous web search tool calling and structured emotion classification, nightly dreaming memory consolidation, and Stripe SAQ-A billing webhooks.
+- **`apps/lounge-frontend`**: Rebecca Private Lounge Angular 22 Zoneless SPA featuring scroll-gated re-consent/onboarding, singleton chat HUD, artwork gallery, 3-tab Billing Hub, pre-checkout disclosure dialog, and multi-step withdrawal.
+- **`apps/lounge-e2e`**: Dedicated Playwright E2E test suite verifying Rebecca Private Lounge CUJs against local Firebase Emulators.
 - **`apps/functions`**: Firebase Cloud Functions that asynchronously aggregate raw timeline interactions into read-optimized statistics, ensuring dashboard query performance.
 
 ### Packages (`packages/`)
@@ -183,7 +184,7 @@ POLL_DURATION_MINUTES=1380
 - **`packages/db`**: Shared database repository classes and connection pool managers.
 - **`packages/persona`**: Pure character identity master specs, Layer 0 synthesis, and situational few-shot patterns.
 - **`packages/memory`**: Pure cognitive memory engine (`@rebecca/memory`) providing Tatemae/Honne working memory, Layer 1 Global Evolution, Layer 2 Self-Reflection, Layer 3 Dreaming consolidation, vector/RAG primitives, and asymmetric memory overlay.
-- **`packages/prompt`**: Channel-agnostic prompt building blocks (`@rebecca/prompt`) providing localized clock helpers, situational few-shot anchoring, granular memory/profile section formatters, and declarative prompt assembly (`assemblePromptSections`, `composeSystemPrompt`).
+- **`packages/prompt`**: Channel-agnostic prompt building blocks (`@rebecca/prompt`) providing localized clock helpers, situational few-shot anchoring, granular memory/profile section formatters, 8-language multilingual routing/directives (`src/multilingual.ts`), and declarative prompt assembly (`assemblePromptSections`, `composeSystemPrompt`).
 - **`packages/tools`**: Zero-dependency, multi-provider tool contract and dialogue orchestration package (`@rebecca/tools`) providing JSON Schema declarations, `IWebSearchProvider`, `PersonaToolRegistry`, and `runToolDialogueLoop` (`ILLMToolDialogueClient`).
 
 
@@ -216,7 +217,7 @@ For detailed setup instructions, local testing environments (including the stand
 ## License
 
 - **Software Source Code**: This project's codebase and architecture are licensed under the [MIT License](LICENSE). Developers are free to fork, modify, self-host, and build commercial products using their own original characters and personas.
-- **Character IP & Brand Assets**: Character definitions, persona lore/datasets (`packages/persona/src/personas/rebecca.ts`, `packages/persona/src/data/personaPatterns.json`, `packages/persona/src/personaPatternVectors.ts`), official visual assets (`apps/portal-web/public/`, `apps/dashboard-frontend/public/`, `docs/rebecca_landscape.jpg`, `screenshots/`), brand marks ("Rebecca" / "Gemitec Inc."), and official LoRA models are **All Rights Reserved** by AKINA and excluded from the MIT License. See [CHARACTER_IP_NOTICE.md](CHARACTER_IP_NOTICE.md) and the official [Creative & Derivative Works Guidelines](https://rebecca-ai.net/guidelines) for permitted non-commercial fan creations.
+- **Character IP & Brand Assets**: Character definitions, persona lore/datasets (`packages/persona/src/personas/rebecca.ts`, `packages/persona/src/data/personaPatterns.json`, `packages/persona/src/personaPatternVectors.ts`), official visual assets (`apps/portal-web/public/`, `apps/dashboard-frontend/public/`, `docs/rebecca_landscape.jpg`, `screenshots/`), brand marks ("Rebecca" / "Gemitec"), and official LoRA models are **All Rights Reserved** by AKINA and excluded from the MIT License. See [CHARACTER_IP_NOTICE.md](CHARACTER_IP_NOTICE.md) and the official [Creative & Derivative Works Guidelines](https://rebecca-ai.net/guidelines) for permitted non-commercial fan creations.
 
 ## Author
 

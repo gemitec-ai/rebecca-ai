@@ -5,8 +5,9 @@
 #  1. Shared packages & workspaces (Turbo build)
 #  2. apps/bot-backend -> Cloud Run (rebecca-ai-gal)
 #  3. apps/dashboard-backend -> Cloud Run (rebecca-dashboard-bff)
-#  4. apps/dashboard-frontend -> Firebase Hosting (admin.rebecca-ai.net)
-#  5. apps/functions -> Cloud Functions (Firestore triggers & Auth blocking)
+#  4. apps/lounge-backend -> Cloud Run (rebecca-lounge-bff)
+#  5. apps/portal-web, dashboard-frontend, lounge-frontend -> Firebase Hosting
+#  6. apps/functions -> Cloud Functions (Firestore triggers & Auth blocking)
 # ==============================================================================
 
 steps:
@@ -97,7 +98,44 @@ steps:
       - '--quiet'
 
   # ----------------------------------------------------------------------------
-  # Step 6: Deploy Firebase Hosting (Angular SPA), Functions, and Firestore (Rules + Indexes)
+  # Step 6: Build & Push lounge-backend Docker Image
+  # ----------------------------------------------------------------------------
+  - name: 'gcr.io/cloud-builders/docker'
+    id: 'Build lounge-backend Container'
+    args:
+      - 'build'
+      - '--no-cache'
+      - '-t'
+      - '$_AR_HOSTNAME/$PROJECT_ID/$_AR_REPOSITORY/lounge-backend:$COMMIT_SHA'
+      - '-f'
+      - 'apps/lounge-backend/Dockerfile'
+      - '.'
+
+  - name: 'gcr.io/cloud-builders/docker'
+    id: 'Push lounge-backend Container'
+    args:
+      - 'push'
+      - '$_AR_HOSTNAME/$PROJECT_ID/$_AR_REPOSITORY/lounge-backend:$COMMIT_SHA'
+
+  # ----------------------------------------------------------------------------
+  # Step 7: Deploy lounge-backend to Cloud Run (rebecca-lounge-bff)
+  # ----------------------------------------------------------------------------
+  - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk:slim'
+    id: 'Deploy lounge-backend to Cloud Run'
+    entrypoint: 'gcloud'
+    args:
+      - 'run'
+      - 'deploy'
+      - 'rebecca-lounge-bff'
+      - '--platform=managed'
+      - '--image=$_AR_HOSTNAME/$PROJECT_ID/$_AR_REPOSITORY/lounge-backend:$COMMIT_SHA'
+      - '--region=$_DEPLOY_REGION'
+      - '--memory=1Gi'
+      - '--allow-unauthenticated'
+      - '--quiet'
+
+  # ----------------------------------------------------------------------------
+  # Step 8: Deploy Firebase Hosting (Portal, Dashboard, Lounge SPAs), Functions, and Firestore
   # ----------------------------------------------------------------------------
   - name: 'node:24-alpine'
     id: 'Deploy Firebase Hosting, Functions, and Firestore'
@@ -120,3 +158,4 @@ options:
 images:
   - '$_AR_HOSTNAME/$PROJECT_ID/$_AR_REPOSITORY/bot-backend:$COMMIT_SHA'
   - '$_AR_HOSTNAME/$PROJECT_ID/$_AR_REPOSITORY/dashboard-backend:$COMMIT_SHA'
+  - '$_AR_HOSTNAME/$PROJECT_ID/$_AR_REPOSITORY/lounge-backend:$COMMIT_SHA'
