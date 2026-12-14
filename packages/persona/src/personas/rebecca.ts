@@ -453,6 +453,7 @@ export const REBECCA_PORTAL_CONFIG: PortalBrandConfig = {
   description:
     'Gemitecが開発した自律型パーソナルAI「全肯定AIレベッカ（Rebecca）」。最先端の知能でマスターを全肯定するパートナー。Autonomous Personal AI developed by Gemitec.',
   organizationName: 'Gemitec',
+  legalOperatorName: 'Rebecca project',
   organizationUrl: 'https://rebecca-ai.net/',
   developerLabel: 'ジェミテック（Gemitec）',
   canonicalUrl: 'https://rebecca-ai.net/',

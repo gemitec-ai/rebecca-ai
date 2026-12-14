@@ -58,6 +58,7 @@ function portalHtmlPlugin(): Plugin {
         .replace(/{{DISPLAY_NAME}}/g, activePortalConfig.displayName)
         .replace(/{{ENGLISH_NAME}}/g, activePortalConfig.englishName)
         .replace(/{{ORG_NAME}}/g, activePortalConfig.organizationName)
+        .replace(/{{LEGAL_OPERATOR_NAME}}/g, activePortalConfig.legalOperatorName)
         .replace(/{{CANONICAL_URL}}/g, activePortalConfig.canonicalUrl)
         .replace(/{{X_URL}}/g, activePortalConfig.social.xUrl)
         .replace(/{{X_HANDLE}}/g, activePortalConfig.social.xHandle)

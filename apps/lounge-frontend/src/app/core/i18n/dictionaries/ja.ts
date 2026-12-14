@@ -160,7 +160,7 @@ export const LOUNGE_COPY_JA: LoungeLocaleCopy = {
   preCheckoutTimingOneTime: '購入手続完了時に即時決済（Apple Pay / Google Pay / クレジットカード）',
   preCheckoutTimingMonthly: '申込時に初回決済、以降毎月同日に自動更新請求',
   preCheckoutCancelOneTime: '都度購入のため自動更新はありません。購入完了後の返品・返金はできません（法定事由を除く）。',
-  preCheckoutCancelMonthly: '次回更新前であればいつでも「契約・残高内訳」タブから Stripe Customer Portal 経由で解約予約できます。更新日までは引き続き50回/日をご利用いただけます。',
+  preCheckoutCancelMonthly: '次回更新前であればいつでも「契約・残高」タブから Stripe Customer Portal 経由で解約予約できます。更新日までは引き続き50回/日をご利用いただけます。',
   preCheckoutCheckDisclosure: '上記の支払総額・提供内容・有効期限および関連規約の内容を確認し、承諾します。',
   preCheckoutCheckAutoRenewOneTime: '都度課金であり、デジタルサービス性質上、法令で認められる場合を除き返金不可であることを承諾します。',
   preCheckoutCheckAutoRenewMonthly: '毎月自動更新される継続課金であること、および次回更新前まで Stripe Customer Portal より解約できることを確認しました。',
