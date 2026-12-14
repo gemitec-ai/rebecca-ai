@@ -135,15 +135,15 @@ steps:
       - '--quiet'
 
   # ----------------------------------------------------------------------------
-  # Step 8: Deploy Firebase Hosting (Portal, Dashboard, Lounge SPAs), Functions, and Firestore
+  # Step 8: Deploy Firebase Hosting (Portal, Dashboard, Lounge SPAs), Functions, Firestore & Storage Rules
   # ----------------------------------------------------------------------------
   - name: 'node:24-alpine'
-    id: 'Deploy Firebase Hosting, Functions, and Firestore'
+    id: 'Deploy Firebase Hosting, Functions, Firestore, and Storage'
     entrypoint: 'sh'
     args:
       - '-c'
       - |
-        npx -y firebase-tools deploy --only hosting,functions,firestore --project $PROJECT_ID --non-interactive --force
+        npx -y firebase-tools deploy --only hosting,functions,firestore,storage --project $PROJECT_ID --non-interactive --force
 
 substitutions:
   _AR_HOSTNAME: 'asia-northeast1-docker.pkg.dev'

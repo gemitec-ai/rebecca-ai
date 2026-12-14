@@ -82,9 +82,10 @@ export class LoungeAttachmentUseCase implements ILoungeAttachmentUseCase {
 
     const doc = await this.attachmentRepository.getOwnedAttachment(uid, trimmedId);
     const expireMs = doc ? Date.parse(doc.expireAt) : Number.NaN;
+    const expectedGcsPath = `lounge-attachments/${uid}/${trimmedId}.webp`;
     if (
       !doc ||
-      !doc.gcsPath.startsWith(`lounge-attachments/${uid}/`) ||
+      doc.gcsPath !== expectedGcsPath ||
       Number.isNaN(expireMs) ||
       expireMs <= Date.now()
     ) {
@@ -100,7 +101,7 @@ export class LoungeAttachmentUseCase implements ILoungeAttachmentUseCase {
       });
     }
 
-    this.memoryCache.set(uid, trimmedId, buffer);
+    this.memoryCache.set(uid, trimmedId, buffer, expireMs);
     return { buffer, mimeType: 'image/webp' };
   }
 
@@ -145,7 +146,7 @@ export class LoungeAttachmentUseCase implements ILoungeAttachmentUseCase {
       throw new Error('Failed to persist Lounge attachment metadata', { cause: err });
     }
 
-    this.memoryCache.set(cleanUid, cleanId, input.processed.webpBuffer);
+    this.memoryCache.set(cleanUid, cleanId, input.processed.webpBuffer, expireMs);
     return doc;
   }
 
