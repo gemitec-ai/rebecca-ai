@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.46.1](https://github.com/gemitec-ai/rebecca-ai/compare/v1.46.0...v1.46.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **portal:** align legal disclosures with Stripe seller name and UI copy ([#549](https://github.com/gemitec-ai/rebecca-ai/issues/549)) ([f62a13b](https://github.com/gemitec-ai/rebecca-ai/commit/f62a13b6eabc2579a0aa8dd11bfa78927e199e37))
+
 ## [1.46.0](https://github.com/gemitec-ai/rebecca-ai/compare/v1.45.2...v1.46.0) (2026-12-14)
 
 
