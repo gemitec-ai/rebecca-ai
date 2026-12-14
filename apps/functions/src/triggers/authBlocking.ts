@@ -11,6 +11,14 @@ import * as logger from 'firebase-functions/logger';
  */
 export const beforeAdminSignIn = beforeUserSignedIn(async (event) => {
   const user = event.data;
+  if (user?.tenantId) {
+    logger.warn('[Security Alert] Blocked tenant-scoped sign-in attempt', { uid: user.uid });
+    throw new HttpsError(
+      'permission-denied',
+      'Access Denied: Tenant accounts are not permitted to access the admin dashboard.'
+    );
+  }
+
   const email = user?.email?.toLowerCase().trim();
 
   if (!email) {

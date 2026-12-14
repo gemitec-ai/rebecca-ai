@@ -233,6 +233,7 @@ describe('X OAuth 2.0 PKCE + Firebase Custom Token Exchange', () => {
         LOUNGE_PUBLIC_ORIGIN: 'https://lounge.example.com',
         FIREBASE_WEB_API_KEY: 'web-key',
         FIREBASE_WEB_APP_ID: 'web-app',
+        LOUNGE_FIREBASE_TENANT_ID: 'tenant-lounge',
         LOUNGE_TRIAL_HMAC_SECRET_V1: 'sec-v1',
         LOUNGE_BATCH_OIDC_AUDIENCE: 'https://lounge.example.com/api/v1/lounge/batch',
         LOUNGE_BATCH_OIDC_SERVICE_ACCOUNT_EMAIL: 'scheduler@example.iam.gserviceaccount.com',

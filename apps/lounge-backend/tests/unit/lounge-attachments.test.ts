@@ -46,6 +46,13 @@ jest.mock('firebase-admin/auth', () => ({
     verifyIdToken: jest.fn(),
     revokeRefreshTokens: jest.fn().mockResolvedValue(undefined),
     deleteUser: jest.fn().mockResolvedValue(undefined),
+    tenantManager: jest.fn().mockReturnValue({
+      authForTenant: jest.fn().mockReturnValue({
+        verifyIdToken: jest.fn(),
+        revokeRefreshTokens: jest.fn().mockResolvedValue(undefined),
+        deleteUser: jest.fn().mockResolvedValue(undefined),
+      }),
+    }),
   }),
 }));
 
@@ -483,6 +490,7 @@ describe('Private Lounge User Image Attachment Architecture', () => {
         LOUNGE_PUBLIC_ORIGIN: 'https://lounge.example.com',
         FIREBASE_WEB_API_KEY: 'key',
         FIREBASE_WEB_APP_ID: 'app',
+        LOUNGE_FIREBASE_TENANT_ID: 'tenant-lounge',
         LOUNGE_TRIAL_HMAC_SECRET_V1: 'sec',
         LOUNGE_BATCH_OIDC_AUDIENCE: 'https://lounge.example.com/api/v1/lounge/batch',
         LOUNGE_BATCH_OIDC_SERVICE_ACCOUNT_EMAIL: 'scheduler@example.iam.gserviceaccount.com',
@@ -501,6 +509,7 @@ describe('Private Lounge User Image Attachment Architecture', () => {
         LOUNGE_PUBLIC_ORIGIN: 'https://lounge.example.com',
         FIREBASE_WEB_API_KEY: 'key',
         FIREBASE_WEB_APP_ID: 'app',
+        LOUNGE_FIREBASE_TENANT_ID: 'tenant-lounge',
         LOUNGE_TRIAL_HMAC_SECRET_V1: 'sec',
         GEMINI_API_KEY: 'gem',
         IMAGE_BUCKET_NAME: 'demo-bot-images',
@@ -515,6 +524,7 @@ describe('Private Lounge User Image Attachment Architecture', () => {
         LOUNGE_PUBLIC_ORIGIN: 'https://lounge.example.com',
         FIREBASE_WEB_API_KEY: 'key',
         FIREBASE_WEB_APP_ID: 'app',
+        LOUNGE_FIREBASE_TENANT_ID: 'tenant-lounge',
         LOUNGE_TRIAL_HMAC_SECRET_V1: 'sec',
         GEMINI_API_KEY: 'gem',
         LOUNGE_ATTACHMENT_BUCKET_NAME: 'demo-bucket',

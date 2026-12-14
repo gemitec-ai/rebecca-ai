@@ -70,6 +70,27 @@ describe('Firebase Cloud Functions Unit Tests', () => {
   });
 
   describe('authBlocking: beforeAdminSignIn', () => {
+    it('should throw permission-denied when user belongs to an Identity Platform tenant', async () => {
+      const event = {
+        data: {
+          uid: 'x_100001',
+          email: 'admin@rebecca-ai.net',
+          emailVerified: true,
+          tenantId: 'rebecca-lounge-tenant',
+        },
+      };
+      let thrown: any = null;
+      try {
+        await authBlockingHandler(event);
+      } catch (e) {
+        thrown = e;
+      }
+      expect(thrown).toBeDefined();
+      expect(thrown.code).toBe('permission-denied');
+      expect(thrown.message).toContain('Tenant accounts are not permitted');
+      expect(mockCollection).not.toHaveBeenCalled();
+    });
+
     it('should throw invalid-argument when email is missing', async () => {
       const event = { data: { email: '' } };
       let thrown: any = null;

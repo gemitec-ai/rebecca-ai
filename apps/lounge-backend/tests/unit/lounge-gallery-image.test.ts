@@ -310,6 +310,7 @@ describe('Authenticated BFF Gallery Illustration Streaming & Fail-Fast Isolation
       LOUNGE_PUBLIC_ORIGIN: 'https://lounge.example.com',
       FIREBASE_WEB_API_KEY: 'api-key',
       FIREBASE_WEB_APP_ID: 'app-id',
+      LOUNGE_FIREBASE_TENANT_ID: 'tenant-lounge',
       LOUNGE_TRIAL_HMAC_SECRET_V1: 'hmac-v1',
       LOUNGE_BATCH_OIDC_AUDIENCE: 'https://lounge.example.com/api/v1/lounge/batch',
       LOUNGE_BATCH_OIDC_SERVICE_ACCOUNT_EMAIL: 'scheduler@example.iam.gserviceaccount.com',

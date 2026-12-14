@@ -445,6 +445,11 @@ export function loadLoungeRuntimeConfig(
   };
 
   const firebaseTenantId = readOptionalEnv(env, 'LOUNGE_FIREBASE_TENANT_ID');
+  if (isDeployedEnv && !firebaseTenantId) {
+    throw new Error(
+      'LOUNGE_FIREBASE_TENANT_ID is required in production, staging, and Cloud Run',
+    );
+  }
   const webApiKey = readOptionalEnv(env, 'FIREBASE_WEB_API_KEY');
   const webAuthDomain = readOptionalEnv(env, 'FIREBASE_WEB_AUTH_DOMAIN');
   const webProjectId = readOptionalEnv(env, 'FIREBASE_WEB_PROJECT_ID') ?? projectId;
