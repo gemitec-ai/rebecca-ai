@@ -18,7 +18,7 @@
   "license": "MIT",
   "dependencies": {
     "@google-cloud/firestore": "^9.4.1",
-    "@google-cloud/storage": "^8.4.0",
+    "@google-cloud/storage": "^9.0.0",
     "@google/genai": "^2.30.0",
     "@rebecca/db": "*",
     "@rebecca/logger": "*",
