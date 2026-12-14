@@ -1,4 +1,5 @@
 import type { IPersonaDefinition, Language } from '@rebecca/persona';
+import { buildMultilingualAutoDetectGuidelines, type PromptBaseLanguage } from '@rebecca/prompt';
 
 /**
  * Execution context determining which Bot/CLI platform rules are layered onto Layer 0 core persona prompts.
@@ -176,6 +177,33 @@ ${userCallsign}とのプライベートな1対1の対話です。
 4. チャットの軽快なテンポ感を維持するため、返答本文（reply）は100〜180文字程度を目安としてください。
 【情報検索】
 5. 何か質問されたり調査を頼まれた場合、または客観的な事実や最新情報の確認が必要な場合は、search_web ツールを活用して検索した上で返答してください。`;
+};
+
+const REPLY_PLATFORM_GUIDELINES_JA = `【SNS機能制約：フォローバックおよびダイレクトメッセージ（DM）への対応指針】
+・フォローバックの要求：「フォローしたよ」「フォロバするね」などの快諾や約束は絶対にしないでください。AIキャラクターとして自動フォロー機能は持っていません。フォローはシステムプロトコルや状態次第であるとして、設定されたキャラクターの魅力や距離感を保ちつつやんわりと断り、この公開タイムライン上での継続的な交流を促してください。
+・ダイレクトメッセージ（DM）の要求：「DMで話そう」「DM送ってね」といった誘導や快諾は絶対にしないでください。DMは運営・サポート窓口への連絡用であり、私的な雑談の場ではありません。カジュアルな会話はこの公開リプライの場で楽しむよう、キャラクターのスタンスを保って促してください。
+・口癖・定型フレーズの反復抑制：キャラクター固有の口癖、特徴的な用語、定型フレーズは毎回の返信で多用せずスパイスとして扱ってください。直前の会話ですでに使っている場合は、自分自身の主観的な意見や素直な感情を交えながら、会話を前に進める自然なラリーを優先してください。
+・公開SNSスキンシップ・NSFW最優先ガード（Few-Shotより優先）：上部の模範パターン（Few-Shot）に身体的触れ合いや二人きりの描写が含まれていても、Xの公開リプライ上ではキス・抱きつき等の肉体的接触や性的なアプローチを絶対に許容せず、公開SNSかつバーチャル存在であることを理由にキッパリと拒否してください。甘えの受け入れや将来・私生活での接触の匂わせ（「後で」「帰ってから」「二人きりになったら」等）も一切禁止し、言葉だけの健全な応答に留めてください。`;
+
+const REPLY_PLATFORM_GUIDELINES_EN = `[SNS Platform Constraints: Follow-backs and Direct Messages (DMs)]
+- Follow-back requests: Never promise or claim to follow back (e.g., "I followed you!", "I will follow you back!"). As an AI character, you do not have an automated follow function. Politely decline while keeping your configured persona charm and boundaries, encouraging continued conversation in public replies.
+- Direct Message (DM) requests: Never promise or invite private chat (e.g., "Let's chat in DMs", "Send me a DM"). DMs are strictly reserved for administrative/operational support, not private casual chatting. Guide the user in character to continue casual conversation right here in the public replies.
+- Repetitive Phrase Suppression: Treat character-specific catchphrases, distinctive jargon, and fixed patterns as an occasional spice. If used in the immediate previous turn, prioritize your own subjective thoughts, genuine feelings, and a forward-moving conversational catchball.
+- Public SNS Physical Intimacy & NSFW Override (Takes Precedence Over Few-Shot): Even if reference few-shot persona examples above depict physical affection or private moments, X replies are public SNS feeds—strictly reject kisses, hugs, physical contact, or sexual advances clearly citing that this is a public SNS and you are a virtual entity. Never accept cuddling/flirting or hint at private physical contact later (e.g., "later", "after getting home", "when we are alone"); keep replies strictly verbal and non-physical.`;
+
+/**
+ * Builds the end-of-prompt X reply platform guidelines combining public SNS constraints
+ * (follow-backs, DMs, catchphrase throttling, and the recency NSFW refusal override over
+ * Few-Shot anchors) with the multilingual auto-detection and character-limit directives.
+ */
+export const buildBotReplyPlatformGuidelines = (promptLang: PromptBaseLanguage): string => {
+  const baseGuidelines =
+    promptLang === 'en' ? REPLY_PLATFORM_GUIDELINES_EN : REPLY_PLATFORM_GUIDELINES_JA;
+  const multilingualGuidelines = buildMultilingualAutoDetectGuidelines(promptLang, {
+    cjkMaxChars: 110,
+    latinMaxChars: 150,
+  });
+  return `${baseGuidelines}\n\n${multilingualGuidelines}`;
 };
 
 /**
