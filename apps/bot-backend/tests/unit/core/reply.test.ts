@@ -643,18 +643,17 @@ describe('ReplyTaskUseCase Unit Tests', () => {
       authorId: 'user_follow_01',
     });
 
-    expect(deps.gemini.generateStructuredReply).toHaveBeenCalledWith(
-      expect.objectContaining({
-        systemInstruction: expect.stringContaining('【SNS機能制約：フォローバックおよびダイレクトメッセージ（DM）への対応指針】'),
-        promptLang: 'ja',
-      }),
-    );
-    expect(deps.gemini.generateStructuredReply).toHaveBeenCalledWith(
-      expect.objectContaining({
-        systemInstruction: expect.stringContaining('公開SNSスキンシップ・NSFW最優先ガード'),
-        promptLang: 'ja',
-      }),
-    );
+    const jaCall = (deps.gemini.generateStructuredReply as jest.Mock).mock.calls[0]?.[0] as {
+      systemInstruction: string;
+      promptLang: string;
+    };
+    expect(jaCall.promptLang).toBe('ja');
+    expect(jaCall.systemInstruction).toContain('【SNS機能制約：フォローバックおよびダイレクトメッセージ（DM）への対応指針】');
+    expect(jaCall.systemInstruction).not.toContain('【スキンシップ・NSFW対応ルール】');
+    const jaMultilingualIdx = jaCall.systemInstruction.indexOf('【多言語判定・出力言語ロック（最優先）】');
+    const jaSafetyIdx = jaCall.systemInstruction.indexOf('【最優先：公開SNS安全・非接触境界（Few-Shotより優先）】');
+    expect(jaMultilingualIdx).toBeGreaterThan(-1);
+    expect(jaSafetyIdx).toBeGreaterThan(jaMultilingualIdx);
 
     (deps.gemini.generateStructuredReply as jest.Mock).mockResolvedValue({
       detectedLanguage: 'en',
@@ -668,18 +667,17 @@ describe('ReplyTaskUseCase Unit Tests', () => {
       authorId: 'user_follow_02',
     });
 
-    expect(deps.gemini.generateStructuredReply).toHaveBeenCalledWith(
-      expect.objectContaining({
-        systemInstruction: expect.stringContaining('[SNS Platform Constraints: Follow-backs and Direct Messages (DMs)]'),
-        promptLang: 'en',
-      }),
-    );
-    expect(deps.gemini.generateStructuredReply).toHaveBeenCalledWith(
-      expect.objectContaining({
-        systemInstruction: expect.stringContaining('Public SNS Physical Intimacy & NSFW Override'),
-        promptLang: 'en',
-      }),
-    );
+    const enCall = (deps.gemini.generateStructuredReply as jest.Mock).mock.calls[1]?.[0] as {
+      systemInstruction: string;
+      promptLang: string;
+    };
+    expect(enCall.promptLang).toBe('en');
+    expect(enCall.systemInstruction).toContain('[SNS Platform Constraints: Follow-backs and Direct Messages (DMs)]');
+    expect(enCall.systemInstruction).not.toContain('[Physical Intimacy & NSFW Handling]');
+    const enMultilingualIdx = enCall.systemInstruction.indexOf('[MULTILINGUAL DETECTION & OUTPUT LANGUAGE LOCK (HIGHEST PRIORITY)]');
+    const enSafetyIdx = enCall.systemInstruction.indexOf('[HIGHEST PRIORITY: Public SNS Non-Physical Boundary (Overrides Few-Shot)]');
+    expect(enMultilingualIdx).toBeGreaterThan(-1);
+    expect(enSafetyIdx).toBeGreaterThan(enMultilingualIdx);
   });
 
   it('should neutralize prompt delimiter and control-character injections from untrusted X bios and mention texts', async () => {
