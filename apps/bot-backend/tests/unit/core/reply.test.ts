@@ -649,6 +649,12 @@ describe('ReplyTaskUseCase Unit Tests', () => {
         promptLang: 'ja',
       }),
     );
+    expect(deps.gemini.generateStructuredReply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        systemInstruction: expect.stringContaining('公開SNSスキンシップ・NSFW最優先ガード'),
+        promptLang: 'ja',
+      }),
+    );
 
     (deps.gemini.generateStructuredReply as jest.Mock).mockResolvedValue({
       detectedLanguage: 'en',
@@ -665,6 +671,12 @@ describe('ReplyTaskUseCase Unit Tests', () => {
     expect(deps.gemini.generateStructuredReply).toHaveBeenCalledWith(
       expect.objectContaining({
         systemInstruction: expect.stringContaining('[SNS Platform Constraints: Follow-backs and Direct Messages (DMs)]'),
+        promptLang: 'en',
+      }),
+    );
+    expect(deps.gemini.generateStructuredReply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        systemInstruction: expect.stringContaining('Public SNS Physical Intimacy & NSFW Override'),
         promptLang: 'en',
       }),
     );

@@ -8,9 +8,10 @@ try {
 }
 import { GoogleGenAI, Type } from '@google/genai';
 import { GeminiService } from '../../src/services/gemini';
+import { buildBotReplyPlatformGuidelines } from '../../src/core/channelPrompts';
 import { buildSystemPrompt } from '../../src/core/contextInjector';
 import { getActivePersona } from '@rebecca/persona';
-import { buildMultilingualAutoDetectGuidelines, routePromptScript } from '@rebecca/prompt';
+import { routePromptScript } from '@rebecca/prompt';
 import config from '../../src/config';
 import type { FirestoreUser } from '../../src/types';
 
@@ -150,10 +151,7 @@ runEval('LLM as a Judge: Prompt Evaluation', () => {
             anchoringContext: [tc.input],
             includeTemporalContext: true,
             userData,
-            platformGuidelines: buildMultilingualAutoDetectGuidelines(promptLang, {
-                cjkMaxChars: 110,
-                latinMaxChars: 150,
-            }),
+            platformGuidelines: buildBotReplyPlatformGuidelines(promptLang),
         });
         const structured = await retryAsync(() =>
             gemini.generateStructuredReply({

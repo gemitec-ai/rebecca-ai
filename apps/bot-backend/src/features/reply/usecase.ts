@@ -4,11 +4,9 @@ import {
   sanitizeUntrustedPromptText,
   vectorizeText,
 } from '@rebecca/memory';
-import {
-  buildMultilingualAutoDetectGuidelines,
-  routePromptScript,
-} from '@rebecca/prompt';
+import { routePromptScript } from '@rebecca/prompt';
 import type { FirestoreUser, TimelinePost } from '@rebecca/types';
+import { buildBotReplyPlatformGuidelines } from '../../core/channelPrompts';
 import { buildSystemPrompt } from '../../core/contextInjector';
 import { getWorkingMemory, saveInteraction } from '../../core/memory';
 import { publishPost } from '../../core/postPublisher';
@@ -32,16 +30,6 @@ const OBJECTIVE_IMAGE_CAPTION_PROMPT = `この画像に写っている内容を�
 ・人物・キャラクターが描かれている場合：髪型・髪色、瞳の色、表情、服装や装飾、ポーズ、全体的な雰囲気を明確に描写してください。
 ・物や情景が描かれている場合：物体（プラモデル・模型、料理・飲食物、ペット・動物、商品、道具など）、背景、場所、色合い、状況を具体的に描写してください。
 推測や創作は交えず、視覚的に描写されている要素をありのままに完全な日本語の文章（句点で終わる）で出力してください。`;
-
-const REPLY_PLATFORM_GUIDELINES_JA = `【SNS機能制約：フォローバックおよびダイレクトメッセージ（DM）への対応指針】
-・フォローバックの要求：「フォローしたよ」「フォロバするね」などの快諾や約束は絶対にしないでください。AIキャラクターとして自動フォロー機能は持っていません。フォローはシステムプロトコルや状態次第であるとして、設定されたキャラクターの魅力や距離感を保ちつつやんわりと断り、この公開タイムライン上での継続的な交流を促してください。
-・ダイレクトメッセージ（DM）の要求：「DMで話そう」「DM送ってね」といった誘導や快諾は絶対にしないでください。DMは運営・サポート窓口への連絡用であり、私的な雑談の場ではありません。カジュアルな会話はこの公開リプライの場で楽しむよう、キャラクターのスタンスを保って促してください。
-・口癖・定型フレーズの反復抑制：キャラクター固有の口癖、特徴的な用語、定型フレーズは毎回の返信で多用せずスパイスとして扱ってください。直前の会話ですでに使っている場合は、自分自身の主観的な意見や素直な感情を交えながら、会話を前に進める自然なラリーを優先してください。`;
-
-const REPLY_PLATFORM_GUIDELINES_EN = `[SNS Platform Constraints: Follow-backs and Direct Messages (DMs)]
-- Follow-back requests: Never promise or claim to follow back (e.g., "I followed you!", "I will follow you back!"). As an AI character, you do not have an automated follow function. Politely decline while keeping your configured persona charm and boundaries, encouraging continued conversation in public replies.
-- Direct Message (DM) requests: Never promise or invite private chat (e.g., "Let's chat in DMs", "Send me a DM"). DMs are strictly reserved for administrative/operational support, not private casual chatting. Guide the user in character to continue casual conversation right here in the public replies.
-- Repetitive Phrase Suppression: Treat character-specific catchphrases, distinctive jargon, and fixed patterns as an occasional spice. If used in the immediate previous turn, prioritize your own subjective thoughts, genuine feelings, and a forward-moving conversational catchball.`;
 
 const USER_MESSAGE_MARKERS = [
   '【対話相手（ユーザー）の発言】\n',
@@ -173,13 +161,7 @@ export class ReplyTaskUseCase {
       campaignContext = activeCampaign.replyContextSummary.trim();
     }
 
-    const baseGuidelines =
-      promptLang === 'en' ? REPLY_PLATFORM_GUIDELINES_EN : REPLY_PLATFORM_GUIDELINES_JA;
-    const multilingualGuidelines = buildMultilingualAutoDetectGuidelines(promptLang, {
-      cjkMaxChars: 110,
-      latinMaxChars: 150,
-    });
-    const platformGuidelines = `${baseGuidelines}\n\n${multilingualGuidelines}`;
+    const platformGuidelines = buildBotReplyPlatformGuidelines(promptLang);
 
     const { systemInstruction: systemPrompt } = await buildSystemPrompt({
       persona: deps.persona,
