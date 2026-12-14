@@ -4,7 +4,8 @@ import path from 'path';
 import { GoogleGenAI  } from '@google/genai';
 import config from '../src/config';
 import { getActivePersona } from '@rebecca/persona';
-import { buildMultilingualAutoDetectGuidelines, routePromptScript } from '@rebecca/prompt';
+import { routePromptScript } from '@rebecca/prompt';
+import { buildBotReplyPlatformGuidelines } from '../src/core/channelPrompts';
 import { buildSystemPrompt } from '../src/core/contextInjector';
 
 // Initialize GenAI for Persona Generation
@@ -124,10 +125,7 @@ const runSimulation = async () => {
                 lang: promptLang,
                 gemini,
                 anchoringContext: [userText],
-                platformGuidelines: buildMultilingualAutoDetectGuidelines(promptLang, {
-                    cjkMaxChars: 110,
-                    latinMaxChars: 150,
-                }),
+                platformGuidelines: buildBotReplyPlatformGuidelines(promptLang),
             });
             
             const structured = await withRetry(() =>
