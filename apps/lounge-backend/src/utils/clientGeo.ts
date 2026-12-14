@@ -2,9 +2,14 @@ import type { LoungeCurrency } from '@rebecca/types';
 import { EEA_UK_CH_COUNTRY_CODES } from '../features/billing/domain/loungeCatalog.constants';
 import { LoungeForbiddenError } from './errors';
 
-/** Allowlisted edge Geo-IP header names selectable via `LOUNGE_TRUSTED_GEO_HEADER`. */
+/**
+ * Allowlisted edge Geo-IP header names selectable via `LOUNGE_TRUSTED_GEO_HEADER`.
+ * Includes Cloud Load Balancer (`x-client-country`), Firebase Hosting rewrites (`x-country-code`),
+ * Cloudflare (`cf-ipcountry`), and App Engine (`x-appengine-country`).
+ */
 export const ALLOWED_TRUSTED_GEO_HEADERS = [
   'x-client-country',
+  'x-country-code',
   'cf-ipcountry',
   'x-appengine-country',
 ] as const;

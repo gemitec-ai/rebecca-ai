@@ -443,6 +443,22 @@ describe('Private Lounge Config, Hybrid Quota Engine & Stripe Billing Lifecycle'
         currency: 'USD',
         hasTrustedGeoHeader: true,
       });
+      expect(
+        resolveClientGeo({ 'x-country-code': 'jp' }, { trustedGeoHeader: 'x-country-code' }),
+      ).toEqual({
+        countryCode: 'JP',
+        isEeaResident: false,
+        currency: 'JPY',
+        hasTrustedGeoHeader: true,
+      });
+      expect(
+        resolveClientGeo({ 'x-country-code': 'de' }, { trustedGeoHeader: 'x-country-code' }),
+      ).toEqual({
+        countryCode: 'DE',
+        isEeaResident: true,
+        currency: 'USD',
+        hasTrustedGeoHeader: true,
+      });
       // Unconfigured fallback headers are ignored even if present (anti-header-spoofing)
       expect(
         resolveClientGeo({ 'cf-ipcountry': 'DE', 'x-client-country': 'JP' }),
@@ -565,6 +581,10 @@ describe('Private Lounge Config, Hybrid Quota Engine & Stripe Billing Lifecycle'
         loadLoungeRuntimeConfig({ ...validProdEnv, LOUNGE_TRUSTED_GEO_HEADER: 'cf-ipcountry' })
           .trustedGeoHeader,
       ).toBe('cf-ipcountry');
+      expect(
+        loadLoungeRuntimeConfig({ ...validProdEnv, LOUNGE_TRUSTED_GEO_HEADER: 'x-country-code' })
+          .trustedGeoHeader,
+      ).toBe('x-country-code');
       expect(() =>
         loadLoungeRuntimeConfig({ ...validProdEnv, CORS_ALLOWED_ORIGINS: 'http://lounge.example.com' }),
       ).toThrow(/CORS_ALLOWED_ORIGINS must use https:\/\/ in production/);
