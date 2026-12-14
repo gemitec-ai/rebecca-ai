@@ -961,6 +961,8 @@ export interface PortalBrandConfig {
   subheadline: string;
   description: string;
   organizationName: string;
+  /** Real-world commercial seller/operator display name matching payment processor records (distinct from fictional `organizationName`). */
+  legalOperatorName: string;
   organizationUrl: string;
   developerLabel: string;
   canonicalUrl: string;

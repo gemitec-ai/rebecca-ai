@@ -12,6 +12,7 @@ describe('Portal Brand Configuration', () => {
     expect(activePortalConfig.englishName).toBe('Rebecca AI');
     expect(activePortalConfig.theme.primary).toBe('#ff2a85');
     expect(activePortalConfig.organizationName).toBe('Gemitec');
+    expect(activePortalConfig.legalOperatorName).toBe('Rebecca project');
     expect(activePortalConfig.social.xUrl).toContain('x.com');
     expect(activePortalConfig.assets.cutoutImage).toBeTruthy();
     expect(activePortalConfig.support.enabled).toBe(true);

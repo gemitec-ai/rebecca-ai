@@ -41,11 +41,11 @@
         </div>
         <div class="meta-pill">
           <span>LAST UPDATED:</span>
-          <span style="color: var(--gemitec-purple-light);">2026.11.24</span>
+          <span style="color: var(--gemitec-purple-light);">2026.12.14</span>
         </div>
         <div class="meta-pill">
           <span>OPERATOR:</span>
-          <span>{{ORG_NAME}} / AKINA</span>
+          <span>{{LEGAL_OPERATOR_NAME}} / AKINA</span>
         </div>
       </div>
     </div>
@@ -152,7 +152,7 @@
         <div class="block-ja">
           <ul class="legal-list">
             <li><strong>外国事業者への移転（日本・個人情報保護法第28条に基づく情報提供）</strong>：AI推論・認証・データベース（Google LLC / Firebase）および決済処理（Stripe, Inc.）の利用に伴い、利用者データおよび取引識別子は <strong>アメリカ合衆国</strong> に所在するサーバーで処理される場合があります。日本法上、米国全土に対する包括的十分性認定は存在しませんが、米国連邦・州プライバシー法制（FIPA・州法等）および各事業者（Google / Stripe）による暗号化・厳格アクセス制御・ISO/SOC2/PCI-DSS 準拠等の保護措置を確認のうえ契約・利用同意に基づき移転しています。Phase 2（EEA/UK対象時）においては EU-US Data Privacy Framework（DPF）および標準契約条項（SCC）に準拠します。</li>
-            <li><strong>カード情報および長期注文台帳の自社非保持（PCI DSS SAQ-A）</strong>：クレジットカード番号・セキュリティコード・カード下4桁は運営者のDB・UI・ログに一切保存・表示せず、Stripe, Inc. へ完全委譲します。また購入履歴照会も Stripe API を直接参照し、自社 Firestore に長期注文台帳を保持しません。</li>
+            <li><strong>カード情報および長期注文台帳の当方非保持（PCI DSS SAQ-A）</strong>：クレジットカード番号・セキュリティコード・カード下4桁は運営者のDB・UI・ログに一切保存・表示せず、Stripe, Inc. へ完全委譲します。また購入履歴照会も Stripe API を直接参照し、当方管理の Firestore に長期注文台帳を保持しません。</li>
           </ul>
         </div>
         <div class="block-en">
@@ -195,7 +195,7 @@
         </div>
         <div class="block-ja">
           <ul class="legal-list">
-            <li><strong>退会時の即時完全消去および添付画像の180日自動削除</strong>：ユーザーが「退会」を実行すると、自社 Firestore 上のプロフィール、契約状態、チャットセッション、メッセージ、Private RAG・Dreaming記憶、ギャラリー記録、ユーザー添付画像メタデータ（<code>lounge_attachments</code>）および非公開クラウドストレージ上の画像ファイル（通常時も生成から <strong>180日TTL</strong> で自動削除）、チケットロット、および監査台帳（180日TTL自動消去）を即時完全削除し、Stripe 上でも継続課金停止・支払手段削除・顧客オブジェクト削除（<code>customers.del</code>）を実行します。</li>
+            <li><strong>退会時の即時完全消去および添付画像の180日自動削除</strong>：ユーザーが「退会」を実行すると、当方管理の Firestore 上のプロフィール、契約状態、チャットセッション、メッセージ、Private RAG・Dreaming記憶、ギャラリー記録、ユーザー添付画像メタデータ（<code>lounge_attachments</code>）および非公開クラウドストレージ上の画像ファイル（通常時も生成から <strong>180日TTL</strong> で自動削除）、チケットロット、および監査台帳（180日TTL自動消去）を即時完全削除し、Stripe 上でも継続課金停止・支払手段削除・顧客オブジェクト削除（<code>customers.del</code>）を実行します。</li>
             <li><strong>最小限のシステム・不正防止記録</strong>：Webhook 冪等記録（<code>lounge_processed_events</code>）は <strong>90日TTL</strong> で自動消去します。初回ウェルカム・トライアル・チャージバック悪用防止のため、Firebase UID や注文IDを含まない鍵付き不可逆HMACハッシュのみ（<code>lounge_trial_grants</code>）を <strong>3年間</strong> 保持します。</li>
             <li><strong>Stripe 台帳上の税法・不正防衛保全（電子帳簿保存法・GDPR 第17条第3項関係）</strong>：退会により Stripe 上の Customer プロフィール・保存カード情報・継続課金は即時停止・削除（<code>customers.del</code>）されますが、確定済みの決済取引記録（Invoice、Charge、PaymentIntent 等）自体は自動では削除されず、日本の税法・電子帳簿保存法（5〜7年）に基づく法定帳簿保存およびチャージバック異議申立防御期間（取引後最低90日間・紛争解決まで）に必要な範囲で Stripe 基盤上に保全されます（確定済み Invoice は Stripe Redaction の対象外であり、法的保存義務・紛争対応期間中は決済記録のマスク削除を行いません）。</li>
           </ul>
