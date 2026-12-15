@@ -36,11 +36,13 @@ import {
   BotImageThumbnailMemoryCache,
   GcsBotImageBinaryStorageAdapter,
   InMemoryBotImageBinaryStorageAdapter,
+} from '../../src/features/gallery/adapters/gcsBotImageBinaryStorage.adapter';
+import { LoungeGalleryController } from '../../src/features/gallery/controllers/loungeGallery.controller';
+import {
   buildLoungeGalleryImagePath,
   parseAllowedBotImageGsUri,
   resolveLoungeGalleryResponseUrl,
-} from '../../src/features/gallery/adapters/gcsBotImageBinaryStorage.adapter';
-import { LoungeGalleryController } from '../../src/features/gallery/controllers/loungeGallery.controller';
+} from '../../src/features/gallery/domain/loungeGalleryUrl.utils';
 import type { IBotImageBinaryStoragePort } from '../../src/features/gallery/ports/botImageBinaryStorage.port';
 import { LoungeGalleryRepository } from '../../src/features/gallery/repositories/loungeGallery.repository';
 import { LoungeGalleryUseCase } from '../../src/features/gallery/usecases/loungeGallery.usecase';
@@ -268,12 +270,36 @@ describe('Authenticated BFF Gallery Illustration Streaming & Fail-Fast Isolation
     expect(
       resolveLoungeGalleryResponseUrl('gs://bot-images/images/a1.jpg', 'a1'),
     ).toBe('/api/v1/lounge/gallery/a1/image');
+    expect(
+      resolveLoungeGalleryResponseUrl('GS://bot-images/images/a1.jpg', 'a1'),
+    ).toBe('/api/v1/lounge/gallery/a1/image');
     expect(resolveLoungeGalleryResponseUrl('gs://bot-images/images/a1.jpg', undefined)).toBeUndefined();
     expect(resolveLoungeGalleryResponseUrl('gs://bot-images/images/a1.jpg', '../bad')).toBeUndefined();
     expect(resolveLoungeGalleryResponseUrl('assets/preset.webp', undefined)).toBe('assets/preset.webp');
+    expect(resolveLoungeGalleryResponseUrl('/assets/preset.webp', undefined)).toBe('/assets/preset.webp');
+    expect(resolveLoungeGalleryResponseUrl('https://cdn.example.com/ok.webp', undefined)).toBe(
+      'https://cdn.example.com/ok.webp',
+    );
+    expect(resolveLoungeGalleryResponseUrl('/api/v1/lounge/gallery/a1/image', undefined)).toBe(
+      '/api/v1/lounge/gallery/a1/image',
+    );
+    expect(resolveLoungeGalleryResponseUrl('javascript:alert(1)', undefined)).toBeUndefined();
+    expect(resolveLoungeGalleryResponseUrl('data:image/png;base64,AAAA', undefined)).toBeUndefined();
+    expect(resolveLoungeGalleryResponseUrl('http://insecure.example.com/a.webp', undefined)).toBeUndefined();
+    expect(resolveLoungeGalleryResponseUrl('assets/../secret.webp', undefined)).toBeUndefined();
+    for (const gcsHttpsUrl of [
+      'https://storage.googleapis.com/bot-images/images/a1.jpg',
+      'https://storage.cloud.google.com/bot-images/images/a1.jpg',
+      'https://bot-images.storage.googleapis.com/images/a1.jpg',
+    ]) {
+      expect(resolveLoungeGalleryResponseUrl(gcsHttpsUrl, 'a1')).toBeUndefined();
+    }
 
     expect(
       parseAllowedBotImageGsUri('gs://bot-images/images/a1.jpg', 'bot-images', 'att-bucket'),
+    ).toEqual({ bucket: 'bot-images', objectPath: 'images/a1.jpg' });
+    expect(
+      parseAllowedBotImageGsUri('GS://bot-images/images/a1.jpg', 'bot-images', 'att-bucket'),
     ).toEqual({ bucket: 'bot-images', objectPath: 'images/a1.jpg' });
     expect(
       parseAllowedBotImageGsUri('gs://att-bucket/lounge-attachments/u/a.webp', 'bot-images', 'att-bucket'),
@@ -352,6 +378,8 @@ describe('Authenticated BFF Gallery Illustration Streaming & Fail-Fast Isolation
         throw Object.assign(new Error('permission denied'), { code: 403 });
       }],
       ['images/ok.jpg', async () => [validJpeg]],
+      ['images/corrupt.jpg', async () => [Buffer.from('not-a-raster-image')]],
+      ['thumbnails/bad_bytes.webp', async () => [Buffer.from('not-a-raster-image')]],
       ['images/err.jpg', async () => {
         throw Object.assign(new Error('backend outage'), { code: 503 });
       }],
@@ -375,6 +403,9 @@ describe('Authenticated BFF Gallery Illustration Streaming & Fail-Fast Isolation
     expect(await adapter.readPreCachedThumbnail('missing')).toBeNull();
     expect(await adapter.readPreCachedThumbnail('ok_thumb')).toEqual(validWebp);
     await expect(adapter.readPreCachedThumbnail('corrupt')).rejects.toThrow(/unexpected MIME type/);
+    await expect(adapter.readPreCachedThumbnail('bad_bytes')).rejects.toThrow(
+      /invalid or unsupported raster format/,
+    );
     await expect(adapter.readPreCachedThumbnail('err')).rejects.toThrow(
       /Failed to read Bot thumbnail object/,
     );
@@ -382,6 +413,9 @@ describe('Authenticated BFF Gallery Illustration Streaming & Fail-Fast Isolation
     expect(await adapter.readOriginalObject('images/missing.jpg')).toBeNull();
     const orig = await adapter.readOriginalObject('images/ok.jpg');
     expect(orig).toEqual({ buffer: validJpeg, contentType: 'image/jpeg' });
+    await expect(adapter.readOriginalObject('images/corrupt.jpg')).rejects.toThrow(
+      /invalid or unsupported raster format/,
+    );
     await expect(adapter.readOriginalObject('images/err.jpg')).rejects.toThrow(
       /Failed to read Bot original image object/,
     );
@@ -650,14 +684,28 @@ describe('Authenticated BFF Gallery Illustration Streaming & Fail-Fast Isolation
       ).status,
     ).toBe(400);
 
-    // Controller rejects missing assetId path parameter with 400
+    // Constructor fails fast when allowedBucketName is omitted without explicit emulator opt-in
     const galleryRepo = new LoungeGalleryRepository(firestore, collections);
+    expect(
+      () =>
+        new LoungeGalleryUseCase(
+          galleryRepo,
+          deps.authUseCase as never,
+          { phase2EeaEnabled: false, allowDefaultGeoFallback: true },
+          botStorage,
+          new BotImageThumbnailMemoryCache(),
+          {},
+        ),
+    ).toThrow(/BotImageBucketPolicy requires allowedBucketName/);
+
+    // Controller rejects missing assetId path parameter with 400
     const missingStorageUseCase = new LoungeGalleryUseCase(
       galleryRepo,
       deps.authUseCase as never,
       { phase2EeaEnabled: false, allowDefaultGeoFallback: true },
       botStorage,
       new BotImageThumbnailMemoryCache(),
+      { allowAnyBucketForLocalEmulator: true },
     );
     const ctrl = new LoungeGalleryController(missingStorageUseCase, 'JP', 'x-client-country');
     const badRes = {
@@ -676,6 +724,64 @@ describe('Authenticated BFF Gallery Illustration Streaming & Fail-Fast Isolation
       badRes,
     );
     expect(badRes.status).toHaveBeenCalledWith(400);
+
+    // Edge case: assetId === 'img_' thumbnail & thumbnail-decode fallback to valid original binary
+    const imgEdgeRepo = {
+      findUnlockedGalleryItem: async () => ({
+        id: 'uid_owner_img_',
+        uid: 'uid_owner',
+        assetId: 'img_',
+        unlocked: true,
+      }),
+      findReadyBotImageUrl: async (assetId: string) =>
+        assetId === 'img_' ? 'gs://demo-bot-images-bucket/images/img_' : null,
+    } as unknown as LoungeGalleryRepository;
+    const edgeStorage = new InMemoryBotImageBinaryStorageAdapter();
+    edgeStorage.seedOriginal('images/img_', originalJpeg);
+    const edgeThumbUseCase = new LoungeGalleryUseCase(
+      imgEdgeRepo,
+      {
+        async findUserByUid(uid: string) {
+          return uid === 'uid_owner' ? makeActiveUser('uid_owner') : null;
+        },
+      } as never,
+      { phase2EeaEnabled: false, allowDefaultGeoFallback: true },
+      edgeStorage,
+      new BotImageThumbnailMemoryCache(),
+      { allowedBucketName: 'demo-bot-images-bucket' },
+    );
+    const edgeImgRes = await edgeThumbUseCase.getGalleryImage('uid_owner', 'img_', 'thumbnail');
+    expect(edgeImgRes.mimeType).toBe('image/webp');
+
+    // Oversized dimensions failing WebP thumbnail conversion fall back cleanly to valid original binary
+    const hugeMockJpeg = Buffer.from([
+      0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x20, 0x00, 0x20, 0x00, 0x03, 0x01, 0x11, 0x00,
+    ]);
+    const oversizedStorage: IBotImageBinaryStoragePort = {
+      readPreCachedThumbnail: async () => null,
+      readOriginalObject: async () => ({ buffer: hugeMockJpeg, contentType: 'image/jpeg' }),
+    };
+    const fallbackThumbUseCase = new LoungeGalleryUseCase(
+      imgEdgeRepo,
+      {
+        async findUserByUid(uid: string) {
+          return uid === 'uid_owner' ? makeActiveUser('uid_owner') : null;
+        },
+      } as never,
+      { phase2EeaEnabled: false, allowDefaultGeoFallback: true },
+      oversizedStorage,
+      new BotImageThumbnailMemoryCache(),
+      { allowedBucketName: 'demo-bot-images-bucket' },
+    );
+    const fallbackImg = await fallbackThumbUseCase.getGalleryImage('uid_owner', 'img_', 'thumbnail');
+    expect(fallbackImg).toEqual({ buffer: hugeMockJpeg, mimeType: 'image/jpeg' });
+
+    // Corrupted bytes in storage throw plain Error (maps to 500, never 400)
+    const corruptMemStorage = new InMemoryBotImageBinaryStorageAdapter();
+    corruptMemStorage.seedOriginal('images/corrupt_orig', Buffer.from('not-an-image'));
+    await expect(corruptMemStorage.readOriginalObject('images/corrupt_orig')).rejects.toThrow(
+      /invalid or unsupported raster format/,
+    );
 
     // Missing original GCS blob returns 404
     const emptyStorage: IBotImageBinaryStoragePort = {
@@ -734,9 +840,33 @@ describe('Authenticated BFF Gallery Illustration Streaming & Fail-Fast Isolation
       { phase2EeaEnabled: false, allowDefaultGeoFallback: true },
       emptyStorage,
       new BotImageThumbnailMemoryCache(),
+      { allowAnyBucketForLocalEmulator: true },
     );
     const rewritten = await rewritingUseCase.listGallery('uid_owner');
     expect(rewritten.data[0].imageUrl).toBe('/api/v1/lounge/gallery/asset_pre_01/image');
     expect(rewritten.data[1].imageUrl).toBe('');
+
+    // Verify controller handles 503 LoungeHttpError with clean Service temporarily unavailable message
+    const unavailableDeps = createProductionLoungeDependencies({}, {
+      config,
+      firestore,
+      botImageStorage: botStorage,
+      authVerifier: {
+        verifyBearerToken: async () => {
+          const { LoungeHttpError } = await import('../../src/utils/errors');
+          throw new LoungeHttpError(503, 'Authentication service temporarily unavailable', {
+            code: 'AUTH_SERVICE_UNAVAILABLE',
+          });
+        },
+      },
+    });
+    const unavailableRes = await request(createLoungeApp(unavailableDeps))
+      .get('/api/v1/lounge/gallery')
+      .set('Authorization', 'Bearer any_token');
+    expect(unavailableRes.status).toBe(503);
+    expect(unavailableRes.body).toEqual({
+      error: 'Service temporarily unavailable',
+      code: 'AUTH_SERVICE_UNAVAILABLE',
+    });
   });
 });

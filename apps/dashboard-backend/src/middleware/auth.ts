@@ -16,8 +16,6 @@ const FIREBASE_CLIENT_AUTH_ERROR_CODES = new Set<string>([
   'auth/user-disabled',
   'auth/user-not-found',
   'auth/mismatching-tenant-id',
-  'auth/session-cookie-expired',
-  'auth/session-cookie-revoked',
 ]);
 
 function extractFirebaseAuthCode(error: unknown): string | undefined {
@@ -137,8 +135,8 @@ export const verifyAuth = async (req: AuthenticatedRequest, res: Response, next:
     return;
   }
 
-  const firebaseMeta = decodedToken.firebase as { readonly tenant?: unknown } | undefined;
-  if (typeof firebaseMeta?.tenant === 'string' && firebaseMeta.tenant.trim().length > 0) {
+  const tenantClaim = decodedToken.firebase?.tenant;
+  if (typeof tenantClaim === 'string' && tenantClaim.trim().length > 0) {
     logger.warn('[Security Alert] Tenant-scoped token rejected on admin dashboard', { uid: decodedToken.uid });
     res.status(403).json({ error: 'Forbidden: Tenant accounts are not permitted.' });
     return;

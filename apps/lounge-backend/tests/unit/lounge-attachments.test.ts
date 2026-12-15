@@ -1086,5 +1086,29 @@ describe('Private Lounge User Image Attachment Architecture', () => {
       'att_rollback_01',
       'lounge-attachments/uid_a/att_rollback_01.webp',
     );
+
+    // Rejects traversal / unsafe uid in getAttachmentImage and deleteAllUserAttachments
+    const traversalAuthRepo = {
+      findUserByUid: async () => ({
+        uid: '../evil',
+        status: 'ACTIVE',
+      }),
+    } as never;
+    const traversalUseCase = new LoungeAttachmentUseCase(
+      repo,
+      storage,
+      traversalAuthRepo,
+      new LoungeAttachmentMemoryCache(),
+      { phase2EeaEnabled: false, allowDefaultGeoFallback: true },
+    );
+    await expect(
+      traversalUseCase.getAttachmentImage('../evil', 'att_valid_01'),
+    ).rejects.toMatchObject({ statusCode: 404, code: LOUNGE_ERROR_CODE_ATTACHMENT_NOT_FOUND });
+    await expect(traversalUseCase.deleteAllUserAttachments('../evil')).rejects.toThrow(
+      /Invalid uid for attachment cleanup/,
+    );
+    await expect(
+      traversalUseCase.rollbackAttachment('../evil', 'att_rollback_02', 'lounge-attachments/x/y.webp'),
+    ).rejects.toThrow(/Invalid uid for attachment rollback/);
   });
 });

@@ -30,7 +30,7 @@ import type { ILoungeAttachmentUseCase } from '../../attachments/usecases/lounge
 import { LOUNGE_DAILY_SEARCH_LIMITS } from '../../billing/domain/loungeCatalog.constants';
 import type { ILoungeAccountRepository } from '../../account/repositories/loungeAccount.repository';
 import type { ILoungeAuthRepository } from '../../auth/repositories/loungeAuth.repository';
-import { resolveLoungeGalleryResponseUrl } from '../../gallery/adapters/gcsBotImageBinaryStorage.adapter';
+import { resolveLoungeGalleryResponseUrl } from '../../gallery/domain/loungeGalleryUrl.utils';
 import type { ILoungeGalleryRepository } from '../../gallery/repositories/loungeGallery.repository';
 import type { ILoungeIllustrationMatcherService } from '../domain/loungeIllustrationMatcher.service';
 import type {

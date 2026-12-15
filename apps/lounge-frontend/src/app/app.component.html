@@ -59,9 +59,10 @@
         (focus)="unlockToast.pause()"
         (blur)="unlockToast.resume()"
       >
-        @if ((unlockedItem.imageUrl | loungeGalleryImage:'thumbnail'); as toastThumbSrc) {
+        @let toastThumb = unlockedItem.imageUrl | loungeGalleryImage:'thumbnail';
+        @if (toastThumb.status === 'ready') {
           <img
-            [src]="toastThumbSrc"
+            [src]="toastThumb.src"
             alt=""
             aria-hidden="true"
             class="unlock-toast-thumb"
@@ -519,9 +520,11 @@
 }
 
 <!-- Fullscreen Illustration Lightbox Native Dialog -->
-@defer (when selectedImageUrl() !== null) {
-  <app-gallery-lightbox-modal
-    [imageUrl]="selectedImageUrl()"
-    (closed)="closeLightbox()"
-  />
+@if (isAuthenticatedShell()) {
+  @defer (when selectedImageUrl() !== null) {
+    <app-gallery-lightbox-modal
+      [imageUrl]="selectedImageUrl()"
+      (closed)="closeLightbox()"
+    />
+  }
 }

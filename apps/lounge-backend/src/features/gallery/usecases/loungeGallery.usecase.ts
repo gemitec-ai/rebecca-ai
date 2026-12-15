@@ -13,12 +13,14 @@ import { loungeLogger, toSingleLineLog } from '../../../utils/logger';
 import { generateBotImageThumbnailWebp } from '../../../utils/loungeImage.utils';
 import type { ILoungeAuthRepository } from '../../auth/repositories/loungeAuth.repository';
 import {
-  BotImageThumbnailMemoryCache,
   LOUNGE_GALLERY_ASSET_ID_PATTERN,
   parseAllowedBotImageGsUri,
   resolveLoungeGalleryResponseUrl,
-} from '../adapters/gcsBotImageBinaryStorage.adapter';
-import type { IBotImageBinaryStoragePort } from '../ports/botImageBinaryStorage.port';
+} from '../domain/loungeGalleryUrl.utils';
+import type {
+  IBotImageBinaryStoragePort,
+  IBotImageThumbnailCachePort,
+} from '../ports/botImageBinaryStorage.port';
 import {
   DEFAULT_LOUNGE_GALLERY_LIMIT,
   type ILoungeGalleryRepository,
@@ -33,10 +35,12 @@ export interface LoungeGalleryBinaryImage {
   readonly mimeType: LoungeAttachmentAllowedMimeType;
 }
 
-/** Optional GCS bucket isolation constraints enforced before streaming Bot catalog objects. */
+/** Mandatory GCS bucket isolation constraints enforced before streaming Bot catalog objects. */
 export interface BotImageBucketPolicy {
   readonly allowedBucketName?: string;
   readonly forbiddenBucketName?: string;
+  /** Must only be `true` in local emulator/unit-test environments without a GCS bucket binding. */
+  readonly allowAnyBucketForLocalEmulator?: boolean;
 }
 
 const BOT_GALLERY_THUMBNAIL_MAX_EDGE = 400;
@@ -86,9 +90,15 @@ export class LoungeGalleryUseCase implements ILoungeGalleryUseCase {
     private readonly authRepository: ILoungeAuthRepository,
     private readonly geoPolicy: LoungeGeoCompliancePolicy,
     private readonly imageStorage: IBotImageBinaryStoragePort,
-    private readonly thumbnailCache: BotImageThumbnailMemoryCache,
-    private readonly bucketPolicy: BotImageBucketPolicy = {},
-  ) {}
+    private readonly thumbnailCache: IBotImageThumbnailCachePort,
+    private readonly bucketPolicy: BotImageBucketPolicy,
+  ) {
+    if (!bucketPolicy.allowedBucketName && !bucketPolicy.allowAnyBucketForLocalEmulator) {
+      throw new Error(
+        'BotImageBucketPolicy requires allowedBucketName unless allowAnyBucketForLocalEmulator is true',
+      );
+    }
+  }
 
   /** @inheritdoc */
   public async listGallery(
@@ -158,7 +168,8 @@ export class LoungeGalleryUseCase implements ILoungeGalleryUseCase {
     }
 
     if (size === 'thumbnail') {
-      const cleanThumbId = cleanId.replace(/^img_/, '');
+      const strippedThumbId = cleanId.replace(/^img_/, '');
+      const cleanThumbId = strippedThumbId.length > 0 ? strippedThumbId : cleanId;
       const cachedThumb = this.thumbnailCache.get(cleanThumbId);
       if (cachedThumb) {
         return { buffer: cachedThumb, mimeType: 'image/webp' };
@@ -175,12 +186,21 @@ export class LoungeGalleryUseCase implements ILoungeGalleryUseCase {
         throw new LoungeNotFoundError('Gallery image not found');
       }
 
-      const generatedThumb = generateBotImageThumbnailWebp(
-        originalForThumb.buffer,
-        BOT_GALLERY_THUMBNAIL_MAX_EDGE,
-      );
-      this.thumbnailCache.set(cleanThumbId, generatedThumb);
-      return { buffer: generatedThumb, mimeType: 'image/webp' };
+      try {
+        const generatedThumb = generateBotImageThumbnailWebp(
+          originalForThumb.buffer,
+          BOT_GALLERY_THUMBNAIL_MAX_EDGE,
+        );
+        this.thumbnailCache.set(cleanThumbId, generatedThumb);
+        return { buffer: generatedThumb, mimeType: 'image/webp' };
+      } catch (err) {
+        loungeLogger.warn('Failed to generate Bot gallery thumbnail; falling back to original binary', {
+          uid,
+          assetId: toSingleLineLog(cleanId),
+          reason: toSingleLineLog(err instanceof Error ? err.message : String(err)),
+        });
+        return { buffer: originalForThumb.buffer, mimeType: originalForThumb.contentType };
+      }
     }
 
     const original = await this.imageStorage.readOriginalObject(parsedUri.objectPath);

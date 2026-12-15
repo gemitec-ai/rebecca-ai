@@ -100,4 +100,32 @@ describe('Portal HTML Template Components', () => {
       expect(html).not.toContain('Repository (OSS)');
     });
   });
+
+  it('should HTML-escape interpolated brand config and head options in renderHead, renderHeader, and renderFooter', () => {
+    const xssConfig = {
+      ...activePortalConfig,
+      displayName: '<img src=x onerror=alert(1)>',
+      organizationName: 'Org "A" & <B>',
+      characterName: "Char's <Tag>",
+      social: {
+        ...activePortalConfig.social,
+        xUrl: 'https://x.com/test?a=1&b="2"',
+        xHandle: '@x<script>',
+      },
+    };
+    const headHtml = renderHead(xssConfig, { title: '<Title>', robots: '"noindex"' });
+    expect(headHtml).not.toContain('<img src=x');
+    expect(headHtml).not.toContain('<script>');
+    expect(headHtml).toContain('&lt;Title&gt; | &lt;img src=x onerror=alert(1)&gt;');
+    expect(headHtml).toContain('&quot;noindex&quot;');
+
+    const headerHtml = renderHeader(xssConfig, 'home');
+    expect(headerHtml).not.toContain('<Tag>');
+    expect(headerHtml).toContain('Char&#39;s &lt;Tag&gt;');
+    expect(headerHtml).toContain('https://x.com/test?a=1&amp;b=&quot;2&quot;');
+
+    const footerHtml = renderFooter(xssConfig, true);
+    expect(footerHtml).not.toContain('<B>');
+    expect(footerHtml).toContain('Org &quot;A&quot; &amp; &lt;B&gt;');
+  });
 });

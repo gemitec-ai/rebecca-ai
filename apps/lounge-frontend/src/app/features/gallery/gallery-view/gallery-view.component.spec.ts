@@ -178,4 +178,47 @@ describe('Broken-image fallback guards (GalleryViewComponent & ChatViewComponent
     );
     expect(fixture.componentInstance.isImageBroken(undefined)).toBe(false);
   });
+
+  it('hides an unlocked gallery tile when authenticated BFF image fetch rejects with 404', async () => {
+    const stubFacade = createStubFacade({
+      galleryItems: [
+        {
+          id: 'u1_bff_404',
+          uid: 'u1',
+          assetId: 'asset_bff_404',
+          imageUrl: '/api/v1/lounge/gallery/asset_bff_404/image',
+          unlocked: true,
+          unlockedAt: '2026-12-01T00:00:00.000Z',
+          sourceSessionId: 'u1',
+        },
+      ],
+    });
+
+    await TestBed.configureTestingModule({
+      imports: [GalleryViewComponent],
+      providers: [
+        provideZonelessChangeDetection(),
+        { provide: LoungeFacadeService, useValue: stubFacade },
+        {
+          provide: LoungeGalleryPort,
+          useValue: {
+            listGallery: jest.fn(),
+            fetchGalleryImageBlob: jest.fn().mockRejectedValue(new Error('404 Not Found')),
+          },
+        },
+      ],
+    }).compileComponents();
+
+    const fixture = TestBed.createComponent(GalleryViewComponent);
+    fixture.componentRef.setInput('unlockedGalleryCount', 1);
+    fixture.componentRef.setInput('totalGalleryCount', 1);
+    fixture.componentRef.setInput('galleryPageSize', 12);
+    fixture.detectChanges();
+    await Promise.resolve();
+    await Promise.resolve();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect((fixture.nativeElement as HTMLElement).querySelector('#gallery-card-u1_bff_404')).toBeNull();
+  });
 });

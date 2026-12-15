@@ -727,6 +727,7 @@ function buildFakeDeps(
       geoPolicy,
       new InMemoryBotImageBinaryStorageAdapter(),
       new BotImageThumbnailMemoryCache(),
+      { allowAnyBucketForLocalEmulator: true },
     ),
     allowedOrigins: ['http://localhost:4300'],
     appVersion: 'v1.45.2',

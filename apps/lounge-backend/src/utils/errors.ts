@@ -290,7 +290,7 @@ export function handleLoungeControllerError(
       traceHeader,
     );
     res.status(err.statusCode).json({
-      error: 'Internal server error',
+      error: err.statusCode === 503 ? 'Service temporarily unavailable' : 'Internal server error',
       ...(err.code ? { code: err.code } : {}),
     });
     return;

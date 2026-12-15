@@ -16,3 +16,16 @@ export interface IBotImageBinaryStoragePort {
   /** Reads the original Bot illustration object at `objectPath`, returning `null` on 404. */
   readOriginalObject(objectPath: string): Promise<BotImageBinaryObject | null>;
 }
+
+/**
+ * Bounded per-process cache port storing pre-rendered WebP gallery thumbnails (`thumbnail` variant).
+ * Implementations MUST only be consulted after per-user unlock authorization succeeds.
+ */
+export interface IBotImageThumbnailCachePort {
+  /** Returns cached thumbnail bytes while updating LRU recency, or `null` on cache miss. */
+  get(cleanId: string): Buffer | null;
+  /** Stores WebP thumbnail bytes under `cleanId`, enforcing configured bounds. */
+  set(cleanId: string, buffer: Buffer): void;
+  /** Clears all cached thumbnails from memory. */
+  clear(): void;
+}

@@ -17,6 +17,21 @@ import type { ILoungeAttachmentStoragePort } from '../ports/loungeAttachmentStor
 import type { ILoungeAttachmentRepository } from '../repositories/loungeAttachment.repository';
 
 const ATTACHMENT_ID_PATTERN = /^[A-Za-z0-9_-]{8,128}$/;
+// eslint-disable-next-line no-control-regex
+const UNSAFE_UID_PATTERN = /[/\\\s\u0000-\u001f\u007f]/;
+
+/**
+ * Trims `uid` and returns it only when it is safe to embed in a `lounge-attachments/<uid>/...`
+ * object path (non-empty, at most 128 chars, no separators, whitespace, control chars, or `..`).
+ * Returns `null` otherwise so callers can fail closed instead of building an unsafe path.
+ */
+function normalizeSafeAttachmentUid(uid: string): string | null {
+  const cleanUid = uid.trim();
+  if (!cleanUid || cleanUid.length > 128 || cleanUid.includes('..') || UNSAFE_UID_PATTERN.test(cleanUid)) {
+    return null;
+  }
+  return cleanUid;
+}
 
 /** Input parameters for persisting a processed WebP thumbnail and ownership record. */
 export interface StoreProcessedAttachmentInput {
@@ -68,21 +83,22 @@ export class LoungeAttachmentUseCase implements ILoungeAttachmentUseCase {
   ): Promise<{ readonly buffer: Buffer; readonly mimeType: 'image/webp' }> {
     await requireActiveGeoEligibleUser(this.authRepository, uid, clientGeo, this.geoPolicy);
 
+    const cleanUid = normalizeSafeAttachmentUid(uid);
     const trimmedId = attachmentId.trim();
-    if (!ATTACHMENT_ID_PATTERN.test(trimmedId)) {
+    if (!cleanUid || !ATTACHMENT_ID_PATTERN.test(trimmedId)) {
       throw new LoungeNotFoundError('Attachment not found', {
         code: LOUNGE_ERROR_CODE_ATTACHMENT_NOT_FOUND,
       });
     }
 
-    const cached = this.memoryCache.get(uid, trimmedId);
+    const cached = this.memoryCache.get(cleanUid, trimmedId);
     if (cached) {
       return { buffer: cached, mimeType: 'image/webp' };
     }
 
-    const doc = await this.attachmentRepository.getOwnedAttachment(uid, trimmedId);
+    const doc = await this.attachmentRepository.getOwnedAttachment(cleanUid, trimmedId);
     const expireMs = doc ? Date.parse(doc.expireAt) : Number.NaN;
-    const expectedGcsPath = `lounge-attachments/${uid}/${trimmedId}.webp`;
+    const expectedGcsPath = `lounge-attachments/${cleanUid}/${trimmedId}.webp`;
     if (
       !doc ||
       doc.gcsPath !== expectedGcsPath ||
@@ -101,14 +117,14 @@ export class LoungeAttachmentUseCase implements ILoungeAttachmentUseCase {
       });
     }
 
-    this.memoryCache.set(uid, trimmedId, buffer, expireMs);
+    this.memoryCache.set(cleanUid, trimmedId, buffer, expireMs);
     return { buffer, mimeType: 'image/webp' };
   }
 
   public async storeProcessedAttachment(
     input: StoreProcessedAttachmentInput,
   ): Promise<LoungeAttachmentDoc> {
-    const cleanUid = input.uid.trim();
+    const cleanUid = normalizeSafeAttachmentUid(input.uid);
     const cleanId = input.attachmentId.trim();
     if (!cleanUid || !ATTACHMENT_ID_PATTERN.test(cleanId)) {
       throw new Error('Invalid uid or attachmentId for attachment persistence');
@@ -155,19 +171,24 @@ export class LoungeAttachmentUseCase implements ILoungeAttachmentUseCase {
     attachmentId: string,
     gcsPath: string,
   ): Promise<void> {
-    this.memoryCache.delete(uid, attachmentId);
+    const cleanUid = normalizeSafeAttachmentUid(uid);
+    if (!cleanUid) {
+      throw new Error('Invalid uid for attachment rollback');
+    }
+    const cleanId = attachmentId.trim();
+    this.memoryCache.delete(cleanUid, cleanId);
     await Promise.all([
-      this.attachmentRepository.deleteAttachmentMetadata(uid, attachmentId).catch((err) => {
+      this.attachmentRepository.deleteAttachmentMetadata(cleanUid, cleanId).catch((err) => {
         loungeLogger.warn('Best-effort attachment metadata rollback failed', {
-          uid,
-          attachmentId,
+          uid: cleanUid,
+          attachmentId: cleanId,
           reason: toSingleLineLog(err instanceof Error ? err.message : String(err)),
         });
       }),
       this.storagePort.deleteObject(gcsPath).catch((err) => {
         loungeLogger.warn('Best-effort GCS attachment rollback failed', {
-          uid,
-          attachmentId,
+          uid: cleanUid,
+          attachmentId: cleanId,
           reason: toSingleLineLog(err instanceof Error ? err.message : String(err)),
         });
       }),
@@ -175,10 +196,14 @@ export class LoungeAttachmentUseCase implements ILoungeAttachmentUseCase {
   }
 
   public async deleteAllUserAttachments(uid: string): Promise<void> {
-    this.memoryCache.clearForUid(uid);
-    const removedDocs = await this.attachmentRepository.deleteAllUserAttachments(uid);
+    const cleanUid = normalizeSafeAttachmentUid(uid);
+    if (!cleanUid) {
+      throw new Error('Invalid uid for attachment cleanup');
+    }
+    this.memoryCache.clearForUid(cleanUid);
+    const removedDocs = await this.attachmentRepository.deleteAllUserAttachments(cleanUid);
     if (this.storagePort.deletePrefix) {
-      await this.storagePort.deletePrefix(`lounge-attachments/${uid}/`);
+      await this.storagePort.deletePrefix(`lounge-attachments/${cleanUid}/`);
       return;
     }
     await Promise.all(removedDocs.map((doc) => this.storagePort.deleteObject(doc.gcsPath)));

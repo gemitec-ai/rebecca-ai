@@ -3,7 +3,7 @@ import {
   generateThemeCssVariables,
 } from '../src/config';
 import { formatObfuscatedSupportEmail } from '../src/utils/contactEmail';
-import { escapeHtml } from '../src/utils/htmlEscape';
+import { escapeHtml } from '../src/utils/htmlEscape.utils';
 import { PortalBrandConfig } from '@rebecca/types';
 
 describe('Portal Brand Configuration', () => {

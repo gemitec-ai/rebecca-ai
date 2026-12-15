@@ -74,7 +74,7 @@ describe('Firebase Cloud Functions Unit Tests', () => {
       const event = {
         data: {
           uid: 'x_100001',
-          email: 'admin@rebecca-ai.net',
+          email: 'admin@example.com',
           emailVerified: true,
           tenantId: 'rebecca-lounge-tenant',
         },

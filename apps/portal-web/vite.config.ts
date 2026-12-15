@@ -2,7 +2,7 @@ import { defineConfig, Plugin } from 'vite';
 import { resolve } from 'path';
 import { activePortalConfig, generateThemeCssVariables } from './src/config/index.ts';
 import { formatObfuscatedSupportEmail } from './src/utils/contactEmail.ts';
-import { escapeHtml } from './src/utils/htmlEscape.ts';
+import { escapeHtml } from './src/utils/htmlEscape.utils.ts';
 import { renderHead, HeadOptions } from './src/components/head.ts';
 import { renderHeader, PageContext } from './src/components/header.ts';
 import { renderFooter } from './src/components/footer.ts';
@@ -21,7 +21,7 @@ function portalHtmlPlugin(): Plugin {
 
       // Inject Theme CSS variables into <head>
       const themeCss = `<style id="portal-theme-variables">${generateThemeCssVariables(activePortalConfig)}</style>`;
-      output = output.replace('</head>', `${themeCss}\n</head>`);
+      output = output.replace('</head>', () => `${themeCss}\n</head>`);
 
       // Expand @head directive: <!-- @head (options) -->
       output = output.replace(/<!--\s*@head(?:\s+({.*?}))?\s*-->/g, (_match, jsonStr) => {

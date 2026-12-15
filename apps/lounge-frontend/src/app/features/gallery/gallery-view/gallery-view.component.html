@@ -38,7 +38,8 @@
     >
       @for (item of facade.galleryItems(); track item.id) {
         @if (item.unlocked && item.imageUrl) {
-          @if (!isImageBroken(item.imageUrl)) {
+          @let tileImg = item.imageUrl | loungeGalleryImage:'thumbnail';
+          @if (!isImageBroken(item.imageUrl) && tileImg.status !== 'error' && tileImg.status !== 'empty') {
             <button
               [id]="'gallery-card-' + item.id"
               type="button"
@@ -46,10 +47,10 @@
               [attr.aria-label]="facade.t('viewFullImageAria')"
               (click)="imagePreviewRequested.emit({ imageUrl: item.imageUrl, event: $event })"
             >
-              @if ((item.imageUrl | loungeGalleryImage:'thumbnail'); as tileImageSrc) {
+              @if (tileImg.status === 'ready') {
                 <img
                   class="gallery-tile-img"
-                  [src]="tileImageSrc"
+                  [src]="tileImg.src"
                   [alt]="facade.personaDisplayName()"
                   loading="lazy"
                   (error)="onGalleryImageError(item.imageUrl)"

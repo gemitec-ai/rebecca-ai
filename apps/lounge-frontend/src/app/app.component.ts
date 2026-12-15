@@ -189,6 +189,13 @@ export class AppComponent {
       this.clearDailyResetTimer();
     });
 
+    effect(() => {
+      if (!this.isAuthenticatedShell() && this.selectedImageUrl() !== null) {
+        this.selectedImageUrl.set(null);
+        this.lastLightboxTriggerEl = null;
+      }
+    });
+
     effect((onCleanup) => {
       const isAuth = this.isAuthenticatedShell();
       const nextResetIso = this.facade.accountSummary()?.subscription.nextDailyResetAt ?? null;

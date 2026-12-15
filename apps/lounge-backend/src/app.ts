@@ -401,6 +401,7 @@ export function createProductionLoungeDependencies(
       {
         allowedBucketName: config.botImageBucketName,
         forbiddenBucketName: config.attachmentBucketName,
+        allowAnyBucketForLocalEmulator: config.isLocalEmulatorMode,
       },
     ),
     attachmentUseCase,

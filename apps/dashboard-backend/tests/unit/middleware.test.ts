@@ -305,7 +305,7 @@ describe('Dashboard Backend Middleware Unit Tests', () => {
     it('should return 403 when token carries a multi-tenant firebase.tenant claim', async () => {
       mockVerifyIdToken.mockResolvedValueOnce({
         uid: 'x_100001',
-        email: 'admin@rebecca-ai.net',
+        email: 'admin@example.com',
         email_verified: true,
         firebase: { tenant: 'rebecca-lounge-tenant' },
       });
@@ -339,7 +339,7 @@ describe('Dashboard Backend Middleware Unit Tests', () => {
 
       mockVerifyIdToken.mockResolvedValueOnce({
         uid: 'admin_123',
-        email: 'admin@rebecca-ai.net',
+        email: 'admin@example.com',
         email_verified: true,
       });
       mockFirestoreGet.mockRejectedValueOnce(new Error('Firestore transient outage'));
