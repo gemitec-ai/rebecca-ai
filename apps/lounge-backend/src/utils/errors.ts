@@ -212,6 +212,19 @@ export function normalizePaginationQuery(
   };
 }
 
+const SAFE_CAUSE_CODE_PATTERN = /^[A-Za-z0-9/_-]{1,64}$/;
+
+function extractSafeCauseCode(err: Error): string | undefined {
+  const cause = err.cause;
+  if (typeof cause === 'object' && cause !== null && 'code' in cause) {
+    const rawCode = (cause as { readonly code?: unknown }).code;
+    if (typeof rawCode === 'string' && SAFE_CAUSE_CODE_PATTERN.test(rawCode)) {
+      return rawCode;
+    }
+  }
+  return undefined;
+}
+
 /**
  * Maps domain errors to safe HTTP responses and Cloud Logging severity levels.
  * Client errors (4xx) emit WARNING; unhandled 5xx exceptions emit ERROR.
@@ -244,11 +257,13 @@ export function handleLoungeControllerError(
   }
 
   if (err instanceof LoungeHttpError && err.statusCode < 500) {
+    const causeCode = extractSafeCauseCode(err);
     loungeLogger.warn(
       `Client or business rejection in ${safeOperation}`,
       {
         statusCode: err.statusCode,
         ...(err.code ? { code: err.code } : {}),
+        ...(causeCode ? { causeCode } : {}),
         reason: safeReason,
       },
       traceHeader,
@@ -262,14 +277,20 @@ export function handleLoungeControllerError(
   }
 
   if (err instanceof LoungeHttpError) {
+    const causeCode = extractSafeCauseCode(err);
     loungeLogger.error(
       `HTTP error invariant breach in ${safeOperation}`,
       err,
-      { statusCode: err.statusCode, operation: safeOperation },
+      {
+        statusCode: err.statusCode,
+        operation: safeOperation,
+        ...(err.code ? { code: err.code } : {}),
+        ...(causeCode ? { causeCode } : {}),
+      },
       traceHeader,
     );
     res.status(err.statusCode).json({
-      error: 'Internal server error',
+      error: err.statusCode === 503 ? 'Service temporarily unavailable' : 'Internal server error',
       ...(err.code ? { code: err.code } : {}),
     });
     return;

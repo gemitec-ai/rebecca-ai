@@ -8,6 +8,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { LoungeFacadeService } from '../../../core/services/lounge-facade.service';
+import { LoungeGalleryImagePipe } from '../../../shared/pipes/lounge-gallery-image.pipe';
 
 /**
  * Fullscreen illustration native `<dialog>` lightbox modal rendered in the browser top layer
@@ -15,6 +16,7 @@ import { LoungeFacadeService } from '../../../core/services/lounge-facade.servic
  */
 @Component({
   selector: 'app-gallery-lightbox-modal',
+  imports: [LoungeGalleryImagePipe],
   templateUrl: './gallery-lightbox-modal.component.html',
   styleUrl: './gallery-lightbox-modal.component.css',
 })

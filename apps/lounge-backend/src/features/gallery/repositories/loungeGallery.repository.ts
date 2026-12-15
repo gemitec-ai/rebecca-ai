@@ -42,6 +42,16 @@ export interface ILoungeGalleryRepository {
   ): Promise<LoungeGalleryItem | null>;
   /** Permanently deletes all gallery items owned by `uid` in chunked batches. */
   deleteAllUserGalleryItems(uid: string): Promise<void>;
+  /**
+   * Finds a single unlocked gallery record strictly owned by `uid`, returning `null` when missing
+   * or still locked.
+   */
+  findUnlockedGalleryItem(uid: string, assetId: string): Promise<LoungeGalleryItem | null>;
+  /**
+   * Reads the Bot illustration catalog entry (`images/{assetId}`) and returns its canonical storage
+   * URL only when `status === AssetStatus.SUCCESS`, or `null` otherwise.
+   */
+  findReadyBotImageUrl(assetId: string): Promise<string | null>;
 }
 
 /**
@@ -285,5 +295,36 @@ export class LoungeGalleryRepository implements ILoungeGalleryRepository {
     assertLoungeRecordOwnedByUid({ uid }, uid, COLLECTIONS.LOUNGE_GALLERY);
     const scoped = createUserScopedLoungeGalleryDb(this.collections, uid);
     await deleteQueryInBatches(this.firestore, scoped.galleryQuery());
+  }
+
+  /** @inheritdoc */
+  public async findUnlockedGalleryItem(
+    uid: string,
+    assetId: string,
+  ): Promise<LoungeGalleryItem | null> {
+    assertLoungeRecordOwnedByUid({ uid }, uid, COLLECTIONS.LOUNGE_GALLERY);
+    const scoped = createUserScopedLoungeGalleryDb(this.collections, uid);
+    const snap = await scoped.galleryDoc(assetId).get();
+    const data = snap.data();
+    if (!snap.exists || !data || !data.unlocked) {
+      return null;
+    }
+    return scoped.assertOwned(data, COLLECTIONS.LOUNGE_GALLERY);
+  }
+
+  /** @inheritdoc */
+  public async findReadyBotImageUrl(assetId: string): Promise<string | null> {
+    const snap = await this.collections.images.doc(assetId).get();
+    const data = snap.data();
+    if (
+      !snap.exists ||
+      !data ||
+      data.status !== AssetStatus.SUCCESS ||
+      typeof data.url !== 'string'
+    ) {
+      return null;
+    }
+    const trimmed = data.url.trim();
+    return trimmed.length > 0 ? trimmed : null;
   }
 }

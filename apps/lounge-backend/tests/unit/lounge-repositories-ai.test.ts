@@ -507,9 +507,28 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
         statusCode: 403,
       });
 
-      // Signature failure throws 401
-      mockAuth.verifyIdToken.mockRejectedValueOnce(new Error('expired'));
+      // Client token rejections map to 401 while IAM/infra failures propagate as 503
+      mockAuth.verifyIdToken.mockRejectedValueOnce(
+        Object.assign(new Error('expired'), { code: 'auth/id-token-expired' }),
+      );
       await expect(verifier.verifyBearerToken('tok-bad')).rejects.toMatchObject({ statusCode: 401 });
+
+      mockAuth.verifyIdToken.mockRejectedValueOnce(
+        Object.assign(new Error('IAM denied'), { code: 'auth/insufficient-permission' }),
+      );
+      await expect(verifier.verifyBearerToken('tok-iam-err')).rejects.toMatchObject({
+        statusCode: 503,
+        code: 'AUTH_SERVICE_UNAVAILABLE',
+      });
+
+      // Non-emulator verifier enforces strictly numeric X user IDs
+      mockAuth.verifyIdToken.mockResolvedValueOnce({
+        uid: 'u_bad_x_id',
+        firebase: { identities: { 'twitter.com': ['non_numeric_handle'] } },
+      });
+      await expect(verifier.verifyBearerToken('tok-non-numeric')).rejects.toMatchObject({
+        statusCode: 403,
+      });
 
       // Emulator mode disables revocation check and synthesizes xUserId fallback
       const emuVerifier = new FirebaseLoungeAuthVerifier(mockAuth, true);

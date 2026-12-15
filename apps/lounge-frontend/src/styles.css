@@ -426,6 +426,23 @@ dialog.lightbox-dialog::backdrop {
   object-fit: contain;
 }
 
+.lightbox-status {
+  min-width: 240px;
+  min-height: 240px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.lightbox-status .material-icons {
+  font-size: 2.25rem;
+}
+
+.lightbox-status-error {
+  color: rgba(248, 113, 113, 0.85);
+}
+
 @media (max-width: 960px) {
   .delete-modal-actions {
     flex-direction: column-reverse;

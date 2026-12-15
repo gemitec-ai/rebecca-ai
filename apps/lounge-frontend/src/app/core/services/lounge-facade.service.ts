@@ -24,6 +24,7 @@ import { LOUNGE_CHAT_PAGE_SIZE, LoungeChatStore } from '../stores/lounge-chat.st
 import { LOUNGE_GALLERY_PAGE_SIZE, LoungeGalleryStore } from '../stores/lounge-gallery.store';
 import { LoungeShellStore } from '../stores/lounge-shell.store';
 import { LoungeAttachmentBlobCacheService } from './lounge-attachment-blob-cache.service';
+import { LoungeGalleryBlobCacheService } from './lounge-gallery-blob-cache.service';
 import { validateClientAttachmentSelection } from '../utils/lounge-image-upload.utils';
 
 /**
@@ -43,6 +44,7 @@ export class LoungeFacadeService {
   private readonly galleryStore = inject(LoungeGalleryStore);
   private readonly billingStore = inject(LoungeBillingStore);
   private readonly attachmentBlobCache = inject(LoungeAttachmentBlobCacheService);
+  private readonly galleryBlobCache = inject(LoungeGalleryBlobCacheService);
 
   // Shell signals
   public readonly isBootstrapping = this.shell.isBootstrapping;
@@ -536,6 +538,7 @@ export class LoungeFacadeService {
 
   private resetAllLocalStores(nextAuthMode: LoungeAuthMode): void {
     this.attachmentBlobCache.revokeAll();
+    this.galleryBlobCache.revokeAll();
     this.accountStore.reset();
     this.chatStore.reset();
     this.galleryStore.reset();

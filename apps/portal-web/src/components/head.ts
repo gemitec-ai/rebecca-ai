@@ -1,4 +1,5 @@
 import { PortalBrandConfig } from '@rebecca/types';
+import { escapeHtml } from '../utils/htmlEscape.utils';
 
 /** Options customizing head tags for specific pages */
 export interface HeadOptions {
@@ -18,15 +19,25 @@ export interface HeadOptions {
  * @returns Serialized HTML string for <head>.
  */
 export function renderHead(config: PortalBrandConfig, options: HeadOptions = {}): string {
-  const pageTitle = options.title ? `${options.title} | ${config.displayName}` : `${config.displayName} (${config.englishName}) - Autonomous Personal AI | ${config.organizationName}`;
-  const pageDescription = options.description ?? config.description;
-  const robotsMeta = options.robots ? `\n  <meta name="robots" content="${options.robots}">` : '';
-  const canonicalUrl = `${config.canonicalUrl.replace(/\/$/, '')}${options.canonicalPath ?? ''}`;
-  const ogpImage = options.ogpImage
-    ? (options.ogpImage.startsWith('http://') || options.ogpImage.startsWith('https://')
-        ? options.ogpImage
-        : `${config.canonicalUrl.replace(/\/$/, '')}/${options.ogpImage.replace(/^\//, '')}`)
-    : `${config.canonicalUrl.replace(/\/$/, '')}/${config.assets.ogpBanner}`;
+  const pageTitle = escapeHtml(
+    options.title
+      ? `${options.title} | ${config.displayName}`
+      : `${config.displayName} (${config.englishName}) - Autonomous Personal AI | ${config.organizationName}`,
+  );
+  const pageDescription = escapeHtml(options.description ?? config.description);
+  const robotsMeta = options.robots ? `\n  <meta name="robots" content="${escapeHtml(options.robots)}">` : '';
+  const canonicalUrl = escapeHtml(`${config.canonicalUrl.replace(/\/$/, '')}${options.canonicalPath ?? ''}`);
+  const ogpImage = escapeHtml(
+    options.ogpImage
+      ? (options.ogpImage.startsWith('http://') || options.ogpImage.startsWith('https://')
+          ? options.ogpImage
+          : `${config.canonicalUrl.replace(/\/$/, '')}/${options.ogpImage.replace(/^\//, '')}`)
+      : `${config.canonicalUrl.replace(/\/$/, '')}/${config.assets.ogpBanner}`,
+  );
+  const faviconSvg = escapeHtml(config.assets.faviconSvg);
+  const faviconPng = escapeHtml(config.assets.faviconPng);
+  const sitemapBase = escapeHtml(config.canonicalUrl.replace(/\/$/, ''));
+  const xHandle = escapeHtml(config.social.xHandle);
 
   return `
   <meta charset="UTF-8">
@@ -34,11 +45,11 @@ export function renderHead(config: PortalBrandConfig, options: HeadOptions = {})
   <title>${pageTitle}</title>
   <meta name="title" content="${pageTitle}">
   <meta name="description" content="${pageDescription}">${robotsMeta}
-  <link rel="icon" type="image/svg+xml" href="/${config.assets.faviconSvg}">
-  <link rel="apple-touch-icon" href="/${config.assets.faviconPng}">
+  <link rel="icon" type="image/svg+xml" href="/${faviconSvg}">
+  <link rel="apple-touch-icon" href="/${faviconPng}">
 
   <link rel="canonical" href="${canonicalUrl}">
-  <link rel="sitemap" type="application/xml" title="Sitemap" href="${config.canonicalUrl.replace(/\/$/, '')}/sitemap.xml">
+  <link rel="sitemap" type="application/xml" title="Sitemap" href="${sitemapBase}/sitemap.xml">
 
   <!-- Open Graph / Social Media Cards -->
   <meta property="og:type" content="website">
@@ -51,8 +62,8 @@ export function renderHead(config: PortalBrandConfig, options: HeadOptions = {})
   <meta property="og:image:alt" content="${pageTitle}">
 
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:site" content="${config.social.xHandle}">
-  <meta name="twitter:creator" content="${config.social.xHandle}">
+  <meta name="twitter:site" content="${xHandle}">
+  <meta name="twitter:creator" content="${xHandle}">
   <meta name="twitter:url" content="${canonicalUrl}">
   <meta name="twitter:title" content="${pageTitle}">
   <meta name="twitter:description" content="${pageDescription}">

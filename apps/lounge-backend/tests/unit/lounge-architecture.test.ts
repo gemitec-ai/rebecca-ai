@@ -46,6 +46,10 @@ import {
   LoungeGalleryRepository,
   type ILoungeGalleryRepository,
 } from '../../src/features/gallery/repositories/loungeGallery.repository';
+import {
+  BotImageThumbnailMemoryCache,
+  InMemoryBotImageBinaryStorageAdapter,
+} from '../../src/features/gallery/adapters/gcsBotImageBinaryStorage.adapter';
 import { LoungeGalleryUseCase } from '../../src/features/gallery/usecases/loungeGallery.usecase';
 import type {
   IBotImageAssetSearchPort,
@@ -254,7 +258,7 @@ function buildFakeDeps(
   const authVerifier: ILoungeAuthVerifierPort = {
     async verifyBearerToken(idToken: string): Promise<LoungeVerifiedIdentity> {
       if (idToken === 'bad-token') {
-        throw new Error('Signature verification failed');
+        throw new LoungeAuthError(401, 'Signature verification failed');
       }
       return {
         uid: overrides.tokenUid ?? 'uid_test_001',
@@ -466,6 +470,12 @@ function buildFakeDeps(
     async deleteAllUserGalleryItems() {
       galleryItems = [];
       cascadeDeletedCount += 1;
+    },
+    async findUnlockedGalleryItem(uid: string, assetId: string) {
+      return galleryItems.find((item) => item.uid === uid && item.assetId === assetId && item.unlocked) ?? null;
+    },
+    async findReadyBotImageUrl() {
+      return null;
     },
   };
 
@@ -711,7 +721,14 @@ function buildFakeDeps(
       overrides.globalDailyTurnCap ?? 50000,
       geoPolicy,
     ),
-    galleryUseCase: new LoungeGalleryUseCase(galleryRepository, authRepository, geoPolicy),
+    galleryUseCase: new LoungeGalleryUseCase(
+      galleryRepository,
+      authRepository,
+      geoPolicy,
+      new InMemoryBotImageBinaryStorageAdapter(),
+      new BotImageThumbnailMemoryCache(),
+      { allowAnyBucketForLocalEmulator: true },
+    ),
     allowedOrigins: ['http://localhost:4300'],
     appVersion: 'v1.45.2',
     disclaimerVersion: requiredDisclaimerVersion,
@@ -835,6 +852,21 @@ describe('Rebecca Private Lounge BFF Architecture', () => {
       .get('/api/v1/lounge/account')
       .set('Authorization', 'Bearer valid-token');
     expect(propagatedHttpErrRes.status).toBe(503);
+
+    // Unexpected verifier failures propagate as 500 Internal server error (never masked as 401)
+    const unhandledAuthApp = createLoungeApp({
+      ...deps,
+      nodeEnv: 'production',
+      authVerifier: {
+        async verifyBearerToken() {
+          throw new Error('Unexpected IAM network timeout');
+        },
+      },
+    });
+    const unhandledAuthRes = await request(unhandledAuthApp)
+      .get('/api/v1/lounge/account')
+      .set('Authorization', 'Bearer valid-token');
+    expect(unhandledAuthRes.status).toBe(500);
 
     // NO_AUTH in development with missing lounge_dev_user returns specific missing-profile 401
     const devMissingDeps = buildFakeDeps();
@@ -1792,6 +1824,7 @@ describe('Rebecca Private Lounge BFF Architecture', () => {
       LOUNGE_PUBLIC_ORIGIN: 'https://lounge.example.com',
       FIREBASE_WEB_API_KEY: 'web-api-key',
       FIREBASE_WEB_APP_ID: '1:12345:web:abcdef',
+      LOUNGE_FIREBASE_TENANT_ID: 'lounge-tenant',
       LOUNGE_TRIAL_HMAC_SECRET_V1: 'prod-test-secret-v1',
       LOUNGE_BATCH_OIDC_AUDIENCE: 'https://lounge.example.com/api/v1/lounge/batch',
       LOUNGE_BATCH_OIDC_SERVICE_ACCOUNT_EMAIL: 'scheduler@example.iam.gserviceaccount.com',
@@ -1807,6 +1840,7 @@ describe('Rebecca Private Lounge BFF Architecture', () => {
       LOUNGE_X_OAUTH2_CLIENT_ID: 'prod-x-oauth2-cid',
       LOUNGE_X_OAUTH2_CLIENT_SECRET: 'prod-x-oauth2-csecret',
       LOUNGE_ATTACHMENT_BUCKET_NAME: 'demo-rebecca-lounge-attachments',
+      IMAGE_BUCKET_NAME: 'demo-rebecca-bot-images',
     };
     const prodConfig = loadLoungeRuntimeConfig(fullProdEnv);
     const prodDeps = createProductionLoungeDependencies({}, { config: prodConfig });
@@ -2081,6 +2115,9 @@ describe('Rebecca Private Lounge BFF Architecture', () => {
         ...quotaDeps.deps,
         galleryUseCase: {
           async listGallery() {
+            throw new LoungeHttpError(502, 'Internal upstream failure detail');
+          },
+          async getGalleryImage() {
             throw new LoungeHttpError(502, 'Internal upstream failure detail');
           },
         },

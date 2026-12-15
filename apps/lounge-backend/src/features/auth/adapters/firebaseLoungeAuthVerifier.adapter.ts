@@ -4,7 +4,7 @@ import type {
   ILoungeAuthVerifierPort,
   LoungeVerifiedIdentity,
 } from '../ports/loungeAuthVerifier.port';
-import { LoungeAuthError } from '../../../utils/errors';
+import { LoungeAuthError, LoungeHttpError } from '../../../utils/errors';
 import type { IFirebaseIdentityClient } from '../ports/firebaseIdentity.port';
 
 /** Ensures a named or default Firebase identity app exists and returns a tenant-aware client. */
@@ -35,8 +35,29 @@ export function createFirebaseIdentityClient(
   return tenantId ? baseAuth.tenantManager().authForTenant(tenantId) : baseAuth;
 }
 
-const SAFE_X_USER_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+const PRODUCTION_X_USER_ID_PATTERN = /^[0-9]{1,32}$/;
+const EMULATOR_X_USER_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const FALLBACK_AVATAR_PATH = 'assets/gemitec_icon.svg';
+
+const CLIENT_TOKEN_ERROR_CODES = new Set<string>([
+  'auth/argument-error',
+  'auth/id-token-expired',
+  'auth/id-token-revoked',
+  'auth/invalid-id-token',
+  'auth/user-disabled',
+  'auth/user-not-found',
+  'auth/mismatching-tenant-id',
+]);
+
+function extractFirebaseErrorCode(err: unknown): string | undefined {
+  if (typeof err === 'object' && err !== null && 'code' in err) {
+    const rawCode = (err as { readonly code?: unknown }).code;
+    if (typeof rawCode === 'string' && rawCode.trim().length > 0) {
+      return rawCode.trim();
+    }
+  }
+  return undefined;
+}
 
 function readStringClaim(record: Readonly<Record<string, unknown>>, key: string): string | undefined {
   const value = record[key];
@@ -61,7 +82,8 @@ function sanitizeHttpsAvatarUrl(raw: string | undefined): string {
   return FALLBACK_AVATAR_PATH;
 }
 
-function extractTwitterProviderId(decoded: DecodedIdToken): string | undefined {
+function extractTwitterProviderId(decoded: DecodedIdToken, isEmulator: boolean): string | undefined {
+  const idPattern = isEmulator ? EMULATOR_X_USER_ID_PATTERN : PRODUCTION_X_USER_ID_PATTERN;
   const firebaseMeta = decoded.firebase as
     | {
         readonly identities?: Readonly<Record<string, unknown>>;
@@ -73,7 +95,7 @@ function extractTwitterProviderId(decoded: DecodedIdToken): string | undefined {
     const first = identities['twitter.com'][0];
     if (typeof first === 'string') {
       const trimmed = first.trim();
-      if (trimmed.length > 0 && SAFE_X_USER_ID_PATTERN.test(trimmed)) {
+      if (trimmed.length > 0 && idPattern.test(trimmed)) {
         return trimmed;
       }
     }
@@ -83,7 +105,7 @@ function extractTwitterProviderId(decoded: DecodedIdToken): string | undefined {
     const customXUserId = readStringClaim(claims, 'xUserId');
     if (
       customXUserId &&
-      SAFE_X_USER_ID_PATTERN.test(customXUserId) &&
+      idPattern.test(customXUserId) &&
       decoded.uid === `x_${customXUserId}`
     ) {
       return customXUserId;
@@ -110,21 +132,30 @@ export class FirebaseLoungeAuthVerifier implements ILoungeAuthVerifierPort {
 
   /**
    * Verifies an incoming Firebase ID token (with revocation check outside Auth Emulator)
-   * and maps it to a typed `LoungeVerifiedIdentity`.
+   * and maps it to a typed `LoungeVerifiedIdentity`. Distinguishes client token rejections (`401`)
+   * from Identity Platform / IAM / network outages (`503`).
    *
-   * @throws LoungeAuthError When token verification fails or X provider identity is absent.
+   * @throws LoungeAuthError When token is invalid, expired, revoked, mismatched tenant (`401`), or lacks X linkage (`403`).
+   * @throws LoungeHttpError Status `503` when Firebase Auth verification fails due to infrastructure/IAM error.
    */
   public async verifyBearerToken(idToken: string): Promise<LoungeVerifiedIdentity> {
     let decoded: DecodedIdToken;
     try {
       decoded = await this.authClient.verifyIdToken(idToken, !this.isEmulator);
     } catch (err) {
-      throw new LoungeAuthError(401, 'Invalid or expired authentication token', { cause: err });
+      const code = extractFirebaseErrorCode(err);
+      if (code && CLIENT_TOKEN_ERROR_CODES.has(code)) {
+        throw new LoungeAuthError(401, 'Invalid or expired authentication token', { cause: err });
+      }
+      throw new LoungeHttpError(503, 'Authentication service temporarily unavailable', {
+        code: 'AUTH_SERVICE_UNAVAILABLE',
+        cause: err,
+      });
     }
 
     const claims = decoded as Readonly<Record<string, unknown>>;
     const xUserId =
-      extractTwitterProviderId(decoded) ??
+      extractTwitterProviderId(decoded, this.isEmulator) ??
       (this.isEmulator ? readStringClaim(claims, 'x_user_id') ?? `emu_${decoded.uid}` : undefined);
 
     if (!xUserId) {

@@ -59,12 +59,17 @@
         (focus)="unlockToast.pause()"
         (blur)="unlockToast.resume()"
       >
-        <img
-          [src]="unlockedItem.imageUrl"
-          alt=""
-          aria-hidden="true"
-          class="unlock-toast-thumb"
-        />
+        @let toastThumb = unlockedItem.imageUrl | loungeGalleryImage:'thumbnail';
+        @if (toastThumb.status === 'ready') {
+          <img
+            [src]="toastThumb.src"
+            alt=""
+            aria-hidden="true"
+            class="unlock-toast-thumb"
+          />
+        } @else {
+          <span class="unlock-toast-thumb" aria-hidden="true"></span>
+        }
         <span class="unlock-toast-body">
           <span class="unlock-toast-kicker">
             <span class="material-icons unlock-toast-kicker-icon" aria-hidden="true"
@@ -515,9 +520,11 @@
 }
 
 <!-- Fullscreen Illustration Lightbox Native Dialog -->
-@defer (when selectedImageUrl() !== null) {
-  <app-gallery-lightbox-modal
-    [imageUrl]="selectedImageUrl()"
-    (closed)="closeLightbox()"
-  />
+@if (isAuthenticatedShell()) {
+  @defer (when selectedImageUrl() !== null) {
+    <app-gallery-lightbox-modal
+      [imageUrl]="selectedImageUrl()"
+      (closed)="closeLightbox()"
+    />
+  }
 }
