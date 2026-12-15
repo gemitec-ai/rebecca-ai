@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.46.2](https://github.com/gemitec-ai/rebecca-ai/compare/v1.46.1...v1.46.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* **auth:** classify Firebase Auth infrastructure errors and enforce Lounge tenant ID ([1670879](https://github.com/gemitec-ai/rebecca-ai/commit/1670879622d5e5de28c3f05de5892ecc9fe99270))
+* **lounge:** stream gallery illustrations via authenticated BFF proxy and harden auth boundaries ([f3cd2fb](https://github.com/gemitec-ai/rebecca-ai/commit/f3cd2fb7484bba1bb37857af50b6fa100fd5491b))
+* **lounge:** stream unlocked gallery illustrations via authenticated BFF proxy ([eabd462](https://github.com/gemitec-ai/rebecca-ai/commit/eabd462b9e14f9cf7c4bd6ebe2123363c4841ca6))
+* **security:** harden attachment path/TTL validation, portal template escaping, and storage rules deploy ([eb9d1db](https://github.com/gemitec-ai/rebecca-ai/commit/eb9d1db4a6006eeefae9b55e0f86077bc0f6d92f))
+
 ## [1.46.1](https://github.com/gemitec-ai/rebecca-ai/compare/v1.46.0...v1.46.1) (2026-12-14)
 
 
