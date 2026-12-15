@@ -46,6 +46,13 @@ jest.mock('firebase-admin/auth', () => ({
     verifyIdToken: jest.fn(),
     revokeRefreshTokens: jest.fn().mockResolvedValue(undefined),
     deleteUser: jest.fn().mockResolvedValue(undefined),
+    tenantManager: jest.fn().mockReturnValue({
+      authForTenant: jest.fn().mockReturnValue({
+        verifyIdToken: jest.fn(),
+        revokeRefreshTokens: jest.fn().mockResolvedValue(undefined),
+        deleteUser: jest.fn().mockResolvedValue(undefined),
+      }),
+    }),
   }),
 }));
 
@@ -483,12 +490,14 @@ describe('Private Lounge User Image Attachment Architecture', () => {
         LOUNGE_PUBLIC_ORIGIN: 'https://lounge.example.com',
         FIREBASE_WEB_API_KEY: 'key',
         FIREBASE_WEB_APP_ID: 'app',
+        LOUNGE_FIREBASE_TENANT_ID: 'tenant-lounge',
         LOUNGE_TRIAL_HMAC_SECRET_V1: 'sec',
         LOUNGE_BATCH_OIDC_AUDIENCE: 'https://lounge.example.com/api/v1/lounge/batch',
         LOUNGE_BATCH_OIDC_SERVICE_ACCOUNT_EMAIL: 'scheduler@example.iam.gserviceaccount.com',
         GEMINI_API_KEY: 'gem',
         LOUNGE_X_OAUTH2_CLIENT_ID: 'cid',
         LOUNGE_X_OAUTH2_CLIENT_SECRET: 'sec',
+        IMAGE_BUCKET_NAME: 'demo-bot-images',
       }),
     ).toThrow(/LOUNGE_ATTACHMENT_BUCKET_NAME is required outside local emulator mode/);
 
@@ -500,8 +509,10 @@ describe('Private Lounge User Image Attachment Architecture', () => {
         LOUNGE_PUBLIC_ORIGIN: 'https://lounge.example.com',
         FIREBASE_WEB_API_KEY: 'key',
         FIREBASE_WEB_APP_ID: 'app',
+        LOUNGE_FIREBASE_TENANT_ID: 'tenant-lounge',
         LOUNGE_TRIAL_HMAC_SECRET_V1: 'sec',
         GEMINI_API_KEY: 'gem',
+        IMAGE_BUCKET_NAME: 'demo-bot-images',
       }),
     ).toThrow(/LOUNGE_ATTACHMENT_BUCKET_NAME is required outside local emulator mode/);
 
@@ -513,9 +524,11 @@ describe('Private Lounge User Image Attachment Architecture', () => {
         LOUNGE_PUBLIC_ORIGIN: 'https://lounge.example.com',
         FIREBASE_WEB_API_KEY: 'key',
         FIREBASE_WEB_APP_ID: 'app',
+        LOUNGE_FIREBASE_TENANT_ID: 'tenant-lounge',
         LOUNGE_TRIAL_HMAC_SECRET_V1: 'sec',
         GEMINI_API_KEY: 'gem',
         LOUNGE_ATTACHMENT_BUCKET_NAME: 'demo-bucket',
+        IMAGE_BUCKET_NAME: 'demo-bot-images',
       }),
       attachmentBucketName: undefined,
     };
@@ -524,16 +537,22 @@ describe('Private Lounge User Image Attachment Architecture', () => {
       createProductionLoungeDependencies({}, { config: nonEmulatorConfigMissingBucket, firestore: nonEmuFirestore }),
     ).toThrow(/LOUNGE_ATTACHMENT_BUCKET_NAME is required outside local emulator mode/);
 
-    const cache = new LoungeAttachmentMemoryCache(2, 200);
-    cache.set('uid_a', 'att_1', Buffer.alloc(60, 1));
-    cache.set('uid_a', 'att_2', Buffer.alloc(60, 2));
+    let fakeNowMs = 1_000_000;
+    const cache = new LoungeAttachmentMemoryCache(2, 200, () => fakeNowMs);
+    cache.set('uid_a', 'att_1', Buffer.alloc(60, 1), fakeNowMs + 60_000);
+    cache.set('uid_a', 'att_2', Buffer.alloc(60, 2), fakeNowMs + 60_000);
     // Foreign tenant cannot read uid_a's cached attachment even with same attachmentId.
     expect(cache.get('uid_b', 'att_1')).toBeNull();
     expect(cache.get('uid_a', 'att_1')?.length).toBe(60);
-    cache.set('uid_a', 'att_3', Buffer.alloc(60, 3)); // Evicts LRU ('uid_a:att_2')
+    cache.set('uid_a', 'att_3', Buffer.alloc(60, 3), fakeNowMs + 60_000); // Evicts LRU ('uid_a:att_2')
     expect(cache.get('uid_a', 'att_2')).toBeNull();
-    cache.clearForUid('uid_a');
+    // Already-expired TTL is skipped and advancing past expireAtMs evicts hot entries cleanly
+    cache.set('uid_a', 'att_already_expired', Buffer.alloc(10, 4), fakeNowMs - 1);
+    expect(cache.get('uid_a', 'att_already_expired')).toBeNull();
+    fakeNowMs += 70_000;
     expect(cache.get('uid_a', 'att_1')).toBeNull();
+    cache.clearForUid('uid_a');
+    expect(cache.get('uid_a', 'att_3')).toBeNull();
 
     const saveMock = jest.fn().mockResolvedValue(undefined);
     const downloadMock = jest
@@ -1018,6 +1037,28 @@ describe('Private Lounge User Image Attachment Architecture', () => {
     expect(futureRes.mimeType).toBe('image/webp');
     expect(futureRes.buffer).toEqual(sampleWebp);
 
+    // Same-user prefix mismatch (not exact lounge-attachments/{uid}/{id}.webp) returns 404
+    await storage.saveWebpObject('lounge-attachments/uid_a/other_file.webp', sampleWebp);
+    await repo.saveAttachmentMetadata({
+      id: 'att_path_mismatch_01',
+      uid: 'uid_a',
+      sessionId: 'uid_a',
+      messageId: 'm_mismatch',
+      gcsPath: 'lounge-attachments/uid_a/other_file.webp',
+      mimeType: 'image/webp',
+      width: 16,
+      height: 16,
+      byteSize: sampleWebp.length,
+      createdAt: new Date().toISOString(),
+      expireAt: new Date(Date.now() + 86_400_000).toISOString(),
+    });
+    await expect(
+      useCase.getAttachmentImage('uid_a', 'att_path_mismatch_01'),
+    ).rejects.toMatchObject({
+      statusCode: 404,
+      code: LOUNGE_ERROR_CODE_ATTACHMENT_NOT_FOUND,
+    });
+
     // Additional edge/fault coverage for rollback & malformed image containers
     const badVp8 = Buffer.alloc(32);
     badVp8.write('RIFF', 0, 'ascii');
@@ -1045,5 +1086,29 @@ describe('Private Lounge User Image Attachment Architecture', () => {
       'att_rollback_01',
       'lounge-attachments/uid_a/att_rollback_01.webp',
     );
+
+    // Rejects traversal / unsafe uid in getAttachmentImage and deleteAllUserAttachments
+    const traversalAuthRepo = {
+      findUserByUid: async () => ({
+        uid: '../evil',
+        status: 'ACTIVE',
+      }),
+    } as never;
+    const traversalUseCase = new LoungeAttachmentUseCase(
+      repo,
+      storage,
+      traversalAuthRepo,
+      new LoungeAttachmentMemoryCache(),
+      { phase2EeaEnabled: false, allowDefaultGeoFallback: true },
+    );
+    await expect(
+      traversalUseCase.getAttachmentImage('../evil', 'att_valid_01'),
+    ).rejects.toMatchObject({ statusCode: 404, code: LOUNGE_ERROR_CODE_ATTACHMENT_NOT_FOUND });
+    await expect(traversalUseCase.deleteAllUserAttachments('../evil')).rejects.toThrow(
+      /Invalid uid for attachment cleanup/,
+    );
+    await expect(
+      traversalUseCase.rollbackAttachment('../evil', 'att_rollback_02', 'lounge-attachments/x/y.webp'),
+    ).rejects.toThrow(/Invalid uid for attachment rollback/);
   });
 });

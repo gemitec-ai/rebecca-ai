@@ -149,7 +149,9 @@ describe('Dashboard Backend Zero-Trust Auth & API Security Gate Integration Test
       });
 
       it(`should return 401 Unauthorized and ZERO data when calling ${method.toUpperCase()} ${path} with an invalid Bearer token`, async () => {
-        mockVerifyIdToken.mockRejectedValueOnce(new Error('Firebase ID token has expired.'));
+        mockVerifyIdToken.mockRejectedValueOnce(
+          Object.assign(new Error('Firebase ID token has expired.'), { code: 'auth/id-token-expired' }),
+        );
 
         let req = (request(app) as any)[method](path).set('Authorization', 'Bearer invalid_or_expired_token');
         if (body) {

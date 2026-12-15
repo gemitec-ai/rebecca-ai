@@ -1,17 +1,24 @@
 import { Storage, type Bucket } from '@google-cloud/storage';
 import type { ILoungeAttachmentStoragePort } from '../ports/loungeAttachmentStorage.port';
 
+interface CachedAttachmentEntry {
+  readonly buffer: Buffer;
+  readonly expireAtMs: number;
+}
+
 /**
  * Bounded per-process LRU memory cache partitioning cached WebP bytes strictly by `${uid}:${attachmentId}`
- * so cache hits never leak objects across tenants.
+ * with explicit expiration enforcement (`expireAtMs`) so cache hits never leak objects across tenants
+ * or survive past retention expiry.
  */
 export class LoungeAttachmentMemoryCache {
-  private readonly entries = new Map<string, Buffer>();
+  private readonly entries = new Map<string, CachedAttachmentEntry>();
   private totalBytes = 0;
 
   constructor(
     private readonly maxEntries: number = 128,
     private readonly maxTotalBytes: number = 12 * 1024 * 1024,
+    private readonly now: () => number = () => Date.now(),
   ) {}
 
   private buildCompositeKey(uid: string, attachmentId: string): string {
@@ -23,30 +30,44 @@ export class LoungeAttachmentMemoryCache {
     return `${cleanUid}:${cleanId}`;
   }
 
-  /** Retrieves cached bytes for `(uid, attachmentId)` while refreshing LRU recency, or `null` on miss. */
+  /**
+   * Retrieves unexpired cached bytes for `(uid, attachmentId)` while refreshing LRU recency,
+   * evicting and returning `null` if missing or expired.
+   */
   public get(uid: string, attachmentId: string): Buffer | null {
     const key = this.buildCompositeKey(uid, attachmentId);
     const hit = this.entries.get(key);
     if (!hit) {
       return null;
     }
+    if (this.now() >= hit.expireAtMs) {
+      this.totalBytes -= hit.buffer.length;
+      this.entries.delete(key);
+      return null;
+    }
     this.entries.delete(key);
     this.entries.set(key, hit);
-    return hit;
+    return hit.buffer;
   }
 
-  /** Inserts or replaces cached bytes under `(uid, attachmentId)`, evicting oldest entries above limits. */
-  public set(uid: string, attachmentId: string, buffer: Buffer): void {
+  /**
+   * Inserts or replaces cached bytes under `(uid, attachmentId)` with explicit `expireAtMs` TTL,
+   * skipping already-expired entries and evicting oldest entries above limits.
+   */
+  public set(uid: string, attachmentId: string, buffer: Buffer, expireAtMs: number): void {
     const key = this.buildCompositeKey(uid, attachmentId);
+    if (!Number.isFinite(expireAtMs) || expireAtMs <= this.now()) {
+      return;
+    }
     const existing = this.entries.get(key);
     if (existing) {
-      this.totalBytes -= existing.length;
+      this.totalBytes -= existing.buffer.length;
       this.entries.delete(key);
     }
     if (buffer.length > this.maxTotalBytes) {
       return;
     }
-    this.entries.set(key, buffer);
+    this.entries.set(key, { buffer, expireAtMs });
     this.totalBytes += buffer.length;
     this.evictIfNeeded();
   }
@@ -56,7 +77,7 @@ export class LoungeAttachmentMemoryCache {
     const key = this.buildCompositeKey(uid, attachmentId);
     const existing = this.entries.get(key);
     if (existing) {
-      this.totalBytes -= existing.length;
+      this.totalBytes -= existing.buffer.length;
       this.entries.delete(key);
     }
   }
@@ -67,9 +88,9 @@ export class LoungeAttachmentMemoryCache {
     if (prefix === ':') {
       return;
     }
-    for (const [key, buf] of this.entries.entries()) {
+    for (const [key, entry] of this.entries.entries()) {
       if (key.startsWith(prefix)) {
-        this.totalBytes -= buf.length;
+        this.totalBytes -= entry.buffer.length;
         this.entries.delete(key);
       }
     }
@@ -81,10 +102,10 @@ export class LoungeAttachmentMemoryCache {
       if (!oldestKey) {
         break;
       }
-      const oldestBuf = this.entries.get(oldestKey);
+      const oldestEntry = this.entries.get(oldestKey);
       this.entries.delete(oldestKey);
-      if (oldestBuf) {
-        this.totalBytes -= oldestBuf.length;
+      if (oldestEntry) {
+        this.totalBytes -= oldestEntry.buffer.length;
       }
     }
   }

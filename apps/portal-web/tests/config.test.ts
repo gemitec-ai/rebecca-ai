@@ -3,6 +3,7 @@ import {
   generateThemeCssVariables,
 } from '../src/config';
 import { formatObfuscatedSupportEmail } from '../src/utils/contactEmail';
+import { escapeHtml } from '../src/utils/htmlEscape.utils';
 import { PortalBrandConfig } from '@rebecca/types';
 
 describe('Portal Brand Configuration', () => {
@@ -48,5 +49,12 @@ describe('Portal Brand Configuration', () => {
     expect(css).toContain('--color-primary: #123456;');
     expect(css).toContain('--color-secondary: #654321;');
     expect(css).toContain('--color-bg: #000000;');
+  });
+
+  it('should escape HTML metacharacters cleanly before static template substitution', () => {
+    expect(escapeHtml(`<script>alert("x&'y")</script>`)).toBe(
+      '&lt;script&gt;alert(&quot;x&amp;&#39;y&quot;)&lt;/script&gt;',
+    );
+    expect(escapeHtml('plain $100 text')).toBe('plain $100 text');
   });
 });

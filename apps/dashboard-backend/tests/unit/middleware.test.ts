@@ -288,7 +288,9 @@ describe('Dashboard Backend Middleware Unit Tests', () => {
     });
 
     it('should return 401 when token verification fails or token is revoked in Firebase Auth', async () => {
-      mockVerifyIdToken.mockRejectedValueOnce(new Error('Firebase ID token has been revoked.'));
+      mockVerifyIdToken.mockRejectedValueOnce(
+        Object.assign(new Error('Firebase ID token has been revoked.'), { code: 'auth/id-token-revoked' }),
+      );
 
       const req = { method: 'GET', headers: { authorization: 'Bearer revoked_jwt_token' } } as unknown as Request;
       const res = { status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis() } as unknown as Response;
@@ -297,6 +299,55 @@ describe('Dashboard Backend Middleware Unit Tests', () => {
       await verifyAuth(req, res, next);
       expect(res.status).toHaveBeenCalledWith(401);
       expect(res.json).toHaveBeenCalledWith({ error: 'Unauthorized: Invalid token' });
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    it('should return 403 when token carries a multi-tenant firebase.tenant claim', async () => {
+      mockVerifyIdToken.mockResolvedValueOnce({
+        uid: 'x_100001',
+        email: 'admin@example.com',
+        email_verified: true,
+        firebase: { tenant: 'rebecca-lounge-tenant' },
+      });
+
+      const req = { method: 'GET', headers: { authorization: 'Bearer tenant_jwt' } } as unknown as Request;
+      const res = { status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis() } as unknown as Response;
+      const next = jest.fn() as NextFunction;
+
+      await verifyAuth(req, res, next);
+      expect(mockFirestoreGet).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(403);
+      expect(res.json).toHaveBeenCalledWith({ error: 'Forbidden: Tenant accounts are not permitted.' });
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    it('should return 503 when verifyIdToken fails with IAM/internal error or Firestore lookup throws', async () => {
+      mockVerifyIdToken.mockRejectedValueOnce(
+        Object.assign(new Error('Permission denied on accounts:lookup'), {
+          code: 'auth/insufficient-permission',
+        }),
+      );
+
+      const req = { method: 'GET', headers: { authorization: 'Bearer valid_jwt' } } as unknown as Request;
+      const res = { status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis() } as unknown as Response;
+      const next = jest.fn() as NextFunction;
+
+      await verifyAuth(req, res, next);
+      expect(res.status).toHaveBeenCalledWith(503);
+      expect(res.json).toHaveBeenCalledWith({ error: 'Service Unavailable: Authentication service error' });
+      expect(next).not.toHaveBeenCalled();
+
+      mockVerifyIdToken.mockResolvedValueOnce({
+        uid: 'admin_123',
+        email: 'admin@example.com',
+        email_verified: true,
+      });
+      mockFirestoreGet.mockRejectedValueOnce(new Error('Firestore transient outage'));
+
+      const resFs = { status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis() } as unknown as Response;
+      await verifyAuth(req, resFs, next);
+      expect(resFs.status).toHaveBeenCalledWith(503);
+      expect(resFs.json).toHaveBeenCalledWith({ error: 'Service Unavailable: Authorization lookup failed' });
       expect(next).not.toHaveBeenCalled();
     });
   });

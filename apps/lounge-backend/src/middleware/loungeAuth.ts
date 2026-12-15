@@ -5,7 +5,6 @@ import type {
 } from '../features/auth/ports/loungeAuthVerifier.port';
 import {
   LoungeAuthError,
-  LoungeHttpError,
   extractTraceHeader,
   handleLoungeControllerError,
 } from '../utils/errors';
@@ -101,11 +100,7 @@ export function createLoungeAuthMiddleware(
       req.loungeIdentity = await options.verifier.verifyBearerToken(token);
       next();
     } catch (err) {
-      const propagated =
-        err instanceof LoungeHttpError
-          ? err
-          : new LoungeAuthError(401, 'Invalid or expired authentication token', { cause: err });
-      handleLoungeControllerError(res, propagated, 'loungeAuthMiddleware', traceHeader);
+      handleLoungeControllerError(res, err, 'loungeAuthMiddleware', traceHeader);
     }
   };
 }

@@ -86,32 +86,37 @@
                 <p class="message-text">{{ msg.content }}</p>
 
                 @if (msg.imageUrl && !isImageBroken(msg.imageUrl)) {
-                  <button
-                    type="button"
-                    class="chat-inline-image-btn"
-                    [class.is-newly-unlocked]="facade.isNewlyUnlockedAsset(msg.imageAssetId)"
-                    [attr.aria-label]="facade.t('viewFullImageAria')"
-                    (click)="imagePreviewRequested.emit({ imageUrl: msg.imageUrl, event: $event })"
-                  >
-                    <img
-                      class="chat-inline-image"
-                      [src]="msg.imageUrl"
-                      [alt]="facade.personaDisplayName()"
-                      (load)="onInlineImageLoad()"
-                      (error)="onInlineImageError(msg.imageUrl)"
-                    />
-                    <span class="inline-image-zoom-hint" aria-hidden="true">
-                      <span class="material-icons">zoom_in</span>
-                    </span>
-                    @if (facade.isNewlyUnlockedAsset(msg.imageAssetId)) {
-                      <span class="inline-new-gallery-badge">
-                        <span class="material-icons inline-new-gallery-badge-icon" aria-hidden="true"
-                          >auto_awesome</span
-                        >
-                        <span>{{ facade.t('newGalleryBadge') }}</span>
+                  @let inlineImg = msg.imageUrl | loungeGalleryImage:'thumbnail';
+                  @if (inlineImg.status !== 'error' && inlineImg.status !== 'empty') {
+                    <button
+                      type="button"
+                      class="chat-inline-image-btn"
+                      [class.is-newly-unlocked]="facade.isNewlyUnlockedAsset(msg.imageAssetId)"
+                      [attr.aria-label]="facade.t('viewFullImageAria')"
+                      (click)="imagePreviewRequested.emit({ imageUrl: msg.imageUrl, event: $event })"
+                    >
+                      @if (inlineImg.status === 'ready') {
+                        <img
+                          class="chat-inline-image"
+                          [src]="inlineImg.src"
+                          [alt]="facade.personaDisplayName()"
+                          (load)="onInlineImageLoad()"
+                          (error)="onInlineImageError(msg.imageUrl)"
+                        />
+                      }
+                      <span class="inline-image-zoom-hint" aria-hidden="true">
+                        <span class="material-icons">zoom_in</span>
                       </span>
-                    }
-                  </button>
+                      @if (facade.isNewlyUnlockedAsset(msg.imageAssetId)) {
+                        <span class="inline-new-gallery-badge">
+                          <span class="material-icons inline-new-gallery-badge-icon" aria-hidden="true"
+                            >auto_awesome</span
+                          >
+                          <span>{{ facade.t('newGalleryBadge') }}</span>
+                        </span>
+                      }
+                    </button>
+                  }
                 }
               </div>
             </article>

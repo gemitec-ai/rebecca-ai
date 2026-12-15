@@ -8,9 +8,21 @@ import * as logger from 'firebase-functions/logger';
  * Verifies that the attempting user's email is present in the `admin_users` Firestore collection
  * with status === 'ACTIVE' and role === 'ADMIN'. If not authorized, it throws an HttpsError to immediately abort
  * the sign-in process, ensuring zero tokens and zero sessions are established for unauthorized accounts.
+ *
+ * Identity Platform Invariant: Lounge user tenants MUST keep `inheritance.blockingFunctions = false`
+ * so this project-level trigger only runs for root admin dashboard sign-ins; the `user?.tenantId`
+ * rejection below serves as defense-in-depth in case inheritance is misconfigured.
  */
 export const beforeAdminSignIn = beforeUserSignedIn(async (event) => {
   const user = event.data;
+  if (user?.tenantId) {
+    logger.warn('[Security Alert] Blocked tenant-scoped sign-in attempt', { uid: user.uid });
+    throw new HttpsError(
+      'permission-denied',
+      'Access Denied: Tenant accounts are not permitted to access the admin dashboard.'
+    );
+  }
+
   const email = user?.email?.toLowerCase().trim();
 
   if (!email) {

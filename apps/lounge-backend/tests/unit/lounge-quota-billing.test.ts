@@ -542,6 +542,7 @@ describe('Private Lounge Config, Hybrid Quota Engine & Stripe Billing Lifecycle'
         LOUNGE_X_OAUTH2_CLIENT_ID: 'prod-x-oauth2-cid',
         LOUNGE_X_OAUTH2_CLIENT_SECRET: 'prod-x-oauth2-csecret',
         LOUNGE_ATTACHMENT_BUCKET_NAME: 'demo-rebecca-lounge-attachments',
+        IMAGE_BUCKET_NAME: 'demo-rebecca-bot-images',
       };
 
       expect(() => loadLoungeRuntimeConfig({ K_SERVICE: 'lounge-bff' })).toThrow(
@@ -586,6 +587,9 @@ describe('Private Lounge Config, Hybrid Quota Engine & Stripe Billing Lifecycle'
           .trustedGeoHeader,
       ).toBe('x-country-code');
       expect(() =>
+        loadLoungeRuntimeConfig({ ...validProdEnv, LOUNGE_FIREBASE_TENANT_ID: undefined }),
+      ).toThrow(/LOUNGE_FIREBASE_TENANT_ID is required/);
+      expect(() =>
         loadLoungeRuntimeConfig({ ...validProdEnv, CORS_ALLOWED_ORIGINS: 'http://lounge.example.com' }),
       ).toThrow(/CORS_ALLOWED_ORIGINS must use https:\/\/ in production/);
 
@@ -627,11 +631,13 @@ describe('Private Lounge Config, Hybrid Quota Engine & Stripe Billing Lifecycle'
         LOUNGE_BATCH_OIDC_SERVICE_ACCOUNT_EMAIL: 'scheduler@example.iam.gserviceaccount.com',
         FIREBASE_WEB_API_KEY: 'api-key-1',
         FIREBASE_WEB_APP_ID: 'app-id-1',
+        LOUNGE_FIREBASE_TENANT_ID: 'tenant-lounge',
         GEMINI_API_KEY: 'gemini-prod-key',
         LOUNGE_X_OAUTH2_CLIENT_ID: 'free-x-oauth2-cid',
         LOUNGE_X_OAUTH2_CLIENT_SECRET: 'free-x-oauth2-csecret',
         SUPPORT_CONTACT_EMAIL: 'support@example.com',
         LOUNGE_ATTACHMENT_BUCKET_NAME: 'demo-rebecca-lounge-attachments',
+        IMAGE_BUCKET_NAME: 'demo-rebecca-bot-images',
       };
       const freeOnlyCfg = loadLoungeRuntimeConfig(freeOnlyProdEnv);
       expect(freeOnlyCfg.billingEnabled).toBe(false);
@@ -2680,10 +2686,12 @@ describe('Private Lounge Config, Hybrid Quota Engine & Stripe Billing Lifecycle'
         LOUNGE_BATCH_OIDC_SERVICE_ACCOUNT_EMAIL: 'scheduler@example.iam.gserviceaccount.com',
         FIREBASE_WEB_API_KEY: 'web-key',
         FIREBASE_WEB_APP_ID: 'web-app',
+        LOUNGE_FIREBASE_TENANT_ID: 'tenant-lounge',
         GEMINI_API_KEY: 'gem-key',
         LOUNGE_X_OAUTH2_CLIENT_ID: 'cs-x-oauth2-cid',
         LOUNGE_X_OAUTH2_CLIENT_SECRET: 'cs-x-oauth2-csecret',
         LOUNGE_ATTACHMENT_BUCKET_NAME: 'demo-rebecca-lounge-attachments',
+        IMAGE_BUCKET_NAME: 'demo-rebecca-bot-images',
       });
       const freeOnlyDeps = createProductionLoungeDependencies({}, {
         config: freeOnlyEnv,

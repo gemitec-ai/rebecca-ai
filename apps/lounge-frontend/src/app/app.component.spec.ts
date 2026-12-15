@@ -503,6 +503,10 @@ class InMemoryLoungeBffFake
       summary: { unlockedCount, totalCount: totalItems },
     };
   }
+
+  public async fetchGalleryImageBlob(): Promise<Blob> {
+    return new Blob(['webp'], { type: 'image/webp' });
+  }
 }
 
 describe('Rebecca Private Lounge Root Shell (AppComponent)', () => {
@@ -1537,7 +1541,17 @@ describe('Rebecca Private Lounge Root Shell (AppComponent)', () => {
     expect(facade.activeView()).toBe('BILLING');
     expect(facade.billingTab()).toBe('SUBSCRIPTION');
 
+    // Opening lightbox then signing out automatically dismisses lightbox overlay
+    component.openImagePreview('assets/avatars/persona_happy.png');
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(query<HTMLDialogElement>('#gallery-lightbox-modal').open).toBe(true);
+
     await facade.logout();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(component.selectedImageUrl()).toBeNull();
+    expect(fixture.nativeElement.querySelector('#gallery-lightbox-modal')).toBeNull();
     expect(facade.authMode()).toBe('LOGIN');
     expect(facade.errorMessage()).toBeNull();
 

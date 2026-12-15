@@ -335,6 +335,8 @@ export interface LoungeRuntimeEnvironmentConfig {
   readonly globalDailyTurnCap: number;
   /** Optional dedicated private GCS bucket storing user-uploaded chat thumbnails (`image/webp`). */
   readonly attachmentBucketName?: string;
+  /** Cloud Storage bucket hosting Bot illustration catalog assets (required outside local emulator mode). */
+  readonly botImageBucketName?: string;
   /** Optional alpha allowlist of numeric X user IDs permitted to authenticate (`undefined` = unrestricted). */
   readonly allowedXUserIds?: ReadonlySet<string>;
 }
@@ -443,6 +445,11 @@ export function loadLoungeRuntimeConfig(
   };
 
   const firebaseTenantId = readOptionalEnv(env, 'LOUNGE_FIREBASE_TENANT_ID');
+  if (isDeployedEnv && !firebaseTenantId) {
+    throw new Error(
+      'LOUNGE_FIREBASE_TENANT_ID is required in production, staging, and Cloud Run',
+    );
+  }
   const webApiKey = readOptionalEnv(env, 'FIREBASE_WEB_API_KEY');
   const webAuthDomain = readOptionalEnv(env, 'FIREBASE_WEB_AUTH_DOMAIN');
   const webProjectId = readOptionalEnv(env, 'FIREBASE_WEB_PROJECT_ID') ?? projectId;
@@ -603,6 +610,13 @@ export function loadLoungeRuntimeConfig(
   if (!isLocalEmulatorMode && !attachmentBucketName) {
     throw new Error('LOUNGE_ATTACHMENT_BUCKET_NAME is required outside local emulator mode');
   }
+  const botImageBucketName = readOptionalEnv(env, 'IMAGE_BUCKET_NAME');
+  if (!isLocalEmulatorMode && !botImageBucketName) {
+    throw new Error('IMAGE_BUCKET_NAME is required outside local emulator mode');
+  }
+  if (botImageBucketName && attachmentBucketName && botImageBucketName === attachmentBucketName) {
+    throw new Error('IMAGE_BUCKET_NAME must not match LOUNGE_ATTACHMENT_BUCKET_NAME');
+  }
   const allowedXUserIds = parseOptionalXUserIdAllowlist(env, 'LOUNGE_ALLOWED_X_USER_IDS');
 
   return {
@@ -655,6 +669,7 @@ export function loadLoungeRuntimeConfig(
     globalDailySignupCap: parsePositiveIntEnv(env, 'LOUNGE_GLOBAL_DAILY_SIGNUP_CAP', 2000),
     globalDailyTurnCap: parsePositiveIntEnv(env, 'LOUNGE_GLOBAL_DAILY_TURN_CAP', 50000),
     ...(attachmentBucketName ? { attachmentBucketName } : {}),
+    ...(botImageBucketName ? { botImageBucketName } : {}),
     ...(allowedXUserIds ? { allowedXUserIds } : {}),
   };
 }

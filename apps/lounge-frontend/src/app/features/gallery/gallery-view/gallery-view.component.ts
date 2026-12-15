@@ -1,6 +1,7 @@
 import { Component, inject, input, output, signal } from '@angular/core';
 import { LoungeFacadeService } from '../../../core/services/lounge-facade.service';
 import { LoungePaginationComponent } from '../../../shared/components/molecules/lounge-pagination/lounge-pagination.component';
+import { LoungeGalleryImagePipe } from '../../../shared/pipes/lounge-gallery-image.pipe';
 import type { LoungeImagePreviewEvent } from '../../chat/chat-view/chat-view.component';
 
 /**
@@ -9,7 +10,7 @@ import type { LoungeImagePreviewEvent } from '../../chat/chat-view/chat-view.com
  */
 @Component({
   selector: 'app-gallery-view',
-  imports: [LoungePaginationComponent],
+  imports: [LoungePaginationComponent, LoungeGalleryImagePipe],
   templateUrl: './gallery-view.component.html',
   styleUrl: './gallery-view.component.css',
 })

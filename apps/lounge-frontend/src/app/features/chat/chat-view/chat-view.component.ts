@@ -17,6 +17,7 @@ import {
   MAX_LOUNGE_COMPOSER_LENGTH,
 } from '../../../core/stores/lounge-chat.store';
 import { LoungeAttachmentThumbComponent } from '../lounge-attachment-thumb/lounge-attachment-thumb.component';
+import { LoungeGalleryImagePipe } from '../../../shared/pipes/lounge-gallery-image.pipe';
 
 /** Image preview selection payload emitted when a user taps an inline illustration. */
 export interface LoungeImagePreviewEvent {
@@ -31,7 +32,7 @@ export interface LoungeImagePreviewEvent {
  */
 @Component({
   selector: 'app-chat-view',
-  imports: [LoungeAttachmentThumbComponent],
+  imports: [LoungeAttachmentThumbComponent, LoungeGalleryImagePipe],
   templateUrl: './chat-view.component.html',
   styleUrl: './chat-view.component.css',
 })

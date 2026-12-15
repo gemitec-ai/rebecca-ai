@@ -408,6 +408,69 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /gallery/{assetId}/image:
+    get:
+      summary: Stream an unlocked Bot illustration binary via authenticated BFF proxy
+      parameters:
+        - name: assetId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9_-]{1,128}$'
+        - name: size
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [thumbnail, full]
+            default: full
+      responses:
+        '200':
+          description: Unlocked Bot illustration binary with private authenticated cache headers
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: private, max-age=3600
+            Vary:
+              schema:
+                type: string
+              description: Authorization
+            X-Content-Type-Options:
+              schema:
+                type: string
+              description: nosniff
+            Cross-Origin-Resource-Policy:
+              schema:
+                type: string
+              description: same-origin
+            Content-Security-Policy:
+              schema:
+                type: string
+              description: "default-src 'none'"
+          content:
+            image/webp:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
   /billing/catalog:
     get:
       summary: Retrieve Geo-IP locked product catalog and trial/subscription eligibility

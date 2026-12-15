@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { createTurnPair } from '@rebecca/memory';
 import {
+  type LoungeMessage,
   type LoungeMessageListResponseDto,
   type LoungePaginationQueryDto,
   type LoungePrivateMemorySnapshot,
@@ -29,6 +30,7 @@ import type { ILoungeAttachmentUseCase } from '../../attachments/usecases/lounge
 import { LOUNGE_DAILY_SEARCH_LIMITS } from '../../billing/domain/loungeCatalog.constants';
 import type { ILoungeAccountRepository } from '../../account/repositories/loungeAccount.repository';
 import type { ILoungeAuthRepository } from '../../auth/repositories/loungeAuth.repository';
+import { resolveLoungeGalleryResponseUrl } from '../../gallery/domain/loungeGalleryUrl.utils';
 import type { ILoungeGalleryRepository } from '../../gallery/repositories/loungeGallery.repository';
 import type { ILoungeIllustrationMatcherService } from '../domain/loungeIllustrationMatcher.service';
 import type {
@@ -91,6 +93,19 @@ export interface ILoungeSessionUseCase {
     traceHeader?: string,
     attachment?: LoungeUploadedAttachmentInput,
   ): Promise<LoungeSendMessageResponseDto>;
+}
+
+/** Returns a shallow message copy with `imageUrl` converted to its BFF proxy path or stripped when invalid. */
+function applyResolvedMessageImageUrl(
+  message: LoungeMessage,
+  resolvedUrl: string | undefined,
+): LoungeMessage {
+  if (resolvedUrl) {
+    return { ...message, imageUrl: resolvedUrl };
+  }
+  const copy: LoungeMessage = { ...message };
+  delete copy.imageUrl;
+  return copy;
 }
 
 /** Slices trailing history turns to fit strictly within `maxChars` character budget. */
@@ -191,7 +206,19 @@ export class LoungeSessionUseCase implements ILoungeSessionUseCase {
   ): Promise<LoungeMessageListResponseDto> {
     await requireActiveGeoEligibleUser(this.authRepository, uid, clientGeo, this.geoPolicy);
     const safeQuery = normalizePaginationQuery(query);
-    return this.sessionRepository.listMessages(uid, safeQuery);
+    const page = await this.sessionRepository.listMessages(uid, safeQuery);
+    const resolvedData = page.data.map((msg) =>
+      msg.imageUrl
+        ? applyResolvedMessageImageUrl(
+            msg,
+            resolveLoungeGalleryResponseUrl(msg.imageUrl, msg.imageAssetId),
+          )
+        : msg,
+    );
+    return {
+      ...page,
+      data: resolvedData,
+    };
   }
 
   /**
@@ -500,14 +527,25 @@ export class LoungeSessionUseCase implements ILoungeSessionUseCase {
       ]);
 
       const latestSubscription = refreshedSub ?? activeSub;
+      const resolvedReplyImageUrl = resolveLoungeGalleryResponseUrl(
+        persistedImageUrl,
+        persistedImageAssetId,
+      );
+      const responseAssistantMessage = persistedImageUrl
+        ? applyResolvedMessageImageUrl(persisted.assistantMessage, resolvedReplyImageUrl)
+        : persisted.assistantMessage;
+      const responseUnlockedGalleryItem =
+        unlockedGalleryItem && resolvedReplyImageUrl
+          ? { ...unlockedGalleryItem, imageUrl: resolvedReplyImageUrl }
+          : undefined;
 
       return {
         session: persisted.session,
         userMessage: persisted.userMessage,
-        assistantMessage: persisted.assistantMessage,
+        assistantMessage: responseAssistantMessage,
         remainingChatTurns: latestSubscription.remainingChatTurns,
         subscription: latestSubscription,
-        ...(unlockedGalleryItem ? { unlockedGalleryItem } : {}),
+        ...(responseUnlockedGalleryItem ? { unlockedGalleryItem: responseUnlockedGalleryItem } : {}),
       };
     } catch (err) {
       if (!turnCommitted) {

@@ -213,12 +213,16 @@ function assertDimensionsWithinLimit(dimensions: ImageDimensions): void {
   }
 }
 
-function computeThumbnailDimensions(width: number, height: number): ImageDimensions {
+function computeThumbnailDimensions(
+  width: number,
+  height: number,
+  maxEdge: number = LOUNGE_ATTACHMENT_THUMB_MAX_EDGE,
+): ImageDimensions {
   const longestEdge = Math.max(width, height);
-  if (longestEdge <= LOUNGE_ATTACHMENT_THUMB_MAX_EDGE) {
+  if (longestEdge <= maxEdge) {
     return { width, height };
   }
-  const scale = LOUNGE_ATTACHMENT_THUMB_MAX_EDGE / longestEdge;
+  const scale = maxEdge / longestEdge;
   return {
     width: Math.max(1, Math.round(width * scale)),
     height: Math.max(1, Math.round(height * scale)),
@@ -359,24 +363,17 @@ function applyExifOrientationToRgba(
   return { pixels: out, width: outWidth, height: outHeight };
 }
 
-/**
- * Detects container type strictly by leading magic bytes (ignoring client-supplied MIME headers),
- * verifies pre-decode dimensions against pixel limits (<= 6000x6000), applies JPEG EXIF
- * orientation into upright pixels while stripping all EXIF/GPS/XMP metadata via an RGBA round-trip,
- * downscales preserving aspect ratio to at most 800px along the longest edge, and encodes a compact WebP thumbnail.
- *
- * @throws LoungeHttpError Status 413 with `ATTACHMENT_TOO_LARGE` when buffer exceeds 5 MiB.
- * @throws LoungeValidationError With typed `LOUNGE_ERROR_CODE_ATTACHMENT_*` codes on invalid input.
- */
-export function validateAndConvertUserAttachmentToWebp(
+function resizeAndEncodeWebp(
   buffer: Buffer,
+  maxEdge: number,
+  enforceUploadByteLimit: boolean,
 ): ProcessedLoungeAttachment {
   if (buffer.length === 0) {
     throw new LoungeValidationError('Uploaded image file is empty', {
       code: LOUNGE_ERROR_CODE_ATTACHMENT_CORRUPT,
     });
   }
-  if (buffer.length > LOUNGE_ATTACHMENT_MAX_BYTES) {
+  if (enforceUploadByteLimit && buffer.length > LOUNGE_ATTACHMENT_MAX_BYTES) {
     throw new LoungeHttpError(413, 'Uploaded image exceeds the 5 MB size limit', {
       code: LOUNGE_ERROR_CODE_ATTACHMENT_TOO_LARGE,
     });
@@ -404,7 +401,11 @@ export function validateAndConvertUserAttachmentToWebp(
     const actualDimensions = validatePositiveDimensions(actualWidth, actualHeight);
     assertDimensionsWithinLimit(actualDimensions);
 
-    const target = computeThumbnailDimensions(actualDimensions.width, actualDimensions.height);
+    const target = computeThumbnailDimensions(
+      actualDimensions.width,
+      actualDimensions.height,
+      maxEdge,
+    );
     const shouldResize =
       target.width !== actualDimensions.width || target.height !== actualDimensions.height;
     const resized = shouldResize
@@ -441,4 +442,29 @@ export function validateAndConvertUserAttachmentToWebp(
   } finally {
     decoded.free();
   }
+}
+
+/**
+ * Detects container type strictly by leading magic bytes (ignoring client-supplied MIME headers),
+ * verifies pre-decode dimensions against pixel limits (<= 6000x6000), applies JPEG EXIF
+ * orientation into upright pixels while stripping all EXIF/GPS/XMP metadata via an RGBA round-trip,
+ * downscales preserving aspect ratio to at most 800px along the longest edge, and encodes a compact WebP thumbnail.
+ *
+ * @throws LoungeHttpError Status 413 with `ATTACHMENT_TOO_LARGE` when buffer exceeds 5 MiB.
+ * @throws LoungeValidationError With typed `LOUNGE_ERROR_CODE_ATTACHMENT_*` codes on invalid input.
+ */
+export function validateAndConvertUserAttachmentToWebp(
+  buffer: Buffer,
+): ProcessedLoungeAttachment {
+  return resizeAndEncodeWebp(buffer, LOUNGE_ATTACHMENT_THUMB_MAX_EDGE, true);
+}
+
+/**
+ * Downscales a verified Bot illustration binary buffer preserving aspect ratio up to `maxEdge`
+ * pixels and encodes a clean `image/webp` thumbnail buffer via Photon WebAssembly.
+ *
+ * @throws LoungeValidationError When image headers or pixels fail magic-byte or dimension validation.
+ */
+export function generateBotImageThumbnailWebp(buffer: Buffer, maxEdge = 400): Buffer {
+  return resizeAndEncodeWebp(buffer, maxEdge, false).webpBuffer;
 }

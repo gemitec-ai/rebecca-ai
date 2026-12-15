@@ -2,6 +2,7 @@ import { defineConfig, Plugin } from 'vite';
 import { resolve } from 'path';
 import { activePortalConfig, generateThemeCssVariables } from './src/config/index.ts';
 import { formatObfuscatedSupportEmail } from './src/utils/contactEmail.ts';
+import { escapeHtml } from './src/utils/htmlEscape.utils.ts';
 import { renderHead, HeadOptions } from './src/components/head.ts';
 import { renderHeader, PageContext } from './src/components/header.ts';
 import { renderFooter } from './src/components/footer.ts';
@@ -20,7 +21,7 @@ function portalHtmlPlugin(): Plugin {
 
       // Inject Theme CSS variables into <head>
       const themeCss = `<style id="portal-theme-variables">${generateThemeCssVariables(activePortalConfig)}</style>`;
-      output = output.replace('</head>', `${themeCss}\n</head>`);
+      output = output.replace('</head>', () => `${themeCss}\n</head>`);
 
       // Expand @head directive: <!-- @head (options) -->
       output = output.replace(/<!--\s*@head(?:\s+({.*?}))?\s*-->/g, (_match, jsonStr) => {
@@ -51,32 +52,38 @@ function portalHtmlPlugin(): Plugin {
         { rejectPlaceholderDomains: process.env['NODE_ENV'] === 'production' },
       );
 
-      // Token replacements
-      output = output
-        .replace(/{{CHARACTER_NAME}}/g, activePortalConfig.characterName)
-        .replace(/{{CHARACTER_ENGLISH_NAME}}/g, activePortalConfig.characterEnglishName)
-        .replace(/{{DISPLAY_NAME}}/g, activePortalConfig.displayName)
-        .replace(/{{ENGLISH_NAME}}/g, activePortalConfig.englishName)
-        .replace(/{{ORG_NAME}}/g, activePortalConfig.organizationName)
-        .replace(/{{LEGAL_OPERATOR_NAME}}/g, activePortalConfig.legalOperatorName)
-        .replace(/{{CANONICAL_URL}}/g, activePortalConfig.canonicalUrl)
-        .replace(/{{X_URL}}/g, activePortalConfig.social.xUrl)
-        .replace(/{{X_HANDLE}}/g, activePortalConfig.social.xHandle)
-        .replace(/{{DEFAULT_HASHTAG}}/g, activePortalConfig.defaultHashtag)
-        .replace(/{{PIXAI_URL}}/g, activePortalConfig.social.pixaiUrl ?? '')
-        .replace(/{{SUPPORT_CONTACT_EMAIL_OBFUSCATED}}/g, staticSupportEmail)
-        .replace(
-          /{{SUPPORT_EMAIL_TEXT_DISPLAY}}/g,
-          staticSupportEmail ? 'inline' : 'none',
-        )
-        .replace(
-          /{{SUPPORT_EMAIL_NOTE_DISPLAY}}/g,
-          staticSupportEmail ? 'block' : 'none',
-        )
-        .replace(
-          /{{SUPPORT_EMAIL_FALLBACK_DISPLAY}}/g,
-          staticSupportEmail ? 'none' : 'inline',
-        );
+      // Token replacements (escaped + function replacers to neutralize HTML & `$&` replacement patterns)
+      const replaceToken = (source: string, pattern: RegExp, rawValue: string): string => {
+        const escaped = escapeHtml(rawValue);
+        return source.replace(pattern, () => escaped);
+      };
+      output = replaceToken(output, /{{CHARACTER_NAME}}/g, activePortalConfig.characterName);
+      output = replaceToken(output, /{{CHARACTER_ENGLISH_NAME}}/g, activePortalConfig.characterEnglishName);
+      output = replaceToken(output, /{{DISPLAY_NAME}}/g, activePortalConfig.displayName);
+      output = replaceToken(output, /{{ENGLISH_NAME}}/g, activePortalConfig.englishName);
+      output = replaceToken(output, /{{ORG_NAME}}/g, activePortalConfig.organizationName);
+      output = replaceToken(output, /{{LEGAL_OPERATOR_NAME}}/g, activePortalConfig.legalOperatorName);
+      output = replaceToken(output, /{{CANONICAL_URL}}/g, activePortalConfig.canonicalUrl);
+      output = replaceToken(output, /{{X_URL}}/g, activePortalConfig.social.xUrl);
+      output = replaceToken(output, /{{X_HANDLE}}/g, activePortalConfig.social.xHandle);
+      output = replaceToken(output, /{{DEFAULT_HASHTAG}}/g, activePortalConfig.defaultHashtag);
+      output = replaceToken(output, /{{PIXAI_URL}}/g, activePortalConfig.social.pixaiUrl ?? '');
+      output = replaceToken(output, /{{SUPPORT_CONTACT_EMAIL_OBFUSCATED}}/g, staticSupportEmail);
+      output = replaceToken(
+        output,
+        /{{SUPPORT_EMAIL_TEXT_DISPLAY}}/g,
+        staticSupportEmail ? 'inline' : 'none',
+      );
+      output = replaceToken(
+        output,
+        /{{SUPPORT_EMAIL_NOTE_DISPLAY}}/g,
+        staticSupportEmail ? 'block' : 'none',
+      );
+      output = replaceToken(
+        output,
+        /{{SUPPORT_EMAIL_FALLBACK_DISPLAY}}/g,
+        staticSupportEmail ? 'none' : 'inline',
+      );
 
       return output;
     },
