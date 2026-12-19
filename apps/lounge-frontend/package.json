@@ -11,7 +11,7 @@
     "ng": "ng",
     "start": "ng serve --port 4300",
     "watch": "ng build --watch --configuration development",
-    "license-check": "license-checker --summary --onlyAllow \"MIT;ISC;Apache-2.0;BSD-2-Clause;BSD-3-Clause;CC-BY-4.0;BlueOak-1.0.0;CC-BY-3.0;CC0-1.0;Unlicense;0BSD\"",
+    "license-check": "license-checker-rseidelsohn --summary --onlyAllow \"MIT;ISC;Apache-2.0;BSD-2-Clause;BSD-3-Clause;CC-BY-4.0;BlueOak-1.0.0;CC-BY-3.0;CC0-1.0;Unlicense;0BSD\"",
     "secret-check": "secretlint \"**/*\"",
     "audit:fix": "npm audit fix"
   },

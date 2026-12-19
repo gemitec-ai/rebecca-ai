@@ -63,4 +63,49 @@ describe('LoungeAttachmentBlobCacheService', () => {
     service.revokeAll();
     expect(revokeUrlSpy).toHaveBeenCalledWith('blob:lounge-test/2');
   });
+
+  it('invalidates in-flight fetches across revokeAll() without leaking ObjectURLs or evicting newer fetches', async () => {
+    let resolveStale!: (blob: Blob) => void;
+    fetchAttachmentBlobMock.mockImplementationOnce(
+      () =>
+        new Promise<Blob>((resolve) => {
+          resolveStale = resolve;
+        }),
+    );
+
+    const stalePromise = service.getOrFetchObjectUrl('att_race');
+    const callsBeforeRevoke = createUrlSpy?.mock.calls.length ?? 0;
+    const genBeforeRevoke = service.currentGeneration();
+    service.revokeAll();
+    expect(service.currentGeneration()).toBe(genBeforeRevoke + 1);
+
+    let resolveFresh!: (blob: Blob) => void;
+    fetchAttachmentBlobMock.mockImplementationOnce(
+      () =>
+        new Promise<Blob>((resolve) => {
+          resolveFresh = resolve;
+        }),
+    );
+    const freshPromise = service.getOrFetchObjectUrl('att_race');
+    resolveStale(new Blob(['stale']));
+    await expect(stalePromise).rejects.toThrow(/invalidated before fetch completed/i);
+    expect(createUrlSpy).toHaveBeenCalledTimes(callsBeforeRevoke);
+
+    resolveFresh(new Blob(['fresh']));
+    const freshUrl = await freshPromise;
+    expect(freshUrl).toBe('blob:lounge-test/1');
+    expect(await service.getOrFetchObjectUrl('att_race')).toBe('blob:lounge-test/1');
+  });
+
+  it('evicts least-recently-used ObjectURLs when cache exceeds bounded capacity', async () => {
+    for (let i = 0; i < 64; i += 1) {
+      await service.getOrFetchObjectUrl(`att_${i}`);
+    }
+    // Touch att_0 so att_1 becomes the oldest LRU entry
+    expect(await service.getOrFetchObjectUrl('att_0')).toBe('blob:lounge-test/1');
+
+    service.prime('att_64', new Blob(['newest']));
+    expect(revokeUrlSpy).toHaveBeenCalledWith('blob:lounge-test/2');
+    expect(fetchAttachmentBlobMock).toHaveBeenCalledTimes(64);
+  });
 });

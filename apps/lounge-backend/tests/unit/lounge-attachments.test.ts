@@ -704,6 +704,7 @@ describe('Private Lounge User Image Attachment Architecture', () => {
     expect(fetchOwner.status).toBe(200);
     expect(fetchOwner.headers['content-type']).toMatch(/^image\/webp/);
     expect(fetchOwner.headers['cache-control']).toBe('private, no-store');
+    expect(fetchOwner.headers['vary']).toBe('Authorization');
     expect(fetchOwner.headers['x-content-type-options']).toBe('nosniff');
     expect(fetchOwner.headers['cross-origin-resource-policy']).toBe('same-origin');
     expect(fetchOwner.headers['content-security-policy']).toBe("default-src 'none'");
