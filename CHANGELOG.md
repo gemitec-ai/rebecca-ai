@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.46.3](https://github.com/gemitec-ai/rebecca-ai/compare/v1.46.2...v1.46.3) (2026-12-19)
+
+
+### Bug Fixes
+
+* **deps:** remediate Dependabot alerts and migrate to license-checker-rseidelsohn ([f4542df](https://github.com/gemitec-ai/rebecca-ai/commit/f4542dfe55618042c24b1bd0eb81f40fce90bead))
+* **lounge:** harden attachment blob cache lifecycle and Vary header ([73d8be2](https://github.com/gemitec-ai/rebecca-ai/commit/73d8be260605a24ae5357e85ced0d011739d1401))
+* **security:** harden attachment cache, add Vary header, and remediate Dependabot alerts ([676b21e](https://github.com/gemitec-ai/rebecca-ai/commit/676b21eac2fe3e514778fdef00dfdbd29d7226a7))
+
 ## [1.46.2](https://github.com/gemitec-ai/rebecca-ai/compare/v1.46.1...v1.46.2) (2026-12-15)
 
 
