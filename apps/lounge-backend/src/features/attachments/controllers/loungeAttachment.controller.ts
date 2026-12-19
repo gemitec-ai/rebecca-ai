@@ -51,6 +51,7 @@ export class LoungeAttachmentController {
       res.setHeader('Content-Type', mimeType);
       res.setHeader('Content-Length', String(buffer.length));
       res.setHeader('Cache-Control', 'private, no-store');
+      res.setHeader('Vary', 'Authorization');
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
       res.setHeader('Content-Security-Policy', "default-src 'none'");
