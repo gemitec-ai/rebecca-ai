@@ -68,7 +68,22 @@
             class="unlock-toast-thumb"
           />
         } @else {
-          <span class="unlock-toast-thumb" aria-hidden="true"></span>
+          <span
+            class="unlock-toast-thumb unlock-toast-thumb-placeholder"
+            [class.lounge-media-skeleton]="toastThumb.status === 'loading'"
+            aria-hidden="true"
+          >
+            @if (toastThumb.status === 'loading') {
+              <progress
+                class="lounge-image-spinner unlock-toast-thumb-spinner"
+                aria-hidden="true"
+              ></progress>
+            } @else {
+              <span class="material-icons unlock-toast-thumb-fallback-icon" aria-hidden="true"
+                >photo</span
+              >
+            }
+          </span>
         }
         <span class="unlock-toast-body">
           <span class="unlock-toast-kicker">
@@ -165,7 +180,7 @@
     </div>
     <div class="boot-splash-card">
       <img src="assets/gemitec_icon.svg" alt="" class="boot-splash-crest" aria-hidden="true" />
-      <span class="material-icons spin-icon boot-splash-spinner" aria-hidden="true">autorenew</span>
+      <progress class="lounge-image-spinner boot-splash-spinner" aria-hidden="true"></progress>
       <p class="boot-splash-label">{{ facade.t('bootstrappingLabel') }}</p>
     </div>
   </main>

@@ -49,6 +49,24 @@
   initial-value: 0deg;
 }
 
+@property --lounge-arc-start {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@property --lounge-arc-end {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 158deg;
+}
+
+@property --lounge-progress-dash-animation {
+  syntax: '*';
+  inherits: false;
+  initial-value: , lounge-progress-dash 3s ease-in-out infinite;
+}
+
 @keyframes unlockBorderSpin {
   to {
     --unlock-glow-angle: 360deg;
@@ -140,6 +158,147 @@ textarea:focus-visible {
 
 .spin-icon {
   animation: lounge-spin 0.9s linear infinite;
+}
+
+/* ===== Shared Modern Indeterminate Spinner & Skeleton Surface ===== */
+progress.lounge-image-spinner:indeterminate::-webkit-progress-bar {
+  display: none;
+  background: none;
+}
+
+progress.lounge-image-spinner:indeterminate::-webkit-progress-value {
+  display: none;
+  background: none;
+}
+
+progress.lounge-image-spinner:indeterminate::-moz-progress-bar {
+  display: none;
+  background: none;
+}
+
+progress.lounge-image-spinner:indeterminate::slider-fill {
+  display: none;
+  background: none;
+}
+
+progress.lounge-image-spinner:indeterminate {
+  --_from: calc(90deg + var(--lounge-arc-start, 0deg));
+  --_to: calc(90deg + var(--lounge-arc-end, 158deg));
+  --spinner-size: 32px;
+  --spinner-thickness: 3px;
+  --spinner-color: var(--gemitec-purple-light);
+  --track-color: rgba(167, 139, 250, 0.22);
+  --spinner-duration: 1.4s;
+  --_used-spinner-duration: var(--spinner-duration);
+
+  display: block;
+  position: relative;
+  width: var(--spinner-size);
+  height: var(--spinner-size);
+  border-radius: 50%;
+  appearance: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  background: conic-gradient(
+      from var(--_from),
+      var(--spinner-color) calc(var(--_to) - var(--_from)),
+      transparent 0
+    )
+    var(--track-color);
+  animation:
+    lounge-progress-spin var(--_used-spinner-duration) linear infinite
+    var(--lounge-progress-dash-animation, );
+}
+
+@supports (background-clip: border-area) {
+  progress.lounge-image-spinner:indeterminate {
+    background-clip: border-area;
+    border: var(--spinner-thickness) solid transparent;
+    background-origin: border-box;
+  }
+}
+
+@supports not (background-clip: border-area) {
+  progress.lounge-image-spinner:indeterminate {
+    --clip-boundary: calc(100% - var(--spinner-thickness));
+    mask-image: radial-gradient(
+      farthest-side,
+      transparent calc(var(--clip-boundary) - 0.5px),
+      black calc(var(--clip-boundary) + 0.5px)
+    );
+    border: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  progress.lounge-image-spinner:indeterminate {
+    --_used-spinner-duration: 6s;
+    --lounge-progress-dash-animation: ;
+    --lounge-arc-end: 158deg;
+  }
+}
+
+@keyframes lounge-progress-spin {
+  to {
+    rotate: 1turn;
+  }
+}
+
+@keyframes lounge-progress-dash {
+  from {
+    --lounge-arc-start: 0deg;
+    --lounge-arc-end: 14deg;
+  }
+  50% {
+    --lounge-arc-start: 100deg;
+    --lounge-arc-end: 358deg;
+  }
+  to {
+    --lounge-arc-start: 360deg;
+    --lounge-arc-end: 374deg;
+  }
+}
+
+.lounge-media-skeleton {
+  --skeleton-surface: #0e1017;
+  --skeleton-tone: #171a28;
+  --skeleton-highlight: rgba(167, 139, 250, 0.16);
+  background-color: var(--skeleton-tone);
+}
+
+@supports (color: color-mix(in oklab, white, black)) {
+  .lounge-media-skeleton {
+    --skeleton-tone: color-mix(in oklab, var(--skeleton-surface) 88%, var(--gemitec-purple-light) 12%);
+    --skeleton-highlight: color-mix(in oklab, var(--skeleton-surface) 74%, var(--gemitec-purple-light) 26%);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .lounge-media-skeleton {
+    background-image: linear-gradient(
+      110deg,
+      transparent 22%,
+      var(--skeleton-highlight) 50%,
+      transparent 78%
+    );
+    background-size: 220% 100%;
+    animation: lounge-skeleton-shimmer 1.6s linear infinite;
+  }
+}
+
+@keyframes lounge-skeleton-shimmer {
+  from {
+    background-position: 160% 0;
+  }
+  to {
+    background-position: -60% 0;
+  }
+}
+
+progress.lightbox-spinner:indeterminate {
+  --spinner-size: 40px;
+  --spinner-thickness: 3px;
 }
 
 /* ===== Shared Ambient Layer & Luminous Brand Crest ===== */
@@ -481,9 +640,9 @@ dialog.lightbox-dialog::backdrop {
   filter: drop-shadow(0 0 8px rgba(167, 139, 250, 0.72));
 }
 
-.boot-splash-spinner {
-  color: #a78bfa;
-  font-size: 1.6rem;
+progress.boot-splash-spinner:indeterminate {
+  --spinner-size: 28px;
+  --spinner-thickness: 3px;
 }
 
 .boot-splash-label {
@@ -722,6 +881,35 @@ dialog.lightbox-dialog::backdrop {
   border: 1.5px solid rgba(110, 231, 183, 0.72);
   box-shadow: 0 0 14px rgba(16, 185, 129, 0.35);
   flex-shrink: 0;
+}
+
+.unlock-toast-thumb-placeholder {
+  display: inline-grid;
+  place-items: center;
+  overflow: hidden;
+  --skeleton-surface: #071917;
+  --skeleton-tone: #0c2622;
+  --skeleton-highlight: rgba(110, 231, 183, 0.2);
+  background-color: var(--skeleton-tone);
+}
+
+@supports (color: color-mix(in oklab, white, black)) {
+  .unlock-toast-thumb-placeholder {
+    --skeleton-tone: color-mix(in oklab, var(--skeleton-surface) 88%, #6ee7b7 12%);
+    --skeleton-highlight: color-mix(in oklab, var(--skeleton-surface) 74%, #6ee7b7 26%);
+  }
+}
+
+progress.unlock-toast-thumb-spinner:indeterminate {
+  --spinner-size: 22px;
+  --spinner-thickness: 2.5px;
+  --spinner-color: #6ee7b7;
+  --track-color: rgba(110, 231, 183, 0.22);
+}
+
+.material-icons.unlock-toast-thumb-fallback-icon {
+  font-size: 1.2rem;
+  color: rgba(110, 231, 183, 0.72);
 }
 
 .unlock-toast-body {
@@ -1029,6 +1217,28 @@ dialog.lightbox-dialog::backdrop {
   );
   transform: translateX(-115%) skewX(-18deg);
   animation: unlockFoilSweep 3.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.chat-inline-image-btn.chat-inline-image-btn.is-newly-unlocked.is-loading::after {
+  display: none;
+}
+
+.chat-inline-image-btn.is-newly-unlocked .chat-inline-image-loading {
+  --skeleton-surface: #071917;
+  --skeleton-tone: #0c2622;
+  --skeleton-highlight: rgba(110, 231, 183, 0.2);
+}
+
+@supports (color: color-mix(in oklab, white, black)) {
+  .chat-inline-image-btn.is-newly-unlocked .chat-inline-image-loading {
+    --skeleton-tone: color-mix(in oklab, var(--skeleton-surface) 88%, #6ee7b7 12%);
+    --skeleton-highlight: color-mix(in oklab, var(--skeleton-surface) 74%, #6ee7b7 26%);
+  }
+}
+
+.chat-inline-image-btn.is-newly-unlocked progress.lounge-image-spinner:indeterminate {
+  --spinner-color: #6ee7b7;
+  --track-color: rgba(110, 231, 183, 0.22);
 }
 
 .chat-inline-image-btn.chat-inline-image-btn.is-newly-unlocked .inline-image-zoom-hint {
@@ -1761,5 +1971,25 @@ dialog.lightbox-dialog::backdrop {
     min-block-size: 32px;
     padding: 0.3rem 0.85rem;
     font-size: 0.75rem;
+  }
+}
+
+/* Placed after all variant color overrides so High Contrast themes always win the cascade. */
+@media (forced-colors: active) {
+  progress.lounge-image-spinner:indeterminate,
+  progress.unlock-toast-thumb-spinner:indeterminate,
+  .chat-inline-image-btn.is-newly-unlocked progress.lounge-image-spinner:indeterminate {
+    forced-color-adjust: none;
+    --spinner-color: CanvasText;
+    --track-color: Canvas;
+  }
+
+  .lounge-media-skeleton,
+  .unlock-toast-thumb-placeholder,
+  .chat-inline-image-btn.is-newly-unlocked .chat-inline-image-loading {
+    forced-color-adjust: none;
+    --skeleton-tone: Canvas;
+    --skeleton-highlight: Canvas;
+    background-image: none;
   }
 }

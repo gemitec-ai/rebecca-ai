@@ -648,6 +648,103 @@ describe('Rebecca Private Lounge Root Shell (AppComponent)', () => {
     }
   });
 
+  it('shows a thumbnail spinner while unlock toast BFF image is loading, swaps to img on resolve, and shows fallback icon on error', async () => {
+    const origCreateObjectURL = URL.createObjectURL;
+    const origRevokeObjectURL = URL.revokeObjectURL;
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      writable: true,
+      value: jest.fn(() => 'blob:lounge-toast-thumb-1'),
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      configurable: true,
+      writable: true,
+      value: jest.fn(),
+    });
+
+    const fetchSpy = jest.spyOn(fakeBff, 'fetchGalleryImageBlob');
+    try {
+      await facade.submitLoginWithX();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      let resolveBlob!: (blob: Blob) => void;
+      fetchSpy.mockImplementationOnce(
+        () =>
+          new Promise<Blob>((resolve) => {
+            resolveBlob = resolve;
+          }),
+      );
+
+      facade.newlyUnlockedGalleryItem.set({
+        id: 'uid_test_001_toast_loading',
+        uid: 'uid_test_001',
+        assetId: 'toast_loading_asset',
+        imageUrl: '/api/v1/lounge/gallery/toast_loading_asset/image',
+        unlocked: true,
+        unlockedAt: '2026-12-20T12:00:00.000Z',
+        sourceSessionId: 'uid_test_001',
+      });
+      fixture.detectChanges();
+
+      const toastEl = query<HTMLButtonElement>('#gallery-unlock-toast');
+      expect(fetchSpy).toHaveBeenCalledWith('toast_loading_asset', 'thumbnail');
+      const placeholder = toastEl.querySelector<HTMLElement>('.unlock-toast-thumb-placeholder');
+      expect(placeholder).not.toBeNull();
+      expect(placeholder?.classList.contains('lounge-media-skeleton')).toBe(true);
+      expect(placeholder?.getAttribute('aria-hidden')).toBe('true');
+      expect(placeholder?.querySelector('progress.unlock-toast-thumb-spinner')).not.toBeNull();
+      expect(toastEl.querySelector('img.unlock-toast-thumb')).toBeNull();
+
+      resolveBlob(new Blob(['webp'], { type: 'image/webp' }));
+      await flushMicrotasks();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(toastEl.querySelector('.unlock-toast-thumb-placeholder')).toBeNull();
+      const loadedImg = toastEl.querySelector<HTMLImageElement>('img.unlock-toast-thumb');
+      expect(loadedImg).not.toBeNull();
+      expect(loadedImg?.getAttribute('src')).toBe('blob:lounge-toast-thumb-1');
+
+      // Error fallback renders static photo icon without spinner, shimmer, or <img>
+      fetchSpy.mockRejectedValueOnce(new Error('404 Not Found'));
+      facade.newlyUnlockedGalleryItem.set({
+        id: 'uid_test_001_toast_error',
+        uid: 'uid_test_001',
+        assetId: 'toast_error_asset',
+        imageUrl: '/api/v1/lounge/gallery/toast_error_asset/image',
+        unlocked: true,
+        unlockedAt: '2026-12-20T12:01:00.000Z',
+        sourceSessionId: 'uid_test_001',
+      });
+      fixture.detectChanges();
+      await flushMicrotasks();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(fetchSpy).toHaveBeenCalledWith('toast_error_asset', 'thumbnail');
+      const errorPlaceholder = toastEl.querySelector<HTMLElement>('.unlock-toast-thumb-placeholder');
+      expect(errorPlaceholder).not.toBeNull();
+      expect(errorPlaceholder?.classList.contains('lounge-media-skeleton')).toBe(false);
+      expect(errorPlaceholder?.getAttribute('aria-busy')).toBeNull();
+      expect(errorPlaceholder?.querySelector('progress.unlock-toast-thumb-spinner')).toBeNull();
+      expect(errorPlaceholder?.querySelector('.unlock-toast-thumb-fallback-icon')).not.toBeNull();
+      expect(toastEl.querySelector('img.unlock-toast-thumb')).toBeNull();
+    } finally {
+      fetchSpy.mockRestore();
+      Object.defineProperty(URL, 'createObjectURL', {
+        configurable: true,
+        writable: true,
+        value: origCreateObjectURL,
+      });
+      Object.defineProperty(URL, 'revokeObjectURL', {
+        configurable: true,
+        writable: true,
+        value: origRevokeObjectURL,
+      });
+    }
+  });
+
   it('auto-dismisses the floating billing status toast, pauses on hover or focus, and supports manual close across tones', async () => {
     await facade.submitLoginWithX();
     await fixture.whenStable();

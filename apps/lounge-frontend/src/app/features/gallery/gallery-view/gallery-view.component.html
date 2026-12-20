@@ -44,7 +44,13 @@
               [id]="'gallery-card-' + item.id"
               type="button"
               class="gallery-tile unlocked"
-              [attr.aria-label]="facade.t('viewFullImageAria')"
+              [class.is-loading]="tileImg.status === 'loading'"
+              [attr.aria-busy]="tileImg.status === 'loading' ? 'true' : null"
+              [attr.aria-label]="
+                tileImg.status === 'loading'
+                  ? facade.t('attachmentLoadingLabel')
+                  : facade.t('viewFullImageAria')
+              "
               (click)="imagePreviewRequested.emit({ imageUrl: item.imageUrl, event: $event })"
             >
               @if (tileImg.status === 'ready') {
@@ -55,10 +61,14 @@
                   loading="lazy"
                   (error)="onGalleryImageError(item.imageUrl)"
                 />
+                <span class="gallery-zoom-badge" aria-hidden="true">
+                  <span class="material-icons">zoom_in</span>
+                </span>
+              } @else {
+                <span class="gallery-tile-loading lounge-media-skeleton">
+                  <progress class="lounge-image-spinner" aria-hidden="true"></progress>
+                </span>
               }
-              <span class="gallery-zoom-badge" aria-hidden="true">
-                <span class="material-icons">zoom_in</span>
-              </span>
             </button>
           }
         } @else {
