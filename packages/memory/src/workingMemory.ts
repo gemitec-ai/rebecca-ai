@@ -93,13 +93,15 @@ export const saveInteraction = async (
 
 /**
  * Formats a single conversation log entry into Tatemae/Honne LLM turn text.
- * Restores stored `thought` on model entries as `【思考・本音】...\n【発話】...` and prepends
- * localized `[YYYY-MM-DD HH:mm TZ (Weekday)]` timestamps when available.
+ * Restores stored `thought` on model entries as `【思考・本音】...\n【発話】...`, renders optional
+ * `displayedIllustrationCaption` as a sibling metadata line (`【表示したイラスト】...` in `ja` /
+ * `[Displayed Illustration]...` in `en`) outside spoken reply text, and prepends localized
+ * `[YYYY-MM-DD HH:mm TZ (Weekday)]` timestamps when available.
  *
  * @param entry - Episodic conversation log entry.
  * @param timezone - IANA timezone identifier for formatting timestamps. Defaults to `'Asia/Tokyo'`.
  * @param lang - Natural language (`'ja'` or `'en'`) controlling inner thought / speech framing labels. Defaults to `'ja'`.
- * @returns Provider-agnostic turn representation preserving role and inner thought framing.
+ * @returns Provider-agnostic turn representation preserving role, inner thought framing, and sibling illustration metadata.
  * @throws RangeError if `timezone` is not a valid IANA time zone identifier when formatting a valid `entry.timestamp`.
  */
 export const formatTurnWithInnerThought = (
@@ -113,13 +115,30 @@ export const formatTurnWithInnerThought = (
   if (entry.role === 'model') {
     const thoughtLabel = lang === 'en' ? '[Inner Thought]' : '【思考・本音】';
     const spokenLabel = lang === 'en' ? '[Spoken Reply]' : '【発話】';
+    const illustrationLabel =
+      lang === 'en' ? '[Displayed Illustration]' : '【表示したイラスト】';
     const trimmedThought = typeof entry.thought === 'string' ? entry.thought.trim() : '';
-    const modelBody = trimmedThought
-      ? `${thoughtLabel}${trimmedThought}\n${spokenLabel}${entry.content}`
-      : entry.content;
+    const trimmedIllustration =
+      typeof entry.displayedIllustrationCaption === 'string'
+        ? entry.displayedIllustrationCaption.trim()
+        : '';
+    const segments: string[] = [];
+    if (trimmedThought) {
+      segments.push(`${thoughtLabel}${trimmedThought}`);
+    }
+    if (trimmedThought || trimmedIllustration) {
+      if (entry.content.length > 0 || trimmedThought) {
+        segments.push(`${spokenLabel}${entry.content}`);
+      }
+    } else {
+      segments.push(entry.content);
+    }
+    if (trimmedIllustration) {
+      segments.push(`${illustrationLabel}${trimmedIllustration}`);
+    }
     return {
       role: 'model',
-      text: `${timePrefix}${modelBody}`,
+      text: `${timePrefix}${segments.join('\n')}`,
     };
   }
 

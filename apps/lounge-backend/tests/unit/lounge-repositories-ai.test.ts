@@ -2300,8 +2300,9 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
       expect(composedEn.initialTurns).toHaveLength(2);
       expect(composedEn.initialTurns[1]?.role).toBe('assistant');
       expect(composedEn.initialTurns[1]?.text).toContain(
-        '[Displayed Illustration: Outdoor rooftop cafe at sunrise]',
+        '[Inner Thought]Glad to chat early\n[Spoken Reply]Morning!\n[Displayed Illustration]Outdoor rooftop cafe at sunrise',
       );
+      expect(composedEn.initialTurns[1]?.text).not.toContain('[Displayed Illustration:');
       expect(embedderMock).not.toHaveBeenCalled();
 
       const composedJa = await composeLoungeDialoguePrompt({
@@ -2350,8 +2351,9 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
       expect(composedJa.systemInstruction).toContain('【コンテンツ健全性・R-18境界ルール（絶対遵守）】');
       expect(composedJa.systemInstruction).toContain('【1対1 対話ダイナミクス・自然なキャッチボール原則】');
       expect(composedJa.initialTurns[0]?.text).toContain(
-        '[表示したイラスト: 屋外コートでシュートするシーン]',
+        '【発話】これよ！\n【表示したイラスト】屋外コートでシュートするシーン',
       );
+      expect(composedJa.initialTurns[0]?.text).not.toContain('[表示したイラスト:');
       expect(
         composedJa.systemInstruction.indexOf('【1対1 対話ダイナミクス・自然なキャッチボール原則】'),
       ).toBeGreaterThan(composedJa.systemInstruction.indexOf('動的Few-Shotペルソナアンカー'));
@@ -2441,9 +2443,11 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
       const en = buildLoungeChannelGuidelines(persona, 'en', 'en', true);
       const ja = buildLoungeChannelGuidelines(persona, 'ja', 'ja', true);
       expect(en).toContain('find_illustration');
-      expect(en).toContain('[Displayed Illustration: ...]');
+      expect(en).toContain('[Displayed Illustration]');
+      expect(en).toContain('Never copy system-injected metadata lines or raw illustration captions into "reply"');
       expect(ja).toContain('find_illustration');
-      expect(ja).toContain('[表示したイラスト: ...]');
+      expect(ja).toContain('【表示したイラスト】');
+      expect(ja).toContain('システムが付与するメタ情報行やイラストのキャプション原文は "reply" に転記せず');
 
       const composedSanitized = await composeLoungeDialoguePrompt({
         input: {
@@ -2493,12 +2497,13 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
         activePersonaId: 'rebecca',
         embedQuery: async () => [],
       });
-      expect(composedSanitized.initialTurns[0]?.text).not.toContain('[Displayed Illustration:');
+      expect(composedSanitized.initialTurns[0]?.text).not.toContain('[Displayed Illustration]');
       const injectedText = composedSanitized.initialTurns[1]?.text ?? '';
-      expect(injectedText).toContain('[Displayed Illustration: ');
-      const capMatch = injectedText.match(/\[Displayed Illustration: ([^\]]+)\]/);
-      expect(capMatch).not.toBeNull();
-      expect(capMatch![1]!.length).toBeLessThanOrEqual(260);
+      expect(injectedText).toContain('[Spoken Reply]Look here\n[Displayed Illustration]');
+      expect(injectedText).not.toContain('[Displayed Illustration:');
+      const capParts = injectedText.split('[Displayed Illustration]');
+      expect(capParts).toHaveLength(2);
+      expect(capParts[1]!.length).toBeLessThanOrEqual(260);
     });
   });
 });
