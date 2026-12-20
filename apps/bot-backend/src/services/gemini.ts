@@ -45,7 +45,11 @@ import type {
 import type { StructuredNewsPostResponse } from '../features/news/types';
 import type { StructuredPollPostResponse } from '../features/poll/types';
 import type { StructuredSupportPostResponse } from '../features/support/types';
-import { parseUpstreamApiError } from '@rebecca/types';
+import {
+  IMAGE_EMBEDDING_DIMENSION,
+  isValidImageEmbeddingVector,
+  parseUpstreamApiError,
+} from '@rebecca/types';
 import { logger } from '../utils/logger';
 import { rethrowUpstreamApiError } from '../utils/httpError';
 import {
@@ -895,6 +899,61 @@ export class GeminiService implements IGeminiService {
         logger.warn(`Embedding API warning (${upstream.statusCode}): ${upstream.message}`);
       } else {
         logger.error('Error generating embedding', e);
+      }
+      return [];
+    }
+  }
+
+  /**
+   * Computes a 768-dimensional multimodal embedding combining an image binary and caption text
+   * on `gemini-embedding-2` (aligned with Private Lounge and Dashboard asset pipelines).
+   *
+   * @remarks Fault-Isolation Contract: Returns `[]` on missing client/inputs or API errors after
+   *   logging `WARNING` (4xx/429) or `ERROR` (5xx).
+   */
+  async generateMultimodalEmbedding(
+    text: string,
+    imageBuffer: Buffer,
+    mimeType: string,
+  ): Promise<number[]> {
+    const trimmedText = text.trim();
+    const trimmedMime = mimeType.trim();
+    if (!this.ai || !trimmedText || imageBuffer.length === 0 || !trimmedMime) {
+      return [];
+    }
+    try {
+      const response = await this.ai.models.embedContent({
+        model: this.config.embeddingModel,
+        contents: [
+          {
+            inlineData: {
+              data: imageBuffer.toString('base64'),
+              mimeType: trimmedMime,
+            },
+          },
+          { text: trimmedText },
+        ],
+        config: {
+          outputDimensionality: IMAGE_EMBEDDING_DIMENSION,
+        },
+      });
+      const values = response.embeddings?.[0]?.values;
+      const receivedLength = Array.isArray(values) ? values.length : 0;
+      if (!isValidImageEmbeddingVector(values)) {
+        logger.warn('Multimodal embedding returned invalid or empty vector', {
+          expectedDimension: IMAGE_EMBEDDING_DIMENSION,
+          receivedLength,
+        });
+        return [];
+      }
+      return values;
+    } catch (e) {
+      const upstream = parseUpstreamApiError(e);
+      if (upstream && upstream.statusCode < 500) {
+        const safeMessage = upstream.message.replace(/[\r\n]+/g, ' ');
+        logger.warn(`Multimodal embedding API warning (${upstream.statusCode}): ${safeMessage}`);
+      } else {
+        logger.error('Error generating multimodal embedding', e);
       }
       return [];
     }

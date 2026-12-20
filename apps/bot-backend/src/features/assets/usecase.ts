@@ -1,3 +1,7 @@
+import {
+  detectRasterImageMimeType,
+  isValidImageEmbeddingVector,
+} from '@rebecca/types';
 import { AppDependencies } from '../../types';
 import { logger } from '../../utils/logger';
 
@@ -10,8 +14,9 @@ export interface AssetEmbeddingsResult {
 
 /**
  * UseCase for self-healing backfill of image asset embeddings.
- * Scans for assets with non-empty captions but missing embeddings,
- * generates embeddings via Gemini, and persists them as Firestore VectorValues.
+ * Scans for assets with non-empty captions and storage URIs but missing embeddings,
+ * downloads image binaries, generates multimodal image+caption embeddings via Gemini,
+ * and persists them as Firestore VectorValues.
  */
 export class AssetEmbeddingsUseCase {
   constructor(private deps: AppDependencies) {}
@@ -31,18 +36,31 @@ export class AssetEmbeddingsUseCase {
 
       for (const asset of pendingAssets) {
         try {
-          const embedding = await this.deps.gemini.generateEmbedding(asset.caption);
-          if (embedding && embedding.length > 0) {
+          const imageBuffer = await this.deps.storage.downloadImage(asset.url);
+          const mimeType = detectRasterImageMimeType(imageBuffer);
+          if (mimeType === null) {
+            throw new Error('Unsupported or unrecognized image binary format');
+          }
+          const embedding = await this.deps.gemini.generateMultimodalEmbedding(
+            asset.caption,
+            imageBuffer,
+            mimeType,
+          );
+          const receivedLength = Array.isArray(embedding) ? embedding.length : 0;
+          if (isValidImageEmbeddingVector(embedding)) {
             await this.deps.firestore.updateAssetEmbedding(asset.id, embedding);
             processed++;
-            logger.info('[AssetEmbeddingsUseCase] Successfully generated and saved embedding for asset', { assetId: asset.id });
+            logger.info('[AssetEmbeddingsUseCase] Successfully generated and saved multimodal embedding for asset', { assetId: asset.id });
           } else {
             failed++;
-            logger.warn('[AssetEmbeddingsUseCase] Gemini returned empty embedding for asset', { assetId: asset.id });
+            logger.warn('[AssetEmbeddingsUseCase] Gemini returned invalid or empty multimodal embedding for asset', {
+              assetId: asset.id,
+              length: receivedLength,
+            });
           }
         } catch (err) {
           failed++;
-          logger.error('[AssetEmbeddingsUseCase] Failed to generate embedding for asset', err, { assetId: asset.id });
+          logger.error('[AssetEmbeddingsUseCase] Failed to generate multimodal embedding for asset', err, { assetId: asset.id });
         }
 
         // Throttle slightly between items to respect Gemini RPM limits

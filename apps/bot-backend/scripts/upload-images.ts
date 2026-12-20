@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import { detectRasterImageMimeType, isValidImageEmbeddingVector } from '@rebecca/types';
 import * as firestore from '../src/services/firestore';
 import { GeminiService } from '../src/services/gemini';
 import * as storage from '../src/services/storage';
@@ -10,13 +11,8 @@ const gemini = new GeminiService(config.gemini);
 
 const IMAGES_DIR = path.join(process.cwd(), './images');
 
-const getMimeType = (ext: string) => {
-    if (ext === '.png') return 'image/png';
-    if (ext === '.gif') return 'image/gif';
-    return 'image/jpeg';
-};
-
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+const sanitizeLogText = (value: string): string => value.replace(/[\r\n]+/g, ' ');
 
 const run = async () => {
     console.log("Starting bulk image upload process...");
@@ -30,7 +26,7 @@ const run = async () => {
 
     const files = fs.readdirSync(IMAGES_DIR).filter(file => {
         const ext = path.extname(file).toLowerCase();
-        return ['.jpg', '.jpeg', '.png', '.gif'].includes(ext);
+        return ['.jpg', '.jpeg', '.png', '.webp', '.gif'].includes(ext);
     });
 
     if (files.length === 0) {
@@ -58,9 +54,13 @@ const run = async () => {
             continue;
         }
 
-        // Upload to GCS
-        const mimeType = getMimeType(path.extname(file).toLowerCase());
-        console.log(` -> Uploading to GCS...`);
+        // Detect canonical MIME type via magic bytes before uploading
+        const mimeType = detectRasterImageMimeType(buffer);
+        if (mimeType === null) {
+            console.warn(` -> Skipping ${sanitizeLogText(file)}: Unsupported or unrecognized image binary format.`);
+            continue;
+        }
+        console.log(` -> Uploading to GCS (${mimeType})...`);
         let gsUri;
         try {
             gsUri = await storage.uploadImage(hash, buffer, mimeType);
@@ -90,17 +90,18 @@ const run = async () => {
         }
 
         if (!caption) {
-            console.error(" -> Error: Caption could not be generated after retries. Skipping Firestore save.");
+            console.error(` -> Error: Caption could not be generated after retries. Skipping Firestore save (orphaned GCS object: ${sanitizeLogText(gsUri)}).`);
             continue;
         }
         console.log(` -> Caption: ${caption}`);
 
-        // Generate embedding
-        console.log(` -> Generating text embedding...`);
-        const embedding = await gemini.generateEmbedding(caption);
+        // Generate multimodal embedding (image + caption)
+        console.log(` -> Generating multimodal image+caption embedding...`);
+        const embedding = await gemini.generateMultimodalEmbedding(caption, buffer, mimeType);
+        const receivedLength = embedding.length;
 
-        if (!embedding || embedding.length === 0) {
-            console.warn(` -> Failed to generate embedding for ${file}. Skipping.`);
+        if (!isValidImageEmbeddingVector(embedding)) {
+            console.warn(` -> Failed to generate valid 768-dim embedding for ${sanitizeLogText(file)} (received length=${receivedLength}). Skipping Firestore save (orphaned GCS object: ${sanitizeLogText(gsUri)}).`);
             continue;
         }
 
@@ -117,4 +118,8 @@ const run = async () => {
     console.log("\nBulk upload process completed.");
 };
 
-run().catch(console.error);
+run().catch((err: unknown) => {
+    const message = err instanceof Error ? sanitizeLogText(err.message) : sanitizeLogText(String(err));
+    console.error(`Fatal error during bulk image upload: ${message}`);
+    process.exitCode = 1;
+});

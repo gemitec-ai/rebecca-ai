@@ -182,7 +182,7 @@ export default {
    */
   images: {
     cooldownDays: parseInt(process.env.IMAGE_COOLDOWN_DAYS || '14', 10),
-    similarityThreshold: parseBoundedFloat(process.env.IMAGE_SIMILARITY_THRESHOLD, 0.35, 0, 1),
+    similarityThreshold: parseBoundedFloat(process.env.IMAGE_SIMILARITY_THRESHOLD, 0.4, 0, 1),
     bucketName: process.env.IMAGE_BUCKET_NAME || 'rebecca-ai-gal-images',
     allowedDomains: (process.env.ALLOWED_IMAGE_DOMAINS || 'twimg.com,twitter.com,x.com,storage.googleapis.com')
       .split(',')

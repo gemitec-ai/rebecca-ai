@@ -1,7 +1,15 @@
 import crypto from 'crypto';
 import { generateWebpThumbnail, resolveRasterImageExtension } from '../../utils/image';
 import { AssetsRepository, AssetQueryParams } from './repository';
-import { Asset, AssetStatus, PaginatedResponse } from '@rebecca/types';
+import {
+  Asset,
+  AssetStatus,
+  IMAGE_EMBEDDING_DIMENSION,
+  PaginatedResponse,
+  detectRasterImageMimeType,
+  isValidImageEmbeddingVector,
+  parseUpstreamApiError,
+} from '@rebecca/types';
 import { GoogleGenAI } from '@google/genai';
 import { Storage } from '@google-cloud/storage';
 import { config } from '../../config';
@@ -189,15 +197,16 @@ export class AssetsUseCase {
         const [exists] = await file.exists();
         if (exists) {
           const [buffer] = await file.download();
-          let contentType = objectPathFromUrl.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg';
+          let metadataContentType = '';
           if (typeof file.getMetadata === 'function') {
             try {
               const [metadata] = await file.getMetadata();
-              if (metadata?.contentType) contentType = metadata.contentType;
+              if (metadata?.contentType) metadataContentType = metadata.contentType.trim();
             } catch {
               // ignore metadata error
             }
           }
+          const contentType = this.resolveBinaryContentType(buffer, metadataContentType);
           return { buffer, contentType };
         }
       } catch (err) {
@@ -231,15 +240,16 @@ export class AssetsUseCase {
         const [exists] = await file.exists();
         if (exists) {
           const [buffer] = await file.download();
-          let contentType = path.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg';
+          let metadataContentType = '';
           if (typeof file.getMetadata === 'function') {
             try {
               const [metadata] = await file.getMetadata();
-              if (metadata?.contentType) contentType = metadata.contentType;
+              if (metadata?.contentType) metadataContentType = metadata.contentType.trim();
             } catch {
               // ignore metadata error
             }
           }
+          const contentType = this.resolveBinaryContentType(buffer, metadataContentType);
           return { buffer, contentType };
         }
       } catch {
@@ -254,15 +264,16 @@ export class AssetsUseCase {
         if (files && files.length > 0) {
           const file = files[0];
           const [buffer] = await file.download();
-          let contentType = file.name.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg';
+          let metadataContentType = '';
           if (typeof file.getMetadata === 'function') {
             try {
               const [metadata] = await file.getMetadata();
-              if (metadata?.contentType) contentType = metadata.contentType;
+              if (metadata?.contentType) metadataContentType = metadata.contentType.trim();
             } catch {
               // ignore metadata error
             }
           }
+          const contentType = this.resolveBinaryContentType(buffer, metadataContentType);
           return { buffer, contentType };
         }
       }
@@ -306,15 +317,40 @@ export class AssetsUseCase {
       const trimmedCaption = updates.caption.trim();
       if (trimmedCaption.length > 0) {
         try {
-          const emb = await this.generateEmbedding(trimmedCaption);
-          if (emb && emb.length > 0) {
-            repoUpdates.embedding = emb;
-            if (updates.status === undefined) {
-              repoUpdates.status = AssetStatus.SUCCESS;
-            }
-          } else {
+          const imageBinary = await this.getAssetBinary(id, 'full');
+          if (!imageBinary || imageBinary.buffer.length === 0) {
+            logger.error(
+              'Failed to load image binary for multimodal embedding during updateAsset',
+              new Error(`Image binary unavailable for asset ${id}`),
+              { assetId: id },
+            );
             repoUpdates.embedding = null;
             repoUpdates.status = AssetStatus.FAILED;
+          } else {
+            const detectedMime = detectRasterImageMimeType(imageBinary.buffer);
+            if (detectedMime === null) {
+              logger.error(
+                'Image binary has unsupported MIME format during updateAsset',
+                new Error(`Unsupported image binary format for asset ${id}`),
+                { assetId: id },
+              );
+              repoUpdates.embedding = null;
+              repoUpdates.status = AssetStatus.FAILED;
+            } else {
+              const emb = await this.generateMultimodalEmbedding(trimmedCaption, {
+                buffer: imageBinary.buffer,
+                mimeType: detectedMime,
+              });
+              if (isValidImageEmbeddingVector(emb)) {
+                repoUpdates.embedding = emb;
+                if (updates.status === undefined) {
+                  repoUpdates.status = AssetStatus.SUCCESS;
+                }
+              } else {
+                repoUpdates.embedding = null;
+                repoUpdates.status = AssetStatus.FAILED;
+              }
+            }
           }
         } catch (err) {
           logger.error('Failed to generate embedding during updateAsset', err, { assetId: id });
@@ -420,7 +456,7 @@ export class AssetsUseCase {
         createdAt: now
       };
 
-      if (embedding && embedding.length > 0) {
+      if (isValidImageEmbeddingVector(embedding)) {
         assetData.embedding = embedding;
       }
 
@@ -450,14 +486,14 @@ export class AssetsUseCase {
     const targetAssets = allAssets.filter(a => ids.includes(a.id));
 
     for (const asset of targetAssets) {
-      const { caption, embedding, status } = await this.generateCaptionForAsset(asset.filename, asset.id);
+      const { caption, embedding, status } = await this.generateCaptionForAsset(asset.id);
 
       const updates: Parameters<AssetsRepository['update']>[1] = {
         caption,
         status,
       };
 
-      if (embedding && embedding.length > 0) {
+      if (isValidImageEmbeddingVector(embedding)) {
         updates.embedding = embedding;
       } else {
         updates.embedding = null;
@@ -533,13 +569,16 @@ export class AssetsUseCase {
         config: { maxOutputTokens: 1000 }
       });
 
-      const caption = response.text?.trim() || '';
+      const caption = response.text?.trim() ?? '';
       if (!caption) {
         return { caption: '', embedding: [], status: AssetStatus.FAILED };
       }
 
-      const embedding = await this.generateEmbedding(caption);
-      const status = embedding.length > 0 ? AssetStatus.SUCCESS : AssetStatus.FAILED;
+      const embedding = await this.generateMultimodalEmbedding(caption, {
+        buffer: visionBuffer,
+        mimeType: visionMimeType,
+      });
+      const status = isValidImageEmbeddingVector(embedding) ? AssetStatus.SUCCESS : AssetStatus.FAILED;
       return { caption, embedding, status };
     } catch (visionErr) {
       logger.error('Gemini Vision analysis failed', visionErr, { originalname: file.originalname });
@@ -548,31 +587,49 @@ export class AssetsUseCase {
   }
 
   /**
+   * Resolves canonical raster MIME type via magic-byte inspection, falling back only to a
+   * validated `image/*` metadata Content-Type when bytes are unrecognized.
+   */
+  private resolveBinaryContentType(buffer: Buffer, metadataContentType: string): string {
+    const detected = detectRasterImageMimeType(buffer);
+    if (detected !== null) {
+      return detected;
+    }
+    const normalizedMeta = metadataContentType.toLowerCase();
+    if (normalizedMeta.startsWith('image/') && !normalizedMeta.startsWith('image/svg')) {
+      return metadataContentType;
+    }
+    return '';
+  }
+
+  /**
    * Helper: Generates caption and embedding when regenerating for an existing asset using Gemini Vision.
    */
-  private async generateCaptionForAsset(filename: string, assetId: string): Promise<{ caption: string; embedding: number[]; status: AssetStatus }> {
+  private async generateCaptionForAsset(assetId: string): Promise<{ caption: string; embedding: number[]; status: AssetStatus }> {
     if (!this.ai || !config.gemini.apiKey) {
       throw new Error('Gemini API is not configured or missing API key');
     }
 
     try {
-      // 1. Fetch original image binary from GCS / Storage to perform true Gemini Vision analysis
+      // 1. Fetch original image binary from GCS / Storage (required for Vision + multimodal embedding)
       const imageBinary = await this.getAssetBinary(assetId, 'full');
+      if (!imageBinary || !imageBinary.buffer || imageBinary.buffer.length === 0) {
+        throw new Error(`Image binary unavailable for asset ${assetId}`);
+      }
+      const mimeType = detectRasterImageMimeType(imageBinary.buffer);
+      if (mimeType === null) {
+        throw new Error(`Image binary has unsupported MIME format for asset ${assetId}`);
+      }
 
-      const contents = imageBinary && imageBinary.buffer && imageBinary.buffer.length > 0
-        ? [
-            {
-              inlineData: {
-                data: imageBinary.buffer.toString('base64'),
-                mimeType: imageBinary.contentType || 'image/jpeg'
-              }
-            },
-            AssetsUseCase.CAPTION_PROMPT
-          ]
-        : [
-            `このアニメ画像アセット（ファイル名: ${filename}）の状況や被写体を説明する日本語のキャプション文を生成してください。` +
-            '解説や前置きは含めず、具体的なキーワード（シチュエーション、服装、表情等）を含むキャプション本文のみを句点で終わる完全な文章として出力してください。'
-          ];
+      const contents = [
+        {
+          inlineData: {
+            data: imageBinary.buffer.toString('base64'),
+            mimeType,
+          },
+        },
+        AssetsUseCase.CAPTION_PROMPT,
+      ];
 
       const response = await this.ai.models.generateContent({
         model: config.gemini.model,
@@ -580,34 +637,77 @@ export class AssetsUseCase {
         config: { maxOutputTokens: 1000 }
       });
 
-      const caption = response.text?.trim() || '';
+      const caption = response.text?.trim() ?? '';
       if (!caption) {
         throw new Error(`Gemini Vision returned empty caption for asset ${assetId}`);
       }
 
-      const embedding = await this.generateEmbedding(caption);
-      const status = embedding.length > 0 ? AssetStatus.SUCCESS : AssetStatus.FAILED;
+      const embedding = await this.generateMultimodalEmbedding(caption, {
+        buffer: imageBinary.buffer,
+        mimeType,
+      });
+      const status = isValidImageEmbeddingVector(embedding) ? AssetStatus.SUCCESS : AssetStatus.FAILED;
       return { caption, embedding, status };
     } catch (e) {
-      logger.error(`Gemini Vision regenerate caption error for asset ${assetId}:`, { err: e });
+      logger.error(`Gemini Vision regenerate caption error for asset ${assetId}:`, e instanceof Error ? e : new Error(String(e)));
       throw e;
     }
   }
 
   /**
-   * Helper: Generates vector embedding from text.
+   * Computes a 768-dimensional multimodal embedding combining the image binary and caption text
+   * on `gemini-embedding-2` (avoiding text-only hubness for short Japanese retrieval queries).
    */
-  private async generateEmbedding(text: string): Promise<number[]> {
-    if (!this.ai) return [];
+  private async generateMultimodalEmbedding(
+    caption: string,
+    image: { readonly buffer: Buffer; readonly mimeType: string },
+  ): Promise<number[]> {
+    const trimmedCaption = caption.trim();
+    const trimmedMime = image.mimeType.trim();
+    if (!this.ai || !trimmedCaption || image.buffer.length === 0 || !trimmedMime) {
+      logger.warn('Skipping multimodal embedding due to missing AI client or invalid inputs', {
+        hasClient: Boolean(this.ai),
+        hasCaption: trimmedCaption.length > 0,
+        byteLength: image.buffer.length,
+        hasMimeType: trimmedMime.length > 0,
+      });
+      return [];
+    }
     try {
       const embResponse = await this.ai.models.embedContent({
         model: config.gemini.embeddingModel,
-        contents: text,
-        config: { outputDimensionality: 768 }
+        contents: [
+          {
+            inlineData: {
+              data: image.buffer.toString('base64'),
+              mimeType: trimmedMime,
+            },
+          },
+          { text: trimmedCaption },
+        ],
+        config: { outputDimensionality: IMAGE_EMBEDDING_DIMENSION }
       });
-      return embResponse.embeddings?.[0]?.values || [];
+      const values = embResponse.embeddings?.[0]?.values;
+      const receivedLength = Array.isArray(values) ? values.length : 0;
+      if (!isValidImageEmbeddingVector(values)) {
+        logger.warn('Multimodal embedding returned invalid or empty vector', {
+          expectedDimension: IMAGE_EMBEDDING_DIMENSION,
+          receivedLength,
+        });
+        return [];
+      }
+      return values;
     } catch (embErr) {
-      logger.warn('Failed to generate embedding:', { err: embErr });
+      const upstream = parseUpstreamApiError(embErr);
+      if (upstream && upstream.statusCode < 500) {
+        const safeMessage = upstream.message.replace(/[\r\n]+/g, ' ');
+        logger.warn(`Failed to generate multimodal embedding (${upstream.statusCode}): ${safeMessage}`);
+      } else {
+        logger.error(
+          'Failed to generate multimodal embedding',
+          embErr instanceof Error ? embErr : new Error(String(embErr)),
+        );
+      }
       return [];
     }
   }

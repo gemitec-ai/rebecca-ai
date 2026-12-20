@@ -845,18 +845,20 @@ const updateImageLastUsed = async (hash: string): Promise<void> => {
 };
 
 /**
- * Retrieves image assets that have a non-empty caption but are missing an embedding vector.
+ * Retrieves image assets that have a non-empty caption and storage `url` but are missing an
+ * embedding vector. Emits a warning and skips assets missing a usable `url`.
  *
- * @returns Array of image document IDs and their captions.
+ * @returns Array of image document IDs, captions, and storage URIs.
  */
-const getAssetsPendingEmbedding = async (): Promise<Array<{ id: string; caption: string }>> => {
+const getAssetsPendingEmbedding = async (): Promise<Array<{ id: string; caption: string; url: string }>> => {
   const snapshot = await firestore.collection(COLLECTIONS.IMAGES).get();
   if (snapshot.empty) return [];
 
-  const pending: Array<{ id: string; caption: string }> = [];
+  const pending: Array<{ id: string; caption: string; url: string }> = [];
   for (const doc of snapshot.docs) {
     const data = doc.data();
     const caption = typeof data['caption'] === 'string' ? data['caption'].trim() : '';
+    const url = typeof data['url'] === 'string' ? data['url'].trim() : '';
     if (caption.length > 0) {
       const embedding = data['embedding'];
       const hasValidEmbedding =
@@ -864,7 +866,13 @@ const getAssetsPendingEmbedding = async (): Promise<Array<{ id: string; caption:
         embedding !== null &&
         (Array.isArray(embedding) ? embedding.length > 0 : true);
       if (!hasValidEmbedding) {
-        pending.push({ id: doc.id, caption });
+        if (url.length === 0) {
+          logger.warn('[Firestore] Skipping image asset pending embedding because storage url is missing', {
+            assetId: doc.id,
+          });
+        } else {
+          pending.push({ id: doc.id, caption, url });
+        }
       }
     }
   }
