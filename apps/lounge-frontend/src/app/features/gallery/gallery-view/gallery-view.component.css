@@ -49,6 +49,11 @@
   box-shadow: 0 14px 32px rgba(139, 92, 246, 0.25);
 }
 
+.gallery-tile.unlocked.is-loading:hover {
+  transform: none;
+  box-shadow: none;
+}
+
 .gallery-tile.locked {
   display: flex;
   align-items: center;
@@ -117,6 +122,13 @@
   object-fit: cover;
   object-position: center 12%;
   display: block;
+}
+
+.gallery-tile-loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
 }
 
 .gallery-zoom-badge {

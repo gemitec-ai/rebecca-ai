@@ -23,11 +23,12 @@ type ThumbLoadState = 'loading' | 'loaded' | 'error';
     @switch (loadState()) {
       @case ('loading') {
         <div
-          class="chat-attachment-thumb-skeleton"
+          class="chat-attachment-thumb-skeleton lounge-media-skeleton"
           role="status"
+          aria-busy="true"
           [attr.aria-label]="loadingLabel()"
         >
-          <span class="material-icons spin-icon" aria-hidden="true">autorenew</span>
+          <progress class="lounge-image-spinner" aria-hidden="true"></progress>
         </div>
       }
       @case ('loaded') {
@@ -59,25 +60,12 @@ type ThumbLoadState = 'loading' | 'loaded' | 'error';
     }
 
     .chat-attachment-thumb-skeleton {
-      width: 220px;
-      height: 165px;
+      width: min(220px, 100%);
+      aspect-ratio: 4 / 3;
       border-radius: 0.75rem;
       display: grid;
       place-items: center;
-      background: rgba(15, 23, 42, 0.72);
       border: 1px solid rgba(148, 163, 184, 0.25);
-      color: #c4b5fd;
-    }
-
-    .spin-icon {
-      font-size: 1.75rem;
-      animation: lounge-thumb-spin 0.9s linear infinite;
-    }
-
-    @keyframes lounge-thumb-spin {
-      to {
-        transform: rotate(360deg);
-      }
     }
 
     .chat-user-attachment-img {

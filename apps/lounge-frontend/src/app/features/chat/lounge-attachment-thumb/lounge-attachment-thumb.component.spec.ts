@@ -37,8 +37,14 @@ describe('LoungeAttachmentThumbComponent', () => {
     fixture.componentRef.setInput('loadingLabel', 'Loading image...');
     fixture.detectChanges();
 
-    const spinnerEl = fixture.nativeElement.querySelector('.chat-attachment-thumb-skeleton .spin-icon');
+    const skeletonEl = fixture.nativeElement.querySelector(
+      '.chat-attachment-thumb-skeleton.lounge-media-skeleton',
+    ) as HTMLElement | null;
+    expect(skeletonEl).toBeTruthy();
+    expect(skeletonEl?.getAttribute('aria-busy')).toBe('true');
+    const spinnerEl = skeletonEl?.querySelector('progress.lounge-image-spinner');
     expect(spinnerEl).toBeTruthy();
+    expect(spinnerEl?.getAttribute('aria-hidden')).toBe('true');
 
     resolveBlob('blob:lounge-test/resolved-1');
     await fixture.whenStable();
@@ -47,7 +53,7 @@ describe('LoungeAttachmentThumbComponent', () => {
     const imgEl = fixture.nativeElement.querySelector('img.chat-user-attachment-img') as HTMLImageElement;
     expect(imgEl).toBeTruthy();
     expect(imgEl.src).toContain('blob:lounge-test/resolved-1');
-    expect(fixture.nativeElement.querySelector('.spin-icon')).toBeNull();
+    expect(fixture.nativeElement.querySelector('progress.lounge-image-spinner')).toBeNull();
   });
 
   it('shows fallback retry button on BFF error and recovers on click', async () => {
