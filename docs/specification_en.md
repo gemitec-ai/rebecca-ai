@@ -17,11 +17,11 @@ This system is built with a highly scalable, fully serverless architecture that 
 - **Image Storage**: Cloud Storage (GCS)
 - **Scheduled Batch Processing**: Cloud Scheduler
 - **LLM Engine**: 
-  - Main Conversation, Memory Consolidation, Single-Pass `imageQuery` Synthesis & Inline Vision: `gemini-3.5-flash-lite` (Thinking Level: `MEDIUM`, Temperature: `1.20`, Top-P: `0.95`, Structured Outputs `maxOutputTokens: 8192`)
+  - Main Conversation, Memory Consolidation, ReAct `find_illustration` Selection & Inline Vision: `gemini-3.5-flash-lite` (Thinking Level: `MEDIUM`, Temperature: `1.20`, Top-P: `0.95`, Structured Outputs `maxOutputTokens: 8192`)
   - Web Search Grounding (Google Search Grounding): `gemini-3.5-flash-lite` (`GEMINI_SEARCH_MODEL`)
   - News Post Structuring: `gemini-3.5-flash-lite`
   - Vision Fallback Captioning (asset ingestion & parent post cache backfill): `gemini-3.5-flash-lite`
-  - Safety Audit (LLM-as-a-Judge) & Single-Batch Image Relevance Judging: `gemini-3.1-flash-lite`
+  - Safety Audit (LLM-as-a-Judge): `gemini-3.1-flash-lite`
   - Vectorization: `gemini-embedding-2`
 - **Integration API**: X (Twitter) API v2 (Library: `@xdevplatform/xdk`)
 
@@ -71,7 +71,7 @@ Rebecca is officially specified as an Autonomous Personal AI (Flagship Model **U
   - Encapsulates a 120-pattern situational master dataset (Trigger, Internal Thought, Behavior, Sample Response).
   - Matches user input embeddings against trigger vectors via cosine similarity to dynamically inject top-3 behavioral anchors into the prompt.
 - **Structured Internal Monologue, Multilingual Auto-Detect & Reply**:
-  - Employs Gemini API Structured Outputs (`{ detectedLanguage, thought, reply, imageQuery?, imageSummary? }`) with `@rebecca/prompt` deterministic Unicode script pre-routing (`routePromptScript`) and `detectedLanguage`-first schema ordering across all 8 canonical languages (`ja`, `en`, `de`, `pt`, `es`, `zh-HK`, `vi`, `th`; unsupported languages route cleanly to `en`). Across both Bot and Private Lounge, internal `thought` is written concisely in the base prompt language (`ja` for Japanese conversations, gender-neutral `en` otherwise) while `reply` is strictly locked to the target language.
+  - Employs Gemini API Structured Outputs (`{ detectedLanguage, thought, reply, selectedIllustrationKey?, imageSummary? }`) with `@rebecca/prompt` deterministic Unicode script pre-routing (`routePromptScript`) and `detectedLanguage`-first schema ordering across all 8 canonical languages (`ja`, `en`, `de`, `pt`, `es`, `zh-HK`, `vi`, `th`; unsupported languages route cleanly to `en`). Across both Bot and Private Lounge, internal `thought` is written concisely in the base prompt language (`ja` for Japanese conversations, gender-neutral `en` otherwise) while `reply` is strictly locked to the target language.
   - Incoming user/target media attachments are analyzed inline within the single structured reply turn (`imageSummary`) rather than separate captioning calls, while RAG retrieval embeds the recent context window directly without an extra query-rewrite LLM call.
   - Publishes only the concise `reply` to X, while recording `thought`, language-aligned replies, and `imageSummary` context in Firestore for analytics and memory evolution.
 - **X Platform Constraints (Applied to X Replies only)**:
@@ -92,15 +92,15 @@ Rebecca is officially specified as an Autonomous Personal AI (Flagship Model **U
 2. **Stealth Onboarding**
    - Automatically adds users who newly follow Rebecca to a private "Special Treatment" list.
 3. **Random Engagement**
-   - Randomly selects a user from the "Special Treatment" list and generates an unprompted mention in a single consolidated multilingual multimodal call (consuming raw sanitized bio text, attached tweet images, and inline `imageQuery`).
+   - Randomly selects a user from the "Special Treatment" list and generates an unprompted mention in a single consolidated multilingual multimodal call with optional ReAct `find_illustration` grounding (consuming raw sanitized bio text and attached tweet images).
 4. **Memory Consolidation (Dreaming Batch)**
    - Consolidates daily conversation logs (`episodicBuffer`) into a compressed `Core Profile`. Features a 4,500ms inter-user throttle to strictly comply with Gemini 15 RPM quota limits, along with isolated transactional execution and `partial_success` status reporting so one user's failure does not corrupt or halt processing for other users.
 5. **Self-Reflection (Timeline Summary Batch)**
    - Distills Rebecca's recent timeline context into Layer 2 Timeline Summary (`system/persona.timeline_summary`). Implements strict fail-fast error semantics: Gemini quota exhaustion or empty responses throw explicit errors rather than destructively overwriting persistent memory with empty strings.
 6. **Self-Evolution (Evolution Batch)**
    - Analyzes conversation trends across all users to dynamically update her system prompt (Collective Unconscious Trend) to better empathize with current user concerns.
-7. **Proactive Posts & Single-Batch Image Selection**
-   - Fetches news feeds, generates commentary paired with an inline `imageQuery` (`soliloquy`, `news`, `anniversary`, `engagement`), retrieves up to top-3 illustration candidates above `IMAGE_SIMILARITY_THRESHOLD`, and selects the best match via a single batch judge call (`selectRelevantImageCandidate`), falling back to text-only if none fit.
+7. **Proactive Posts & ReAct `find_illustration` Tool Selection**
+   - Across `soliloquy`, `news`, `anniversary`, and `engagement`, exposes the shared `@rebecca/tools` `find_illustration` Function Calling tool (`maxCalls: 1`, up to top-3 sanitized candidates above `IMAGE_SIMILARITY_THRESHOLD` from `findNearest` floor `30`). When the model invokes `find_illustration`, it receives opaque candidate keys (`cand_1..cand_3`) before drafting final text, returning `selectedIllustrationKey` so post copy and illustration stay grounded with zero extra batch-judge LLM call.
 8. **Dynamic Rate Limit**
    - Dynamically calculates the daily reply quota per user based on Daily Active Users (DAU) to prevent exceeding API limits, with a strict hard ceiling of 5 replies per user per day (configurable via `USER_DAILY_LIMIT`). Managed via atomic Firestore transactions.
 9. **System Memory Layers Management**
@@ -285,8 +285,8 @@ Global system configuration and operational state singletons.
 2. Loads cached followers from Firestore `processed_followers` (`getListMembersFromCache`) and batch-reads `list_interaction_history` (`getAllListInteractions`).
 3. Excludes `BLOCKED` users and **strictly prioritizes untouched followers** (never engaged yet), falling back to followers past the configured cooldown (`RANDOM_ENGAGEMENT_COOLDOWN_DAYS`, default `365` days) only after all non-blocked untouched followers have been reached.
 4. Retrieves their profile description and **most recent tweets (including matching photo URLs from `includes.media`)** via X API, downloads the latest tweet photos if present, and routes the base prompt language (`ja` vs `en`) deterministically (`routePromptScript`).
-5. Builds a surprise `random_engagement` context prompt grounded with dynamic persona anchors, then passes any attached photos directly into a single-pass `generateStructuredReply` call producing `detectedLanguage`, `thought`, `reply`, and an inline `imageQuery`.
-6. Embeds `imageQuery` (if non-empty) and selects the best matching illustration from top-3 KNN candidates via one `selectRelevantImageCandidate` batch call, then posts the generated text as a **standalone new tweet** with an @mention and updates `list_interaction_history`.
+5. Builds a surprise `random_engagement` context prompt grounded with dynamic persona anchors, then passes any attached photos and `findIllustrationCandidates` into `generateStructuredReply` producing `detectedLanguage`, `thought`, `reply`, and an optional ReAct `matchedIllustration` via `find_illustration`.
+6. Downloads and uploads `matchedIllustration` (if selected and resolved strictly from the turn-scoped candidate map; isolates failures to text-only), then posts the generated text as a **standalone new tweet** with an @mention and updates `list_interaction_history`.
 
 ### 5.4 Self-Reflection Flow (Timeline Summary)
 1. Triggered daily at 4:05 AM JST by Cloud Scheduler (`rebecca-self-reflection-batch`), executing after the 4:00 AM timeline sync completes.
@@ -306,8 +306,8 @@ Global system configuration and operational state singletons.
 3. **Vector Deduplication**: Fetches embeddings of news posted in the past 48 hours (`newsEmbedding`) and computes cosine similarity (`cosineSimilarity >= 0.82`) against candidate headlines to deterministically exclude previously covered topics.
 4. **Fallback to Autonomous Soliloquy**:
    - If 0 fresh headlines remain after deduplication (or when invoked directly via `/batch/soliloquy-post`), generates an autonomous "soliloquy / thought tweet" incorporating Rebecca's episodic memory (`timelineSummary`), evolutionary persona (`extendedPrompt`), and current JST time of day.
-5. **News / Soliloquy / Anniversary Tweet Generation**: Generates `thought`, `reply` (plus `selectedTitle` for news), and an inline `imageQuery` scene description in a single structured Gemini call (`generateStructuredNewsPost` / `generateStructuredTimelinePostWithImageQuery`).
-6. If `imageQuery` is non-empty, embeds it with `gemini-embedding-2`, retrieves top-3 KNN illustration candidates from Firestore, and evaluates all candidates in a single batch judge call (`selectRelevantImageCandidate`), downloading the approved image from GCS if selected.
+5. **News / Soliloquy / Anniversary Tweet Generation**: Generates `thought`, `reply` (plus `selectedTitle` for news), and an optional `selectedIllustrationKey` via structured Gemini output with ReAct `find_illustration` tool binding (`generateStructuredNewsPost` / `generateStructuredTimelinePostWithIllustration`).
+6. When the model calls `find_illustration` during the turn, embeds `sceneQuery` with `gemini-embedding-2`, retrieves up to 3 cooldown-filtered KNN candidates (`findNearest` floor `30`), and maps the returned `selectedIllustrationKey` (`cand_1..cand_3`) strictly to a turn-scoped `ImageDocWithId` (downloading from GCS only when matched).
 7. Uploads the image to X and posts it alongside the text, saving `postType`, `newsTitle`, and `newsEmbedding` to `timeline_history`.
 
 ### 5.7 Campaign Narrative Event Post & Mention Flow

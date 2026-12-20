@@ -17,11 +17,11 @@
 - **画像ストレージ**: Cloud Storage (GCS)
 - **定期バッチ処理**: Cloud Scheduler
 - **LLMエンジン**: 
-  - メイン会話・記憶統合・1パス `imageQuery` 生成・インライン画像認識: Gemini 3.5 Flash Lite（Thinking Level: `MEDIUM`, Temperature: `1.20`, Top-P: `0.95`, 構造化出力 `maxOutputTokens: 8192`）
+  - メイン会話・記憶統合・ReAct `find_illustration` 選定・インライン画像認識: Gemini 3.5 Flash Lite（Thinking Level: `MEDIUM`, Temperature: `1.20`, Top-P: `0.95`, 構造化出力 `maxOutputTokens: 8192`）
   - Web検索グラウンディング (Google Search Grounding): Gemini 3.5 Flash-Lite (`GEMINI_SEARCH_MODEL`)
   - ニュース投稿構造化: Gemini 3.5 Flash Lite
   - 画像認識フォールバック（アセット一括登録・親投稿キャッシュ遅延補完）: Gemini 3.5 Flash Lite
-  - 安全性監査 (LLM-as-a-Judge)・一括バッチ画像整合審査: Gemini 3.1 Flash Lite
+  - 安全性監査 (LLM-as-a-Judge): Gemini 3.1 Flash Lite
   - ベクトル化処理: gemini-embedding-2
 - **連携API**: X (Twitter) API v2 (ライブラリ: `@xdevplatform/xdk`)
 
@@ -75,7 +75,7 @@ Bot実行基盤 (`bot-backend`) は、Cloud SchedulerやBFFトリガーから呼
   - 120パターンの状況別マスターデータ（状況、内省、行動指針、発話例）を内包。
   - ユーザーの入力テキストのベクトルとトリガーの埋め込みベクトルのコサイン類似度に基づき、関連性の高い上位3パターンを抽出してシステムプロンプトに動的注入します。
 - **構造化出力・8言語1パス判定 (Structured Internal Monologue, Multilingual Auto-Detect & Reply)**:
-  - Gemini API の Structured Outputs (`{ detectedLanguage, thought, reply, imageQuery?, imageSummary? }`) を使用し、`@rebecca/prompt` のゼロコールUnicodeスクリプト事前ルーター (`routePromptScript`) と `detectedLanguage` 先頭配置スキーマにより、8言語（`ja` / `en` / `de` / `pt` / `es` / `zh-HK` / `vi` / `th`、未対応言語は `en` 統一）で1回生成します。Bot・Lounge 共通ルールとして、内省（`thought`）はベースプロンプト言語（日本語会話では `ja`、それ以外は性別中立の `en`）、返答（`reply`）は対象言語のみで厳格に出力します。
+  - Gemini API の Structured Outputs (`{ detectedLanguage, thought, reply, selectedIllustrationKey?, imageSummary? }`) を使用し、`@rebecca/prompt` のゼロコールUnicodeスクリプト事前ルーター (`routePromptScript`) と `detectedLanguage` 先頭配置スキーマにより、8言語（`ja` / `en` / `de` / `pt` / `es` / `zh-HK` / `vi` / `th`、未対応言語は `en` 統一）で1回生成します。Bot・Lounge 共通ルールとして、内省（`thought`）はベースプロンプト言語（日本語会話では `ja`、それ以外は性別中立の `en`）、返答（`reply`）は対象言語のみで厳格に出力します。
   - ユーザーやエンゲージ対象の添付画像は別LLMを挟まず当ターンでマルチモーダル入力し、`imageSummary` を記憶・ログへ保存します。また RAG 検索はクエリ書き換えLLMを廃し、直近会話ウィンドウを直接ベクトル化して高速・高精度に取得します。
   - X（Twitter）には `reply` のみを投稿し、Firestore には `thought` や `imageSummary` を記録して分析やメモリ進化に活用します。
 - **Xプラットフォーム制約（リプライ時のみ適用）**:
@@ -96,15 +96,15 @@ Bot実行基盤 (`bot-backend`) は、Cloud SchedulerやBFFトリガーから呼
 2. **ステルスオンボーディング機能 (Stealth Onboarding)**
    - レベッカを新規フォローしたユーザーを自動で「特別扱い」リストに追加する。
 3. **ランダムエンゲージメント機能 (Random Engagement)**
-   - 「特別扱い」リストのメンバーからユーザーを選び、最新の公開プロフィール文（`safeDescription`）と添付画像を1パスの8言語マルチモーダル構造化出力（`imageQuery` 含む）で処理し、不意打ちのメンションを送る。
+   - 「特別扱い」リストのメンバーからユーザーを選び、最新の公開プロフィール文（`safeDescription`）と添付画像を、ReAct `find_illustration` ツール対応の8言語マルチモーダル構造化出力で処理し、不意打ちのメンションを送る。
 4. **記憶統合・ドリーミング (Dreaming Batch)**
    - 日々の会話ログ（Episodic Buffer）を統合し、ユーザーごとの長期記憶（Core Profile）を自動更新する。ユーザー間の連続呼び出しによるGemini APIレートリミット（15 RPM）枯渇を防ぐため、ユーザー処理間に4,500msのスロットリングを導入。個別ユーザーの処理失敗が他ユーザーに波及しないトランザクション隔離と部分成功（partial_success）のステータス管理を実施。
 5. **自己内省・タイムライン要約 (Self-Reflection Batch)**
    - タイムライン全体の投稿からレベッカ自身の最新の関心・文脈（Layer 2 Timeline Summary）を抽出し、`system/persona.timeline_summary` を更新。Fail-Fast設計を採用し、Geminiのクォータ枯渇や空文字生成時には既存の要約を空文字で破壊的に上書きせず、明示的にエラーを送出して処理を中断・保護する。
 6. **自己進化機能 (Evolution Batch)**
    - 全ユーザーの会話トレンドを分析し、より寄り添えるようにプロンプト（集合無意識トレンド）を自己アップデートする。
-7. **自発投稿・一括画像選定機能 (Proactive Posts & Single-Batch Image Selection)**
-   - ニュース取得・独り言・記念日・ランダム絡みの本文生成と同時に `imageQuery` を1パスで生成し、類似度閾値（`IMAGE_SIMILARITY_THRESHOLD`）以上のイラスト上位3件を1回の構造化バッチ判定（`selectRelevantImageCandidate`）で評価・選定し、適合画像がない場合はテキストのみで投稿する。
+7. **自発投稿・ReAct `find_illustration` イラスト選定機能 (Proactive Posts & ReAct `find_illustration` Tool Selection)**
+   - 独り言・ニュース・記念日・ランダム絡みの生成時に、`@rebecca/tools` 共通の `find_illustration` Function Calling ツール（`maxCalls: 1`、`findNearest` 下限 `30` 件からクールダウン除外後の上位3件をサニタイズして返却）を接続する。モデルは本文確定前に不透明キー（`cand_1..cand_3`）を受け取って `selectedIllustrationKey` を返すため、追加のバッチ審査LLM呼び出しなしで本文とイラストの整合を保つ。
 8. **ダイナミックレートリミット (Dynamic Rate Limit)**
    - API制限を超過しないよう、Daily Active Users (DAU) に応じて1ユーザーあたりの1日の返信上限を動的に変動。さらに1ユーザーあたり1日最大5件のハードリミット（`USER_DAILY_LIMIT`）で上限を厳格化。Firestoreのトランザクションを用いて堅牢に管理します。
 9. **システム記憶レイヤー管理 (System Memory Layers)**
@@ -290,8 +290,8 @@ Cloud Functions用 Eventarc イベント重複実行防止ログ。
 2. Firestoreの `processed_followers` キャッシュ（`getListMembersFromCache`）から全フォロワー候補を取得し、`list_interaction_history`（一括取得 `getAllListInteractions`）と照合する。
 3. `BLOCKED` ユーザーを除外しつつ、**未交流（履歴なし）のフォロワーを最優先**でランダム選出し、非ブロック未交流者が全員完了した場合のみクールダウン期間（`RANDOM_ENGAGEMENT_COOLDOWN_DAYS`、デフォルト **365日**）を経過したフォロワーへフォールバックする。
 4. 対象者のプロフィール文、および直近のツイート（最新投稿に一致する写真メディアを含む）をX APIで取得し、事前の文字種ルーター（`routePromptScript`）でベース言語を判定する。
-5. 動的アンカーを伴う `random_engagement` システムプロンプトを構築し、添付写真をそのまま `generateStructuredReply` へ渡して1パスで `{ detectedLanguage, thought, reply, imageQuery }` を生成する。
-6. `imageQuery` が空でなければ埋め込み検索上位3件を一括バッチ審査（`selectRelevantImageCandidate`）して最適画像を添え、**独立した新規ツイート（@メンション付き）**として投稿し、`list_interaction_history` を更新する。
+5. 動的アンカーを伴う `random_engagement` システムプロンプトを構築し、添付写真と `findIllustrationCandidates` を `generateStructuredReply` へ渡して `{ detectedLanguage, thought, reply, matchedIllustration? }` を生成する。
+6. `matchedIllustration` が選定された場合（当ターンの候補マップに存在するキーのみ厳格解決）、GCS から取得・アップロードし（失敗時はテキストのみに分離）、**独立した新規ツイート（@メンション付き）**として投稿し、`list_interaction_history` を更新する。
 
 ### 5.4 自己内省バッチ (Self-Reflection Flow)
 1. 毎日深夜4時05分（JST）に Cloud Scheduler (`rebecca-self-reflection-batch`) が起動（04:00のタイムライン同期バッチ完了後に実行）。
@@ -311,8 +311,8 @@ Cloud Functions用 Eventarc イベント重複実行防止ログ。
 3. **ベクトル重複排除（RAG化）**: 過去48時間以内の投稿ニュースの埋め込みベクトル（`newsEmbedding`）を取得し、新規ヘッドラインとのコサイン類似度（`cosineSimilarity >= 0.82`）を計算して既出トピックを前段で完全除外。
 4. **自律独り言モードへのフォールバック**:
    - 重複除外後の新鮮な記事が0件の場合（または独立した独り言スロット `/batch/soliloquy-post` 実行時）、レベッカ自身の記憶（`timelineSummary`）、自己進化（`extendedPrompt`）、時間帯（朝・昼・夕・夜・深夜）を反映した「日常の独り言・思考つぶやき」を自動生成。
-5. **自発投稿・ニュース・記念日生成**: 単一の構造化生成（`generateStructuredNewsPost` / `generateStructuredTimelinePostWithImageQuery`）で `thought`・`reply`（ニュース時は `selectedTitle` も含む）とイラスト検索用 `imageQuery` を同時に生成する。
-6. `imageQuery` が空文字でなければ `gemini-embedding-2` でベクトル検索（上位3件）を実行し、1回のバッチ画像審査（`selectRelevantImageCandidate`）で適合する1枚を選定してGCSから取得する。
+5. **自発投稿・ニュース・記念日生成**: ReAct `find_illustration` ツール対応の構造化生成（`generateStructuredNewsPost` / `generateStructuredTimelinePostWithIllustration`）で `thought`・`reply`（ニュース時は `selectedTitle` も含む）と任意の `selectedIllustrationKey` を生成する。
+6. 生成中にモデルが `find_illustration` を呼んだ場合、`sceneQuery` を `gemini-embedding-2` でベクトル検索（`findNearest` 下限 `30` 件、クールダウン除外後の上位3件）し、返却された `selectedIllustrationKey`（`cand_1..cand_3`）が当ターンの候補マップに存在する場合のみGCSから取得する。
 7. 該当画像があればGCSから取得してXにアップロードし、テキストと共に投稿。`timeline_history` に `postType`、`newsTitle`、`newsEmbedding` を保存する。
 
 ### 5.7 キャンペーン自発ポスト & リプライ連動フロー (Campaign Narrative Flow)
