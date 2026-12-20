@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.49.0](https://github.com/gemitec-ai/rebecca-ai/compare/v1.48.1...v1.49.0) (2026-12-20)
+
+
+### Features
+
+* **assets:** use multimodal image+caption embeddings with 768-dim validation ([14d7ee9](https://github.com/gemitec-ai/rebecca-ai/commit/14d7ee98a2cd5260119b390a4b47b64d330721ad))
+* **lounge:** raise illustration similarity threshold to 0.40 and add honest-NONE rule ([f078ed9](https://github.com/gemitec-ai/rebecca-ai/commit/f078ed9affa5288a5d389884e08bae8ef9d17650))
+* switch image assets to multimodal embeddings, raise threshold to 0.40, and add Lounge honest-NONE rule ([df91ef2](https://github.com/gemitec-ai/rebecca-ai/commit/df91ef21c0faea1c0d45fd93e75b7303752fc078))
+* **types:** add shared raster MIME magic-byte detector and 768-dim embedding validator ([1ed78c4](https://github.com/gemitec-ai/rebecca-ai/commit/1ed78c4e45e6076455180c41a62d30b83ce32bf3))
+
+
+### Bug Fixes
+
+* address Codex review findings on skipped lookup, GIF MIME, and data-URI backfill ([e861d0f](https://github.com/gemitec-ai/rebecca-ai/commit/e861d0f733b158a6d27ab3d62055bb9551b01f48))
+
 ## [1.48.1](https://github.com/gemitec-ai/rebecca-ai/compare/v1.48.0...v1.48.1) (2026-12-20)
 
 
