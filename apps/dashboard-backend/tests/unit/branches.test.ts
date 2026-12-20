@@ -806,15 +806,18 @@ describe('Dashboard Backend Exhaustive Branch Coverage Tests', () => {
 
       const assetsUseCase = new AssetsUseCase(assetsRepo, mockStorage);
 
+      const pngBuffer = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]);
+      const validEmbedding = Array.from({ length: 768 }, (_, i) => (i + 1) * 0.001);
+
       // 1. Successful Vision analysis & Embedding
       mockGenerateContent.mockResolvedValueOnce({ text: '綺麗なアニメイラスト' });
-      mockEmbedContent.mockResolvedValueOnce({ embeddings: [{ values: [0.1, 0.2, 0.3] }] });
+      mockEmbedContent.mockResolvedValueOnce({ embeddings: [{ values: validEmbedding }] });
 
       const uploadRes = await assetsUseCase.uploadImages([
         {
           originalname: 'test.png',
           mimetype: 'image/png',
-          buffer: Buffer.from('mock-png-data')
+          buffer: pngBuffer
         }
       ]);
 
@@ -827,7 +830,7 @@ describe('Dashboard Backend Exhaustive Branch Coverage Tests', () => {
         {
           originalname: 'empty.png',
           mimetype: 'image/png',
-          buffer: Buffer.from('mock-png-data')
+          buffer: pngBuffer
         }
       ]);
       expect(emptyCapRes[0].status).toBe(AssetStatus.FAILED);
@@ -838,14 +841,14 @@ describe('Dashboard Backend Exhaustive Branch Coverage Tests', () => {
         {
           originalname: 'error.png',
           mimetype: 'image/png',
-          buffer: Buffer.from('mock-png-data')
+          buffer: pngBuffer
         }
       ]);
       expect(errRes[0].status).toBe(AssetStatus.FAILED);
 
       // 4. Regenerate caption with Gemini AI and embedding failure handling (with image binary)
       jest.spyOn(assetsUseCase, 'getAssetBinary').mockResolvedValueOnce({
-        buffer: Buffer.from('mock-png-binary'),
+        buffer: pngBuffer,
         contentType: 'image/png'
       });
       mockGenerateContent.mockResolvedValueOnce({ text: '再生成キャプション' });
@@ -857,23 +860,30 @@ describe('Dashboard Backend Exhaustive Branch Coverage Tests', () => {
         status: AssetStatus.FAILED
       }));
 
-      // 4b. Regenerate caption when image binary is null (fallback text prompt)
+      // 4b. Regenerate caption when image binary is null (fails fast without text-only fallback)
       jest.spyOn(assetsUseCase, 'getAssetBinary').mockResolvedValueOnce(null);
-      mockGenerateContent.mockResolvedValueOnce({ text: 'フォールバックキャプション' });
-      mockEmbedContent.mockResolvedValueOnce({ embeddings: [{ values: [0.1] }] });
-      await assetsUseCase.regenerateCaptions(['img_test']);
-      expect(assetsRepo.update).toHaveBeenCalledWith('img_test', expect.objectContaining({
-        caption: 'フォールバックキャプション',
-        status: AssetStatus.SUCCESS
-      }));
+      await expect(assetsUseCase.regenerateCaptions(['img_test'])).rejects.toThrow('Image binary unavailable for asset img_test');
+
+      // 4c. Regenerate caption when image binary has unsupported magic bytes (fails fast)
+      jest.spyOn(assetsUseCase, 'getAssetBinary').mockResolvedValueOnce({
+        buffer: Buffer.from('mock-png-binary'),
+        contentType: '   '
+      });
+      await expect(assetsUseCase.regenerateCaptions(['img_test'])).rejects.toThrow('Image binary has unsupported MIME format for asset img_test');
 
       // 5. Regenerate caption with empty response (rejects with error)
-      jest.spyOn(assetsUseCase, 'getAssetBinary').mockResolvedValueOnce(null);
+      jest.spyOn(assetsUseCase, 'getAssetBinary').mockResolvedValueOnce({
+        buffer: pngBuffer,
+        contentType: 'image/png'
+      });
       mockGenerateContent.mockResolvedValueOnce({ text: '' });
       await expect(assetsUseCase.regenerateCaptions(['img_test'])).rejects.toThrow('Gemini Vision returned empty caption');
 
       // 6. Regenerate caption with error throw (propagates error without fallback)
-      jest.spyOn(assetsUseCase, 'getAssetBinary').mockResolvedValueOnce(null);
+      jest.spyOn(assetsUseCase, 'getAssetBinary').mockResolvedValueOnce({
+        buffer: pngBuffer,
+        contentType: 'image/png'
+      });
       mockGenerateContent.mockRejectedValueOnce(new Error('Regen error'));
       await expect(assetsUseCase.regenerateCaptions(['img_test'])).rejects.toThrow('Regen error');
 
@@ -940,7 +950,7 @@ describe('Dashboard Backend Exhaustive Branch Coverage Tests', () => {
             exists: jest.fn().mockResolvedValue([false])
           }),
           getFiles: jest.fn()
-            .mockResolvedValueOnce([[{ name: 'media_assets/prefix_123.png', download: jest.fn().mockResolvedValue([Buffer.from('prefix-bytes')]) }]])
+            .mockResolvedValueOnce([[{ name: 'media_assets/prefix_123.png', download: jest.fn().mockResolvedValue([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00])]) }]])
             .mockResolvedValueOnce([[]])
         })
       };
@@ -1605,7 +1615,7 @@ describe('Dashboard Backend Exhaustive Branch Coverage Tests', () => {
 
       const mockFileWithFailingMetadata = {
         name: 'images/prefix_test_asset.jpg',
-        download: jest.fn().mockResolvedValue([Buffer.from('binary-content-jpg')]),
+        download: jest.fn().mockResolvedValue([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10])]),
         getMetadata: jest.fn().mockRejectedValue(new Error('metadata error'))
       };
 

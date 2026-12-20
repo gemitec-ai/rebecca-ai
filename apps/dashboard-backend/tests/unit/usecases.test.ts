@@ -222,31 +222,108 @@ describe('Dashboard Backend UseCases Unit Tests', () => {
       expect(mockEmbedContent).not.toHaveBeenCalled();
     });
 
-    it('updateAsset should generate embedding and set SUCCESS status when caption is updated', async () => {
+    it('updateAsset should generate multimodal embedding and set SUCCESS status when caption is updated', async () => {
+      const pngBuffer = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]);
+      const validEmbedding = Array.from({ length: 768 }, (_, i) => (i + 1) * 0.001);
       repo.update.mockResolvedValueOnce(undefined);
+      jest.spyOn(useCase, 'getAssetBinary').mockResolvedValueOnce({
+        buffer: pngBuffer,
+        contentType: 'image/png',
+      });
       mockEmbedContent.mockResolvedValueOnce({
-        embeddings: [{ values: [0.1, 0.2, 0.3] }]
+        embeddings: [{ values: validEmbedding }]
       });
 
       await useCase.updateAsset('a1', { caption: '青空の下のレベッカ' });
       expect(mockEmbedContent).toHaveBeenCalledWith(expect.objectContaining({
-        contents: '青空の下のレベッカ',
+        contents: [
+          {
+            inlineData: {
+              data: pngBuffer.toString('base64'),
+              mimeType: 'image/png',
+            },
+          },
+          { text: '青空の下のレベッカ' },
+        ],
         config: { outputDimensionality: 768 }
       }));
       expect(repo.update).toHaveBeenCalledWith('a1', {
         caption: '青空の下のレベッカ',
-        embedding: [0.1, 0.2, 0.3],
+        embedding: validEmbedding,
         status: AssetStatus.SUCCESS
       });
     });
 
-    it('updateAsset should delete embedding with null, preserve caption, and set FAILED status when embedding generation fails', async () => {
-      repo.update.mockResolvedValueOnce(undefined);
+    it('updateAsset should delete embedding and set FAILED status without calling embedContent when image binary is missing, empty, or unsupported', async () => {
+      repo.update.mockResolvedValue(undefined);
+      const getBinarySpy = jest.spyOn(useCase, 'getAssetBinary');
+
+      getBinarySpy.mockResolvedValueOnce(null);
+      await useCase.updateAsset('a1', { caption: '画像がないアセット' });
+      expect(mockEmbedContent).not.toHaveBeenCalled();
+      expect(repo.update).toHaveBeenLastCalledWith('a1', {
+        caption: '画像がないアセット',
+        embedding: null,
+        status: AssetStatus.FAILED
+      });
+
+      getBinarySpy.mockResolvedValueOnce({ buffer: Buffer.alloc(0), contentType: 'image/png' });
+      await useCase.updateAsset('a1', { caption: '空バイナリ' });
+      expect(mockEmbedContent).not.toHaveBeenCalled();
+      expect(repo.update).toHaveBeenLastCalledWith('a1', {
+        caption: '空バイナリ',
+        embedding: null,
+        status: AssetStatus.FAILED
+      });
+
+      getBinarySpy.mockResolvedValueOnce({ buffer: Buffer.from('<svg></svg>'), contentType: 'image/png' });
+      await useCase.updateAsset('a1', { caption: '不正フォーマット' });
+      expect(mockEmbedContent).not.toHaveBeenCalled();
+      expect(repo.update).toHaveBeenLastCalledWith('a1', {
+        caption: '不正フォーマット',
+        embedding: null,
+        status: AssetStatus.FAILED
+      });
+
+      getBinarySpy.mockRejectedValueOnce(new Error('GCS read failed'));
+      await useCase.updateAsset('a1', { caption: '取得エラー' });
+      expect(mockEmbedContent).not.toHaveBeenCalled();
+      expect(repo.update).toHaveBeenLastCalledWith('a1', {
+        caption: '取得エラー',
+        embedding: null,
+        status: AssetStatus.FAILED
+      });
+    });
+
+    it('updateAsset should delete embedding with null, preserve caption, and set FAILED status when embedding generation fails or returns invalid vector', async () => {
+      const jpegBuffer = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+      repo.update.mockResolvedValue(undefined);
+      const getBinarySpy = jest.spyOn(useCase, 'getAssetBinary');
+
+      getBinarySpy.mockResolvedValueOnce({
+        buffer: jpegBuffer,
+        contentType: 'image/jpeg',
+      });
       mockEmbedContent.mockRejectedValueOnce(new Error('Gemini embedding error'));
 
       await useCase.updateAsset('a1', { caption: 'エラーになるキャプション' });
-      expect(repo.update).toHaveBeenCalledWith('a1', {
+      expect(repo.update).toHaveBeenLastCalledWith('a1', {
         caption: 'エラーになるキャプション',
+        embedding: null,
+        status: AssetStatus.FAILED
+      });
+
+      getBinarySpy.mockResolvedValueOnce({
+        buffer: jpegBuffer,
+        contentType: 'image/jpeg',
+      });
+      mockEmbedContent.mockResolvedValueOnce({
+        embeddings: [{ values: [0.1, 0.2, 0.3] }]
+      });
+
+      await useCase.updateAsset('a1', { caption: '次元数不正' });
+      expect(repo.update).toHaveBeenLastCalledWith('a1', {
+        caption: '次元数不正',
         embedding: null,
         status: AssetStatus.FAILED
       });
@@ -300,17 +377,19 @@ describe('Dashboard Backend UseCases Unit Tests', () => {
     });
 
     it('uploadImages should save to GCS and generate caption + embedding with Gemini', async () => {
+      const validEmbedding = Array.from({ length: 768 }, (_, i) => (i + 1) * 0.001);
+      const imageBuffer = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]);
       const file: UploadedFile = {
         originalname: 'summer_vibes.png',
         mimetype: 'image/png',
-        buffer: Buffer.from('fake_image_content')
+        buffer: imageBuffer
       };
 
       mockGenerateContent.mockResolvedValueOnce({
         text: '青空の下で微笑むレベッカのイラスト'
       });
       mockEmbedContent.mockResolvedValueOnce({
-        embeddings: [{ values: [0.1, 0.2, 0.3] }]
+        embeddings: [{ values: validEmbedding }]
       });
 
       const res = await useCase.uploadImages([file]);
@@ -320,13 +399,24 @@ describe('Dashboard Backend UseCases Unit Tests', () => {
       expect(res[0].caption).toBe('青空の下で微笑むレベッカのイラスト');
       expect(res[0].useCount).toBe(0);
       expect(res[0].url).toMatch(/^gs:\/\/rebecca-ai-gal-images\/media_assets\//);
+      expect(mockEmbedContent).toHaveBeenCalledWith(expect.objectContaining({
+        contents: [
+          expect.objectContaining({
+            inlineData: expect.objectContaining({
+              mimeType: expect.stringMatching(/^image\/(png|webp)$/),
+            }),
+          }),
+          { text: '青空の下で微笑むレベッカのイラスト' },
+        ],
+        config: { outputDimensionality: 768 },
+      }));
       expect(repo.create).toHaveBeenCalledWith(
         expect.stringMatching(/^img_/),
         expect.objectContaining({
           filename: 'summer_vibes.png',
           url: expect.stringMatching(/^gs:\/\/rebecca-ai-gal-images\/media_assets\//),
           caption: '青空の下で微笑むレベッカのイラスト',
-          embedding: [0.1, 0.2, 0.3],
+          embedding: validEmbedding,
           useCount: 0,
           status: AssetStatus.SUCCESS,
           createdAt: expect.any(String)
@@ -387,6 +477,8 @@ describe('Dashboard Backend UseCases Unit Tests', () => {
     });
 
     it('regenerateCaptions should update existing assets with new captions and embeddings using image binary', async () => {
+      const pngBuffer = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]);
+      const validEmbedding = Array.from({ length: 768 }, (_, i) => (i + 1) * 0.002);
       repo.getAll.mockResolvedValueOnce([
         {
           id: 'img_123',
@@ -400,7 +492,7 @@ describe('Dashboard Backend UseCases Unit Tests', () => {
 
       // Mock getAssetBinary to return image buffer
       jest.spyOn(useCase, 'getAssetBinary').mockResolvedValueOnce({
-        buffer: Buffer.from('mock-image-data'),
+        buffer: pngBuffer,
         contentType: 'image/png'
       });
 
@@ -408,7 +500,7 @@ describe('Dashboard Backend UseCases Unit Tests', () => {
         text: '新しく生成された高画質なレベッカの笑顔イラスト'
       });
       mockEmbedContent.mockResolvedValueOnce({
-        embeddings: [{ values: [0.5, 0.6, 0.7] }]
+        embeddings: [{ values: validEmbedding }]
       });
 
       await useCase.regenerateCaptions(['img_123']);
@@ -417,21 +509,33 @@ describe('Dashboard Backend UseCases Unit Tests', () => {
         contents: expect.arrayContaining([
           expect.objectContaining({
             inlineData: {
-              data: Buffer.from('mock-image-data').toString('base64'),
+              data: pngBuffer.toString('base64'),
               mimeType: 'image/png'
             }
           })
         ])
       }));
+      expect(mockEmbedContent).toHaveBeenCalledWith(expect.objectContaining({
+        contents: [
+          {
+            inlineData: {
+              data: pngBuffer.toString('base64'),
+              mimeType: 'image/png'
+            }
+          },
+          { text: '新しく生成された高画質なレベッカの笑顔イラスト' }
+        ],
+        config: { outputDimensionality: 768 }
+      }));
 
       expect(repo.update).toHaveBeenCalledWith('img_123', {
         caption: '新しく生成された高画質なレベッカの笑顔イラスト',
         status: AssetStatus.SUCCESS,
-        embedding: [0.5, 0.6, 0.7]
+        embedding: validEmbedding
       });
     });
 
-    it('regenerateCaptions should fallback to concise prompt when image binary is unavailable', async () => {
+    it('regenerateCaptions should fail fast without updating Firestore when image binary is unavailable', async () => {
       repo.getAll.mockResolvedValueOnce([
         {
           id: 'img_no_bin',
@@ -445,24 +549,12 @@ describe('Dashboard Backend UseCases Unit Tests', () => {
 
       jest.spyOn(useCase, 'getAssetBinary').mockResolvedValueOnce(null);
 
-      mockGenerateContent.mockResolvedValueOnce({
-        text: 'アニメアイコンのビジュアルアセット。'
-      });
-      mockEmbedContent.mockResolvedValueOnce({
-        embeddings: [{ values: [0.1, 0.2] }]
-      });
-
-      await useCase.regenerateCaptions(['img_no_bin']);
-
-      expect(mockGenerateContent).toHaveBeenCalledWith(expect.objectContaining({
-        contents: expect.arrayContaining([
-          expect.stringContaining('fallback_icon.png')
-        ])
-      }));
-      expect(repo.update).toHaveBeenCalledWith('img_no_bin', expect.objectContaining({
-        caption: 'アニメアイコンのビジュアルアセット。',
-        status: AssetStatus.SUCCESS
-      }));
+      await expect(useCase.regenerateCaptions(['img_no_bin'])).rejects.toThrow(
+        'Image binary unavailable for asset img_no_bin',
+      );
+      expect(mockGenerateContent).not.toHaveBeenCalled();
+      expect(mockEmbedContent).not.toHaveBeenCalled();
+      expect(repo.update).not.toHaveBeenCalled();
     });
 
     it('regenerateCaptions should throw without AI key and not save fallback', async () => {

@@ -1,5 +1,24 @@
+import {
+  detectRasterImageMimeType,
+  isMultimodalEmbeddingImageMimeType,
+  isValidImageEmbeddingVector,
+} from '@rebecca/types';
 import { AppDependencies } from '../../types';
 import { logger } from '../../utils/logger';
+
+const BASE64_IMAGE_DATA_URI_PATTERN = /^data:image\/[a-zA-Z0-9.+_-]+;base64,([A-Za-z0-9+/=\s]+)$/;
+
+function decodeImageDataUri(dataUri: string): Buffer {
+  const match = dataUri.match(BASE64_IMAGE_DATA_URI_PATTERN);
+  if (!match) {
+    throw new Error('Malformed base64 image data URI');
+  }
+  const buffer = Buffer.from(match[1], 'base64');
+  if (buffer.length === 0) {
+    throw new Error('Decoded image data URI payload is empty');
+  }
+  return buffer;
+}
 
 export interface AssetEmbeddingsResult {
   status: 'success' | 'failed';
@@ -10,8 +29,9 @@ export interface AssetEmbeddingsResult {
 
 /**
  * UseCase for self-healing backfill of image asset embeddings.
- * Scans for assets with non-empty captions but missing embeddings,
- * generates embeddings via Gemini, and persists them as Firestore VectorValues.
+ * Scans for assets with non-empty captions and storage URIs but missing embeddings,
+ * downloads image binaries, generates multimodal image+caption embeddings via Gemini,
+ * and persists them as Firestore VectorValues.
  */
 export class AssetEmbeddingsUseCase {
   constructor(private deps: AppDependencies) {}
@@ -31,18 +51,35 @@ export class AssetEmbeddingsUseCase {
 
       for (const asset of pendingAssets) {
         try {
-          const embedding = await this.deps.gemini.generateEmbedding(asset.caption);
-          if (embedding && embedding.length > 0) {
+          const imageBuffer = asset.url.startsWith('data:image/')
+            ? decodeImageDataUri(asset.url)
+            : await this.deps.storage.downloadImage(asset.url);
+          const mimeType = detectRasterImageMimeType(imageBuffer);
+          if (!isMultimodalEmbeddingImageMimeType(mimeType)) {
+            throw new Error(
+              `Unsupported image format for multimodal embedding: ${String(mimeType)}`,
+            );
+          }
+          const embedding = await this.deps.gemini.generateMultimodalEmbedding(
+            asset.caption,
+            imageBuffer,
+            mimeType,
+          );
+          const receivedLength = Array.isArray(embedding) ? embedding.length : 0;
+          if (isValidImageEmbeddingVector(embedding)) {
             await this.deps.firestore.updateAssetEmbedding(asset.id, embedding);
             processed++;
-            logger.info('[AssetEmbeddingsUseCase] Successfully generated and saved embedding for asset', { assetId: asset.id });
+            logger.info('[AssetEmbeddingsUseCase] Successfully generated and saved multimodal embedding for asset', { assetId: asset.id });
           } else {
             failed++;
-            logger.warn('[AssetEmbeddingsUseCase] Gemini returned empty embedding for asset', { assetId: asset.id });
+            logger.warn('[AssetEmbeddingsUseCase] Gemini returned invalid or empty multimodal embedding for asset', {
+              assetId: asset.id,
+              length: receivedLength,
+            });
           }
         } catch (err) {
           failed++;
-          logger.error('[AssetEmbeddingsUseCase] Failed to generate embedding for asset', err, { assetId: asset.id });
+          logger.error('[AssetEmbeddingsUseCase] Failed to generate multimodal embedding for asset', err, { assetId: asset.id });
         }
 
         // Throttle slightly between items to respect Gemini RPM limits
