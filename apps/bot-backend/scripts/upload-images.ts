@@ -1,7 +1,11 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
-import { detectRasterImageMimeType, isValidImageEmbeddingVector } from '@rebecca/types';
+import {
+  detectRasterImageMimeType,
+  isMultimodalEmbeddingImageMimeType,
+  isValidImageEmbeddingVector,
+} from '@rebecca/types';
 import * as firestore from '../src/services/firestore';
 import { GeminiService } from '../src/services/gemini';
 import * as storage from '../src/services/storage';
@@ -26,7 +30,7 @@ const run = async () => {
 
     const files = fs.readdirSync(IMAGES_DIR).filter(file => {
         const ext = path.extname(file).toLowerCase();
-        return ['.jpg', '.jpeg', '.png', '.webp', '.gif'].includes(ext);
+        return ['.jpg', '.jpeg', '.png', '.webp'].includes(ext);
     });
 
     if (files.length === 0) {
@@ -54,10 +58,12 @@ const run = async () => {
             continue;
         }
 
-        // Detect canonical MIME type via magic bytes before uploading
+        // Detect canonical MIME type via magic bytes and enforce embedding-API support before uploading
         const mimeType = detectRasterImageMimeType(buffer);
-        if (mimeType === null) {
-            console.warn(` -> Skipping ${sanitizeLogText(file)}: Unsupported or unrecognized image binary format.`);
+        if (!isMultimodalEmbeddingImageMimeType(mimeType)) {
+            console.warn(
+                ` -> Skipping ${sanitizeLogText(file)}: Format "${String(mimeType)}" is not supported by multimodal embeddings (JPEG/PNG/WebP required).`,
+            );
             continue;
         }
         console.log(` -> Uploading to GCS (${mimeType})...`);

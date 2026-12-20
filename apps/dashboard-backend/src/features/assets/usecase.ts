@@ -7,6 +7,7 @@ import {
   IMAGE_EMBEDDING_DIMENSION,
   PaginatedResponse,
   detectRasterImageMimeType,
+  isMultimodalEmbeddingImageMimeType,
   isValidImageEmbeddingVector,
   parseUpstreamApiError,
 } from '@rebecca/types';
@@ -328,10 +329,10 @@ export class AssetsUseCase {
             repoUpdates.status = AssetStatus.FAILED;
           } else {
             const detectedMime = detectRasterImageMimeType(imageBinary.buffer);
-            if (detectedMime === null) {
+            if (!isMultimodalEmbeddingImageMimeType(detectedMime)) {
               logger.error(
-                'Image binary has unsupported MIME format during updateAsset',
-                new Error(`Unsupported image binary format for asset ${id}`),
+                'Image binary has unsupported MIME format for multimodal embedding during updateAsset',
+                new Error(`Unsupported image binary format for asset ${id}: ${String(detectedMime)}`),
                 { assetId: id },
               );
               repoUpdates.embedding = null;
@@ -617,7 +618,7 @@ export class AssetsUseCase {
         throw new Error(`Image binary unavailable for asset ${assetId}`);
       }
       const mimeType = detectRasterImageMimeType(imageBinary.buffer);
-      if (mimeType === null) {
+      if (!isMultimodalEmbeddingImageMimeType(mimeType)) {
         throw new Error(`Image binary has unsupported MIME format for asset ${assetId}`);
       }
 

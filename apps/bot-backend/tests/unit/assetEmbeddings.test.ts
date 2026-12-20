@@ -1,6 +1,7 @@
 import {
   IMAGE_EMBEDDING_DIMENSION,
   detectRasterImageMimeType,
+  isMultimodalEmbeddingImageMimeType,
   isValidImageEmbeddingVector,
 } from '@rebecca/types';
 import { AssetEmbeddingsUseCase } from '../../src/features/assets/usecase';
@@ -37,6 +38,16 @@ describe('detectRasterImageMimeType', () => {
     for (const bad of invalidInputs) {
       expect(detectRasterImageMimeType(bad)).toBeNull();
     }
+  });
+});
+
+describe('isMultimodalEmbeddingImageMimeType', () => {
+  it('accepts JPEG, PNG, and WebP while rejecting GIF and null', () => {
+    expect(isMultimodalEmbeddingImageMimeType('image/jpeg')).toBe(true);
+    expect(isMultimodalEmbeddingImageMimeType('image/png')).toBe(true);
+    expect(isMultimodalEmbeddingImageMimeType('image/webp')).toBe(true);
+    expect(isMultimodalEmbeddingImageMimeType('image/gif')).toBe(false);
+    expect(isMultimodalEmbeddingImageMimeType(null)).toBe(false);
   });
 });
 
@@ -127,10 +138,11 @@ describe('Asset Embeddings Batch', () => {
       expect(deps.firestore.updateAssetEmbedding).toHaveBeenCalledWith('img_002', mockVector2);
     });
 
-    it('should handle empty vector, invalid vector, unknown binary format, download error, and Gemini exceptions gracefully without aborting remaining items', async () => {
+    it('should handle empty vector, invalid vector, GIF/unknown binary format, download error, and Gemini exceptions gracefully without aborting remaining items', async () => {
       deps.firestore.getAssetsPendingEmbedding.mockResolvedValueOnce([
         { id: 'img_fail_empty', caption: '空ベクトルが返る', url: 'gs://test-bucket/images/a.jpg' },
         { id: 'img_fail_dims', caption: '次元数不正ベクトル', url: 'gs://test-bucket/images/a2.jpg' },
+        { id: 'img_fail_gif', caption: 'GIFは非対応', url: 'gs://test-bucket/images/anim.gif' },
         { id: 'img_fail_format', caption: '不正バイナリ', url: 'gs://test-bucket/images/b.bin' },
         { id: 'img_fail_download', caption: 'ダウンロード失敗', url: 'gs://test-bucket/images/dl.jpg' },
         { id: 'img_fail_error', caption: 'エラーが起きる', url: 'gs://test-bucket/images/c.webp' },
@@ -140,6 +152,7 @@ describe('Asset Embeddings Batch', () => {
       deps.storage.downloadImage
         .mockResolvedValueOnce(JPEG_HEADER)
         .mockResolvedValueOnce(JPEG_HEADER)
+        .mockResolvedValueOnce(GIF_HEADER)
         .mockResolvedValueOnce(Buffer.from('invalid-bytes'))
         .mockRejectedValueOnce(new Error('GCS download failed'))
         .mockResolvedValueOnce(WEBP_HEADER)
@@ -156,11 +169,36 @@ describe('Asset Embeddings Batch', () => {
       expect(result).toEqual({
         status: 'success',
         processed: 1,
-        failed: 5,
-        totalPending: 6,
+        failed: 6,
+        totalPending: 7,
       });
       expect(deps.firestore.updateAssetEmbedding).toHaveBeenCalledTimes(1);
       expect(deps.firestore.updateAssetEmbedding).toHaveBeenCalledWith('img_success', mockVector);
+    });
+
+    it('should decode valid base64 data-URI assets without calling storage.downloadImage and fail on malformed data URIs', async () => {
+      const validDataUri = `data:image/png;base64,${PNG_HEADER.toString('base64')}`;
+      const mockVector = new Array(768).fill(0.25);
+      deps.firestore.getAssetsPendingEmbedding.mockResolvedValueOnce([
+        { id: 'img_data_uri_ok', caption: 'Data URI image', url: validDataUri },
+        { id: 'img_data_uri_bad', caption: 'Malformed Data URI', url: 'data:image/png;notbase64,oops' },
+        { id: 'img_data_uri_empty', caption: 'Empty Data URI', url: 'data:image/png;base64,   ' },
+      ]);
+      deps.gemini.generateMultimodalEmbedding.mockResolvedValueOnce(mockVector);
+
+      const useCase = new AssetEmbeddingsUseCase(deps);
+      const result = await useCase.execute();
+
+      expect(deps.storage.downloadImage).not.toHaveBeenCalled();
+      expect(deps.gemini.generateMultimodalEmbedding).toHaveBeenCalledTimes(1);
+      expect(deps.gemini.generateMultimodalEmbedding).toHaveBeenCalledWith('Data URI image', PNG_HEADER, 'image/png');
+      expect(deps.firestore.updateAssetEmbedding).toHaveBeenCalledWith('img_data_uri_ok', mockVector);
+      expect(result).toEqual({
+        status: 'success',
+        processed: 1,
+        failed: 2,
+        totalPending: 3,
+      });
     });
 
     it('should rethrow errors if getAssetsPendingEmbedding fails', async () => {

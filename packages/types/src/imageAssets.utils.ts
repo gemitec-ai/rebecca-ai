@@ -4,6 +4,21 @@ export const IMAGE_EMBEDDING_DIMENSION = 768;
 /** Canonical MIME types accepted by multimodal image embedding and asset ingestion pipelines. */
 export type RasterImageMimeType = 'image/jpeg' | 'image/png' | 'image/webp' | 'image/gif';
 
+/**
+ * Subset of raster MIME types accepted directly by `gemini-embedding-2` multimodal image inputs.
+ * Excludes `image/gif`, which the embedding API rejects with HTTP 400.
+ */
+export type MultimodalEmbeddingImageMimeType = 'image/jpeg' | 'image/png' | 'image/webp';
+
+/**
+ * Narrows a detected raster MIME type to formats supported directly by `gemini-embedding-2`.
+ */
+export function isMultimodalEmbeddingImageMimeType(
+  mimeType: RasterImageMimeType | null,
+): mimeType is MultimodalEmbeddingImageMimeType {
+  return mimeType === 'image/jpeg' || mimeType === 'image/png' || mimeType === 'image/webp';
+}
+
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
 
 function matchesAscii(bytes: Uint8Array, offset: number, expected: string): boolean {

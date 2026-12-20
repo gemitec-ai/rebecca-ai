@@ -51,6 +51,7 @@ import {
   buildLoungeReplySchemaDescriptions,
   buildLoungeSelectedIllustrationKeySchemaDescription,
   buildLoungeSynthesisReminder,
+  type LoungeIllustrationLookupOutcome,
 } from '../domain/loungeLanguagePolicy.constants';
 import { composeLoungeDialoguePrompt } from '../domain/loungePrompt.composer';
 import type {
@@ -528,6 +529,7 @@ export class GeminiLoungeAiAdapter
     let candidatesTokens = 0;
     let totalTokens = 0;
     const candidateMap = new Map<string, MatchedBotImageAsset>();
+    let illustrationLookupAttempted = false;
 
     let activeRegistry = new PersonaToolRegistry();
     if (input.allowWebSearch) {
@@ -551,6 +553,7 @@ export class GeminiLoungeAiAdapter
       activeRegistry = activeRegistry.register(
         createFindIllustrationTool(
           async (sceneQuery: string): Promise<ReadonlyArray<FindIllustrationCandidate>> => {
+            illustrationLookupAttempted = true;
             const matchedAssets = await illustrationLookup(sceneQuery);
             const exposed: FindIllustrationCandidate[] = [];
             for (const asset of matchedAssets) {
@@ -646,14 +649,22 @@ export class GeminiLoungeAiAdapter
                 safetySettings: [],
                 thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
               }
-            : {
-                systemInstruction: `${systemInstruction}\n\n${buildLoungeSynthesisReminder(input.responseLanguage, candidateMap.size > 0)}`,
-                maxOutputTokens,
-                responseMimeType: 'application/json',
-                responseSchema: buildStructuredReplySchema(Array.from(candidateMap.keys())),
-                safetySettings: [],
-                thinkingConfig: { thinkingLevel: resolvedThinkingLevel },
-              };
+            : (() => {
+                let lookupOutcome: LoungeIllustrationLookupOutcome = 'SKIPPED';
+                if (candidateMap.size > 0) {
+                  lookupOutcome = 'HAS_CANDIDATES';
+                } else if (illustrationLookupAttempted) {
+                  lookupOutcome = 'NO_MATCHES';
+                }
+                return {
+                  systemInstruction: `${systemInstruction}\n\n${buildLoungeSynthesisReminder(input.responseLanguage, lookupOutcome)}`,
+                  maxOutputTokens,
+                  responseMimeType: 'application/json',
+                  responseSchema: buildStructuredReplySchema(Array.from(candidateMap.keys())),
+                  safetySettings: [],
+                  thinkingConfig: { thinkingLevel: resolvedThinkingLevel },
+                };
+              })();
 
           const stepContents = isToolDispatchPhase
             ? toGeminiContents(
