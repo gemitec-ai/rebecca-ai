@@ -1910,10 +1910,14 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
       expect(attachedTurn.assistantMessage.imageAssetId).toBe('img_1');
       expect(attachedTurn.assistantMessage.imageUrl).toBe('assets/1.webp');
       expect('imageCaption' in attachedTurn.assistantMessage).toBe(false);
-      const persistedAttachedDocs = await sessionRepo.listRecentMessages('uid_b_1', 2);
-      expect(persistedAttachedDocs[1]?.imageCaption).toBe('ok 1');
-      const persistedStrippedDocs = await sessionRepo.listRecentMessages('uid_b_1', 4);
-      expect(persistedStrippedDocs[1]?.imageCaption).toBeUndefined();
+      const persistedAttachedSnap = await cols.loungeMessages
+        .doc(attachedTurn.assistantMessage.id)
+        .get();
+      expect(persistedAttachedSnap.data()?.imageCaption).toBe('ok 1');
+      const persistedStrippedSnap = await cols.loungeMessages
+        .doc(strippedTurn.assistantMessage.id)
+        .get();
+      expect(persistedStrippedSnap.data()?.imageCaption).toBeUndefined();
 
       await galleryRepo.unlockGalleryItem('uid_b_1', 'img_1', 'assets/1.webp', 'uid_b_1');
       await galleryRepo.unlockGalleryItem('uid_b_1', 'img_2', 'assets/2.webp', 'uid_b_1');
