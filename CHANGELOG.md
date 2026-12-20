@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.47.0](https://github.com/gemitec-ai/rebecca-ai/compare/v1.46.3...v1.47.0) (2026-12-20)
+
+
+### Features
+
+* **bot,lounge:** route search, vision, and background utilities to gemini-3.1-flash-lite ([898067e](https://github.com/gemitec-ai/rebecca-ai/commit/898067eba4adc8b9d57e05c9ca5db43777aeaa46))
+* **bot,lounge:** route search, vision, and background utilities to gemini-3.1-flash-lite ([c45c642](https://github.com/gemitec-ai/rebecca-ai/commit/c45c6422fb13eb252449d51134d7fb91a469139e))
+* **bot:** adopt ReAct find_illustration tool across proactive posts and remove legacy batch image judge ([aca22d0](https://github.com/gemitec-ai/rebecca-ai/commit/aca22d020432458214d528743844fce69ed0f1e5))
+* **lounge,bot:** adopt ReAct find_illustration, persist imageCaption, and expand vector search pool ([5d22b6c](https://github.com/gemitec-ai/rebecca-ai/commit/5d22b6cf666c020ea9bd6653d7f8ecae8ba1666e))
+* **lounge:** persist and inject assistant imageCaption in working memory ([2eed7c5](https://github.com/gemitec-ai/rebecca-ai/commit/2eed7c57aa8b556b726b6423ee9ab4130a9091ac))
+* **lounge:** replace post-reply image verifier with ReAct find_illustration and MEDIUM thinking ([3237103](https://github.com/gemitec-ai/rebecca-ai/commit/3237103729fb909eee467eb53d0d6fce2855c2ad))
+
+
+### Bug Fixes
+
+* **bot:** focus imageQuery on scene details and expand vector candidate pool ([717f54f](https://github.com/gemitec-ai/rebecca-ai/commit/717f54f847cbc83d3f8c0abab2d61af58edcbcf7))
+* **lounge,bot:** separate two-phase ReAct tool dispatch from enum-constrained JSON synthesis ([f937152](https://github.com/gemitec-ai/rebecca-ai/commit/f9371524203b9dbb670156790d899c3d48c22a32))
+
 ## [1.46.3](https://github.com/gemitec-ai/rebecca-ai/compare/v1.46.2...v1.46.3) (2026-12-19)
 
 
