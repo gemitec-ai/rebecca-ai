@@ -1823,6 +1823,7 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
       });
       expect(attachedTurn.assistantMessage.imageAssetId).toBe('img_1');
       expect(attachedTurn.assistantMessage.imageUrl).toBe('assets/1.webp');
+      expect('imageCaption' in attachedTurn.assistantMessage).toBe(false);
 
       await galleryRepo.unlockGalleryItem('uid_b_1', 'img_1', 'assets/1.webp', 'uid_b_1');
       await galleryRepo.unlockGalleryItem('uid_b_1', 'img_2', 'assets/2.webp', 'uid_b_1');
@@ -2083,6 +2084,7 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
                 role: 'ASSISTANT',
                 content: 'Morning!',
                 thought: 'Glad to chat early',
+                imageCaption: 'Outdoor rooftop cafe at sunrise',
                 emotion: 'HAPPY',
                 createdAt: '2026-01-01T00:00:15.000Z',
               },
@@ -2150,6 +2152,9 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
       );
       expect(composedEn.initialTurns).toHaveLength(2);
       expect(composedEn.initialTurns[1]?.role).toBe('assistant');
+      expect(composedEn.initialTurns[1]?.text).toContain(
+        '[Displayed Illustration: Outdoor rooftop cafe at sunrise]',
+      );
       expect(embedderMock).not.toHaveBeenCalled();
 
       const composedJa = await composeLoungeDialoguePrompt({
@@ -2169,7 +2174,18 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
           userPrompt: 'こんにちは！',
           privateMemory: {
             coreProfile: {},
-            recentRawMessages: [],
+            recentRawMessages: [
+              {
+                id: 'm_ja_img',
+                sessionId: 'singleton',
+                uid: 'uid_prompt_001',
+                role: 'ASSISTANT',
+                content: 'これよ！',
+                imageCaption: '屋外コートでシュートするシーン',
+                emotion: 'HAPPY',
+                createdAt: '2026-01-01T00:00:20.000Z',
+              },
+            ],
             vectorMemories: [],
           },
           publicXMemory: null,
@@ -2186,6 +2202,9 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
       );
       expect(composedJa.systemInstruction).toContain('【コンテンツ健全性・R-18境界ルール（絶対遵守）】');
       expect(composedJa.systemInstruction).toContain('【1対1 対話ダイナミクス・自然なキャッチボール原則】');
+      expect(composedJa.initialTurns[0]?.text).toContain(
+        '[表示したイラスト: 屋外コートでシュートするシーン]',
+      );
       expect(
         composedJa.systemInstruction.indexOf('【1対1 対話ダイナミクス・自然なキャッチボール原則】'),
       ).toBeGreaterThan(composedJa.systemInstruction.indexOf('動的Few-Shotペルソナアンカー'));

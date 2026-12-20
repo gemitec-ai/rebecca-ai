@@ -1282,6 +1282,9 @@ const loungeMessageConverter: FirestoreDataConverter<LoungeMessageDoc> = {
     if (message.imageUrl !== undefined) {
       data['imageUrl'] = message.imageUrl;
     }
+    if (message.imageCaption !== undefined) {
+      data['imageCaption'] = message.imageCaption;
+    }
     if (message.tokenUsage !== undefined) {
       data['tokenUsage'] = message.tokenUsage;
     }
@@ -1326,6 +1329,12 @@ const loungeMessageConverter: FirestoreDataConverter<LoungeMessageDoc> = {
       id,
       'attachmentSummary',
     );
+    const imageCaption = toOptionalString(
+      data['imageCaption'],
+      COLLECTIONS.LOUNGE_MESSAGES,
+      id,
+      'imageCaption',
+    );
     const thought = toOptionalString(data['thought'], COLLECTIONS.LOUNGE_MESSAGES, id, 'thought');
     return {
       id,
@@ -1339,6 +1348,7 @@ const loungeMessageConverter: FirestoreDataConverter<LoungeMessageDoc> = {
       ...(attachmentSummary !== undefined ? { attachmentSummary } : {}),
       imageAssetId: toOptionalString(data['imageAssetId'], COLLECTIONS.LOUNGE_MESSAGES, id, 'imageAssetId'),
       imageUrl: toOptionalString(data['imageUrl'], COLLECTIONS.LOUNGE_MESSAGES, id, 'imageUrl'),
+      ...(imageCaption !== undefined ? { imageCaption } : {}),
       tokenUsage,
       ...(thought !== undefined ? { thought } : {}),
       createdAt: toRequiredLoungeIso(data['createdAt'], COLLECTIONS.LOUNGE_MESSAGES, id, 'createdAt'),

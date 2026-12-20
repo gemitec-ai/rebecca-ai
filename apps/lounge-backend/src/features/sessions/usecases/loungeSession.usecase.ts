@@ -110,7 +110,11 @@ function applyResolvedMessageImageUrl(
 
 /** Slices trailing history turns to fit strictly within `maxChars` character budget. */
 export function sliceRecentMessagesByCharBudget<
-  T extends { readonly content: string; readonly attachmentSummary?: string },
+  T extends {
+    readonly content: string;
+    readonly attachmentSummary?: string;
+    readonly imageCaption?: string;
+  },
 >(
   messages: ReadonlyArray<T>,
   maxChars: number = MAX_LOUNGE_HISTORY_WINDOW_CHARS,
@@ -119,7 +123,8 @@ export function sliceRecentMessagesByCharBudget<
   let accumulated = 0;
   for (let i = messages.length - 1; i >= 0; i -= 1) {
     const msg = messages[i];
-    const msgCost = msg.content.length + (msg.attachmentSummary?.length ?? 0);
+    const msgCost =
+      msg.content.length + (msg.attachmentSummary?.length ?? 0) + (msg.imageCaption?.length ?? 0);
     if (selected.length > 0 && accumulated + msgCost > maxChars) {
       break;
     }
