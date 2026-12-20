@@ -1,5 +1,6 @@
 import { sanitizeUntrustedPromptText } from '@rebecca/memory';
 import { AppDependencies } from '../../types';
+import { createBotIllustrationLookup } from '../../core/illustrationLookup.helpers';
 import { executePostPipeline } from '../../core/postPipeline';
 import { buildSystemPrompt } from '../../core/contextInjector';
 import { logUpstreamWarningOrError } from '../../utils/httpError';
@@ -95,19 +96,20 @@ ${safeExtendedPrompt ? `\n【拡張ペルソナ・近況】\n${safeExtendedPromp
 - 読み手が自分の予定や体験を一言リプライしたくなるような、具体的で答えやすい問いかけを末尾に必ず含めること。
 - 特定の個人への返信ではなく、タイムライン全体のフォロワーに向けたオープンな語りかけとすること。
 - 「今日は◯◯の日なんだって！」「◯◯の日だし〜」のように、選んだ記念日名を自然に会話に盛り込んでください。
-- imageQuery には記念日に合わせた${personaName}のイラスト情景（「場所・動作/衣装・表情/雰囲気」を含む20〜40文字の日本語、不要時は ""）を出力すること。
+- 記念日に合うイラストを添えたい場合は、最終JSONを確定する前に \`find_illustration(sceneQuery)\` を呼び出して候補を確認すること（sceneQuery には場所・動作・ポーズ・雰囲気と具体的な衣装／コスプレ／作品名／小物／地名などの固有名詞を含め、デフォルトの髪色・瞳色・キャラ名は省くこと）。返却キャプションが投稿と自然に調和するときだけ \`selectedIllustrationKey\` に該当キー（例: "cand_1"）を設定し、該当なし（NONE）や不自然な場合は必ず "" を出力すること。
 ${defaultHashtag ? `- ハッシュタグ（${defaultHashtag} 等）はシステムが自動付与するため、本文中には絶対に含めないでください。` : ''}`;
 
-      const structuredPost = await this.deps.gemini.generateStructuredTimelinePostWithImageQuery(
+      const structuredPost = await this.deps.gemini.generateStructuredTimelinePostWithIllustration(
         systemInstruction,
         anniversaryPrompt,
+        createBotIllustrationLookup(this.deps),
       );
       const postText = appendDefaultHashtagWithinLimit(structuredPost.reply, defaultHashtag);
       const thought = structuredPost.thought;
 
       logger.info('[ProactiveAnniversaryUseCase] Generated Post', {
         postText,
-        imageQuery: structuredPost.imageQuery,
+        matchedAssetId: structuredPost.matchedIllustration?.id,
       });
 
       // Identify which anniversary name was referenced
@@ -118,7 +120,7 @@ ${defaultHashtag ? `- ハッシュタグ（${defaultHashtag} 等）はシステ�
         postType: 'anniversary',
         text: postText,
         thought,
-        imageQuery: structuredPost.imageQuery,
+        matchedIllustration: structuredPost.matchedIllustration,
         metadata: {
           anniversaryTitle,
         },

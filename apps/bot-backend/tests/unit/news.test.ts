@@ -68,7 +68,6 @@ describe('ProactiveNewsUseCase Unit Tests', () => {
             selectedTitle: '完全新作ゲーム発表！',
             thought: '新作ゲーム、マスターが好きそうだから教えてあげたい',
             reply: '完全新作ゲーム発表！楽しみね！',
-            imageQuery: '',
         });
 
         const result = await new ProactiveNewsUseCase(deps, mockNewsProvider, testNewsConfig).execute();
@@ -80,21 +79,25 @@ describe('ProactiveNewsUseCase Unit Tests', () => {
             expect.any(String),
             expect.stringContaining('完全新作ゲーム発表！'),
             expect.arrayContaining(['完全新作ゲーム発表！']),
+            expect.any(Function),
         );
         expect(deps.gemini.generateStructuredNewsPost).toHaveBeenCalledWith(
             expect.any(String),
             expect.stringContaining('【直近のタイムライン要約】'),
             expect.any(Array),
+            expect.any(Function),
         );
         expect(deps.gemini.generateStructuredNewsPost).toHaveBeenCalledWith(
             expect.any(String),
             expect.stringContaining('【拡張ペルソナ・近況】'),
             expect.any(Array),
+            expect.any(Function),
         );
         expect(deps.gemini.generateStructuredNewsPost).toHaveBeenCalledWith(
             expect.any(String),
-            expect.stringContaining('選定したニュースの【具体的な対象・固有名詞】'),
+            expect.stringContaining('find_illustration'),
             expect.any(Array),
+            expect.any(Function),
         );
         expect(deps.firestore.saveTimelinePost).toHaveBeenCalledWith(
             expect.objectContaining({
@@ -119,7 +122,6 @@ describe('ProactiveNewsUseCase Unit Tests', () => {
             selectedTitle: 'ブルボン新商品',
             thought: '秋スイーツ美味しそう！',
             reply: 'ブルボン新商品楽しみね！',
-            imageQuery: '',
         });
 
         const result = await new ProactiveNewsUseCase(
@@ -135,11 +137,13 @@ describe('ProactiveNewsUseCase Unit Tests', () => {
             expect.any(String),
             expect.stringContaining('【新商品・トレンド】ブルボン新商品\n  概要: 秋の味覚を楽しめる新商品4品が登場。'),
             expect.arrayContaining(['ブルボン新商品']),
+            expect.any(Function),
         );
         expect(deps.gemini.generateStructuredNewsPost).toHaveBeenCalledWith(
             expect.any(String),
             expect.stringContaining('【今日のニュース候補（新商品・トレンド）】'),
             expect.any(Array),
+            expect.any(Function),
         );
     });
 
@@ -151,7 +155,6 @@ describe('ProactiveNewsUseCase Unit Tests', () => {
             selectedTitle: 'News 1',
             thought: 'thought',
             reply: 'reply',
-            imageQuery: '',
         });
 
         const result = await new ProactiveNewsUseCase(deps, mockNewsProvider, testNewsConfig).execute();
@@ -170,7 +173,6 @@ describe('ProactiveNewsUseCase Unit Tests', () => {
             selectedTitle: 'Unknown Title',
             thought: 'thought',
             reply: 'reply',
-            imageQuery: '',
         });
 
         await expect(new ProactiveNewsUseCase(deps, mockNewsProvider, testNewsConfig).execute()).rejects.toThrow(
@@ -196,7 +198,6 @@ describe('ProactiveNewsUseCase Unit Tests', () => {
             selectedTitle: 'News 1',
             thought: 'short thought',
             reply: shortPost,
-            imageQuery: '',
         });
 
         const result = await new ProactiveNewsUseCase(deps, mockNewsProvider, testNewsConfig).execute();
@@ -215,7 +216,6 @@ describe('ProactiveNewsUseCase Unit Tests', () => {
             selectedTitle: 'News 1',
             thought: 'long thought',
             reply: longPost,
-            imageQuery: '',
         });
 
         const result = await new ProactiveNewsUseCase(deps, mockNewsProvider, testNewsConfig).execute();
@@ -234,18 +234,13 @@ describe('ProactiveNewsUseCase Unit Tests', () => {
             selectedTitle: 'News 1',
             thought: 'coffee thought',
             reply: text,
-            imageQuery: 'coffee',
-        });
-        deps.firestore.getTimelineSummary.mockResolvedValue('summary');
-        deps.gemini.generateEmbedding.mockResolvedValue([0.1, 0.2]);
-        deps.firestore.findImagesByVector.mockResolvedValue([
-            {
+            matchedIllustration: {
                 id: 'hash123',
                 url: 'gs://bucket/images/hash123.jpg',
                 caption: 'café coffee illustration',
             },
-        ]);
-        deps.gemini.selectRelevantImageCandidate.mockResolvedValue(0);
+        });
+        deps.firestore.getTimelineSummary.mockResolvedValue('summary');
         deps.storage.downloadImage.mockResolvedValue(Buffer.from('image'));
         deps.xApi.uploadMedia.mockResolvedValue('media_123');
 

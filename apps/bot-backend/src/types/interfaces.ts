@@ -40,6 +40,9 @@ export interface BotAttachedImage {
   readonly mimeType: string;
 }
 
+/** Turn-scoped semantic illustration lookup callback backing the ReAct `find_illustration` tool. */
+export type BotIllustrationLookup = (sceneQuery: string) => Promise<ReadonlyArray<ImageDocWithId>>;
+
 /** Input contract for single-pass multilingual reply generation. */
 export interface GenerateStructuredReplyOptions {
   readonly systemInstruction: string;
@@ -47,21 +50,24 @@ export interface GenerateStructuredReplyOptions {
   readonly userInput: string;
   readonly promptLang: Language;
   readonly attachedImages?: readonly BotAttachedImage[];
-  readonly includeImageQuery?: boolean;
+  /** Optional turn-scoped vector lookup callback enabling the ReAct `find_illustration` tool. */
+  readonly findIllustrationCandidates?: BotIllustrationLookup;
   /** Whether to emit an archival `imageSummary` when `attachedImages` is non-empty (defaults to `false`). */
   readonly includeImageSummary?: boolean;
 }
 
-/** Validated single-pass reply output containing inline detectedLanguage, thought, reply, and optional metadata. */
+/** Validated reply output containing inline detectedLanguage, thought, reply, and optional metadata. */
 export interface StructuredBotReplyResponse extends StructuredPersonaResponse {
   readonly detectedLanguage: SupportedDialogueLanguage;
-  readonly imageQuery?: string;
+  /** Verified illustration selected strictly from server-provided opaque keys returned by `find_illustration`. */
+  readonly matchedIllustration?: ImageDocWithId;
   readonly imageSummary?: string;
 }
 
-/** Validated structured timeline post output paired with an inline illustration query. */
-export interface StructuredTimelinePostWithImageQueryResponse extends StructuredPersonaResponse {
-  readonly imageQuery: string;
+/** Validated structured timeline post output paired with an optional ReAct-selected illustration. */
+export interface StructuredTimelinePostWithIllustrationResponse extends StructuredPersonaResponse {
+  /** Verified illustration selected strictly from server-provided opaque keys returned by `find_illustration`. */
+  readonly matchedIllustration?: ImageDocWithId;
 }
 
 export interface GetRecentTimelinePostsOptions {
@@ -165,13 +171,8 @@ export interface IFirestoreService {
  * Implements `IGeminiService` with fail-fast schema and error propagation boundaries.
  */
 export interface IGeminiService {
-  /** Generates a single-pass structured reply (`detectedLanguage`, `thought`, `reply`, optional `imageQuery`/`imageSummary`). */
+  /** Generates a structured reply (`detectedLanguage`, `thought`, `reply`, optional ReAct `find_illustration` & `imageSummary`). */
   generateStructuredReply(options: GenerateStructuredReplyOptions): Promise<StructuredBotReplyResponse>;
-  /** Evaluates up to N illustration candidates in one structured call and returns the 0-based index or `null`. */
-  selectRelevantImageCandidate(
-    postText: string,
-    candidates: ReadonlyArray<{ readonly caption: string }>,
-  ): Promise<number | null>;
   /** Consolidates episodic memory into the user's Layer 3 core profile. */
   generateDreaming(systemPrompt: string, episodicBuffer: ConversationLogEntry[], coreProfile: UserCoreProfile): Promise<UserCoreProfile>;
   /** Synthesizes a Layer 1 persona evolution addendum from recent logs. */
@@ -180,17 +181,23 @@ export interface IGeminiService {
   auditEvolutionPrompt(candidatePrompt: string, auditInstruction: string): Promise<{ pass: boolean; reason?: string }>;
   /** Extracts initial user profile attributes from an X profile bio. */
   analyzeUserProfile(prompt: string): Promise<UserCoreProfile>;
-  /** Generates a structured news commentary tweet choosing one candidate headline. */
-  generateStructuredNewsPost(systemInstruction: string, prompt: string, candidateHeadlines: string[]): Promise<StructuredNewsPostResponse>;
+  /** Generates a structured news commentary tweet choosing one candidate headline with optional ReAct `find_illustration`. */
+  generateStructuredNewsPost(
+    systemInstruction: string,
+    prompt: string,
+    candidateHeadlines: string[],
+    findIllustrationCandidates?: BotIllustrationLookup,
+  ): Promise<StructuredNewsPostResponse>;
   /** Generates a structured poll tweet with 3–4 bounded choices. */
   generateStructuredPollPost(systemInstruction: string, prompt: string): Promise<StructuredPollPostResponse>;
   /** Generates a structured timeline post (`thought` and `reply`). */
   generateStructuredTimelinePost(systemInstruction: string, prompt: string): Promise<StructuredPersonaResponse>;
-  /** Generates a structured timeline post paired with an inline `imageQuery` (`soliloquy`, `anniversary`). */
-  generateStructuredTimelinePostWithImageQuery(
+  /** Generates a structured timeline post with optional ReAct `find_illustration` selection (`soliloquy`, `anniversary`). */
+  generateStructuredTimelinePostWithIllustration(
     systemInstruction: string,
     prompt: string,
-  ): Promise<StructuredTimelinePostWithImageQueryResponse>;
+    findIllustrationCandidates?: BotIllustrationLookup,
+  ): Promise<StructuredTimelinePostWithIllustrationResponse>;
   /** Generates a concise natural-language summary of recent timeline posts. */
   generateTimelineSummary(prompt: string | string[], systemInstruction?: string): Promise<string>;
   /** Computes a 768-dimensional semantic embedding vector. */

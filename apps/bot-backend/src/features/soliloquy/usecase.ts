@@ -1,6 +1,7 @@
 import { sanitizeUntrustedPromptText } from '@rebecca/memory';
 import { formatTimeContextPeriodLabel, resolveTimeContextPeriod } from '@rebecca/prompt';
 import { AppDependencies, ProactiveBatchResult } from '../../types';
+import { createBotIllustrationLookup } from '../../core/illustrationLookup.helpers';
 import { executePostPipeline } from '../../core/postPipeline';
 import { buildSystemPrompt } from '../../core/contextInjector';
 import { logUpstreamWarningOrError } from '../../utils/httpError';
@@ -110,26 +111,27 @@ ${formattedPastSoliloquies.length > 0 ? formattedPastSoliloquies.map((p, i) => `
 - 【対話の喚起】:
   一方的なつぶやきで完結させず、その日の話題に合わせた具体的で親しみやすい問いかけを末尾に添えること（直近の投稿と同じパターンの質問は避ける）。
 - 直近のタイムライン要約や拡張ペルソナの雰囲気を自然に反映させること。
-- 【イラスト検索クエリ（imageQuery）】: 本投稿に添える${personaName}のイラスト情景を「場所・動作/衣装・表情/雰囲気」を含めて20〜40文字の具体的な日本語で出力すること（事務連絡などでイラスト添付が不自然な場合は "" を出力）。
+- 【イラスト選定（find_illustration / selectedIllustrationKey）】: 投稿に合う情景・服装・季節・雰囲気のイラストを添えたい場合は、最終JSONを確定する前に \`find_illustration(sceneQuery)\` を呼び出して候補を確認すること（sceneQuery には場所・動作・ポーズ・雰囲気と具体的な衣装／コスプレ／作品名／小物／地名などの固有名詞を含め、デフォルトの髪色・瞳色・キャラ名は省くこと）。返却キャプションが投稿内容と自然に調和するときだけ \`selectedIllustrationKey\` に該当キー（例: "cand_1"）を設定し、該当なし（NONE）や不自然な場合は必ず "" を出力すること。
 ${defaultHashtag ? `- ハッシュタグ（${defaultHashtag} 等）はシステムが自動付与するため、本文中には絶対に含めないでください。` : ''}`;
 
-      const structuredPost = await this.deps.gemini.generateStructuredTimelinePostWithImageQuery(
+      const structuredPost = await this.deps.gemini.generateStructuredTimelinePostWithIllustration(
         systemInstruction,
         soliloquyPrompt,
+        createBotIllustrationLookup(this.deps),
       );
       const postText = appendDefaultHashtagWithinLimit(structuredPost.reply, defaultHashtag);
       const thought = structuredPost.thought;
 
       logger.info('[SoliloquyUseCase] Generated Soliloquy Post', {
         postText,
-        imageQuery: structuredPost.imageQuery,
+        matchedAssetId: structuredPost.matchedIllustration?.id,
       });
 
       const pipelineResult = await executePostPipeline(this.deps, {
         postType: 'soliloquy',
         text: postText,
         thought,
-        imageQuery: structuredPost.imageQuery,
+        matchedIllustration: structuredPost.matchedIllustration,
       });
 
       return {

@@ -72,18 +72,64 @@ describe('GeminiService Unit Tests', () => {
   });
 
   describe('generateStructuredNewsPost', () => {
-    it('should generate structured news post with inline imageQuery successfully', async () => {
+    it('should generate structured news post without matchedIllustration when no lookup occurs', async () => {
       const gemini = getGeminiService();
       mockGenerateContent.mockResolvedValueOnce({
-        text: '{"selectedTitle":"Headlines","thought":"News thought","reply":"News tweet","imageQuery":"自室でニュースを見る姿"}',
+        text: '{"selectedTitle":"Headlines","thought":"News thought","reply":"News tweet","selectedIllustrationKey":""}',
       });
       const result = await gemini.generateStructuredNewsPost('mock instruction', 'prompt with headlines', ['Headlines']);
       expect(result).toEqual({
         selectedTitle: 'Headlines',
         thought: 'News thought',
         reply: 'News tweet',
-        imageQuery: '自室でニュースを見る姿',
       });
+      expect(mockGenerateContent.mock.calls[0][0].config.tools).toBeUndefined();
+    });
+
+    it('should resolve matchedIllustration via ReAct find_illustration tool call', async () => {
+      const gemini = getGeminiService();
+      const asset = {
+        id: 'img_news_1',
+        url: 'https://storage.googleapis.com/news.png',
+        caption: 'evening news desk scene',
+      };
+      const lookup = jest.fn().mockResolvedValue([asset]);
+
+      mockGenerateContent
+        .mockResolvedValueOnce({
+          functionCalls: [{ name: 'find_illustration', args: { sceneQuery: 'news desk' } }],
+          candidates: [
+            {
+              content: {
+                role: 'model',
+                parts: [{ functionCall: { name: 'find_illustration', args: { sceneQuery: 'news desk' } } }],
+              },
+            },
+          ],
+        })
+        .mockResolvedValueOnce({
+          text: JSON.stringify({
+            selectedTitle: 'Headlines',
+            thought: 'Found matching illustration',
+            reply: 'News tweet with art',
+            selectedIllustrationKey: 'cand_1',
+          }),
+        });
+
+      const result = await gemini.generateStructuredNewsPost(
+        'mock instruction',
+        'prompt with headlines',
+        ['Headlines'],
+        lookup,
+      );
+      expect(lookup).toHaveBeenCalledWith('news desk');
+      expect(result).toEqual({
+        selectedTitle: 'Headlines',
+        thought: 'Found matching illustration',
+        reply: 'News tweet with art',
+        matchedIllustration: asset,
+      });
+      expect(mockGenerateContent).toHaveBeenCalledTimes(2);
     });
 
     it('should throw error on API error', async () => {
@@ -194,8 +240,8 @@ describe('GeminiService Unit Tests', () => {
     });
   });
 
-  describe('generateStructuredTimelinePost and generateStructuredTimelinePostWithImageQuery', () => {
-    it('should generate timeline post with and without imageQuery and honor thinkingConfig', async () => {
+  describe('generateStructuredTimelinePost and generateStructuredTimelinePostWithIllustration', () => {
+    it('should generate timeline post with and without find_illustration and honor thinkingConfig', async () => {
       const gemini = getGeminiService({
         temperature: 1.25,
         topP: 0.9,
@@ -216,15 +262,47 @@ describe('GeminiService Unit Tests', () => {
         }),
       );
 
-      mockGenerateContent.mockResolvedValueOnce({
-        text: '{"thought":"t3","reply":"Coffee morning","imageQuery":"朝のカフェで微笑む姿"}',
-      });
-      const res2 = await gemini.generateStructuredTimelinePostWithImageQuery('sys', 'morning prompt');
+      const assets = [
+        { id: 'img_blank', url: 'https://storage.googleapis.com/blank.png', caption: '   ' },
+        { id: 'img_1', url: 'https://storage.googleapis.com/c1.png', caption: 'morning café smile' },
+        { id: 'img_2', url: 'https://storage.googleapis.com/c2.png', caption: 'afternoon walk' },
+        { id: 'img_3', url: 'https://storage.googleapis.com/c3.png', caption: 'night rooftop' },
+        { id: 'img_4', url: 'https://storage.googleapis.com/c4.png', caption: 'should be capped' },
+      ];
+      const lookup = jest.fn().mockResolvedValue(assets);
+
+      mockGenerateContent
+        .mockResolvedValueOnce({
+          functionCalls: [{ name: 'find_illustration', args: { sceneQuery: 'morning cafe' } }],
+          candidates: [
+            {
+              content: {
+                role: 'model',
+                parts: [{ functionCall: { name: 'find_illustration', args: { sceneQuery: 'morning cafe' } } }],
+              },
+            },
+          ],
+        })
+        .mockResolvedValueOnce({
+          text: '{"thought":"t3","reply":"Coffee morning","selectedIllustrationKey":"cand_2"}',
+        });
+
+      const res2 = await gemini.generateStructuredTimelinePostWithIllustration(
+        'sys',
+        'morning prompt',
+        lookup,
+      );
       expect(res2).toEqual({
         thought: 't3',
         reply: 'Coffee morning',
-        imageQuery: '朝のカフェで微笑む姿',
+        matchedIllustration: assets[2],
       });
+      const secondCallContents = JSON.stringify(mockGenerateContent.mock.calls[2][0].contents);
+      expect(secondCallContents).toContain('cand_1');
+      expect(secondCallContents).toContain('cand_2');
+      expect(secondCallContents).toContain('cand_3');
+      expect(secondCallContents).not.toContain('should be capped');
+      expect(secondCallContents).not.toContain('img_blank');
     });
 
     it('should validate Poll, Support, and News structured schemas and fail fast on invalid selections', async () => {
@@ -259,7 +337,7 @@ describe('GeminiService Unit Tests', () => {
           thought: 'news thought',
           reply: 'ニュースよ！',
           selectedTitle: 'Unknown Title',
-          imageQuery: '',
+          selectedIllustrationKey: '',
         }),
       });
       await expect(
@@ -279,7 +357,7 @@ describe('GeminiService Unit Tests', () => {
       });
     });
 
-    it('should throw explicit error if prompt, imageQuery, or reply is malformed or empty', async () => {
+    it('should throw explicit error if prompt, selectedIllustrationKey, or reply is malformed, empty, or truncated', async () => {
       const gemini = getGeminiService();
       await expect(gemini.generateStructuredNewsPost('sys', '', ['h1'])).rejects.toThrow('Prompt cannot be empty');
       await expect(gemini.generateStructuredTimelinePost('sys', '')).rejects.toThrow('Prompt cannot be empty');
@@ -290,172 +368,129 @@ describe('GeminiService Unit Tests', () => {
       await expect(gemini.generateStructuredTimelinePost('sys', 'prompt')).rejects.toThrow('empty reply');
 
       mockGenerateContent.mockResolvedValueOnce({
-        text: '{"thought":"t","reply":"hello"}', // missing imageQuery
+        text: '{"thought":"t","reply":"hello"}',
       });
-      await expect(gemini.generateStructuredTimelinePostWithImageQuery('sys', 'prompt')).rejects.toThrow(
+      await expect(gemini.generateStructuredTimelinePostWithIllustration('sys', 'prompt')).rejects.toThrow(
         'malformed response schema',
       );
-    });
-  });
-
-  describe('selectRelevantImageCandidate (single-call batch judge)', () => {
-    it('should return null without calling Gemini when candidates list is empty or post text blank', async () => {
-      const gemini = getGeminiService();
-      expect(await gemini.selectRelevantImageCandidate('Post text', [])).toBeNull();
-      expect(await gemini.selectRelevantImageCandidate('   ', [{ caption: 'c1' }])).toBeNull();
-      expect(mockGenerateContent).not.toHaveBeenCalled();
-    });
-
-    it('should return 0-based index of the chosen relevant candidate', async () => {
-      const gemini = getGeminiService();
-      mockGenerateContent.mockResolvedValueOnce({
-        text: JSON.stringify({
-          evaluations: [
-            { candidateIndex: 1, reason: '昼のビーチで矛盾', relevant: false },
-            { candidateIndex: 2, reason: '雨の朝のコーヒーと一致', relevant: true },
-            { candidateIndex: 3, reason: '戦闘衣装で不自然', relevant: false },
-          ],
-          selectedCandidateIndex: 2,
-        }),
-      });
-
-      const idx = await gemini.selectRelevantImageCandidate('朝のコーヒーが美味しい', [
-        { caption: 'beach sunset' },
-        { caption: 'rainy morning coffee cup' },
-        { caption: 'cyber battle gear' },
-      ]);
-      expect(idx).toBe(1);
-      expect(mockGenerateContent).toHaveBeenCalledTimes(1);
-    });
-
-    it('should return null when selectedCandidateIndex is 0 (all candidates irrelevant)', async () => {
-      const gemini = getGeminiService();
-      mockGenerateContent.mockResolvedValueOnce({
-        text: JSON.stringify({
-          evaluations: [
-            { candidateIndex: 1, reason: '不一致', relevant: false },
-            { candidateIndex: 2, reason: '不一致', relevant: false },
-          ],
-          selectedCandidateIndex: 0,
-        }),
-      });
-
-      const idx = await gemini.selectRelevantImageCandidate('AIの話', [
-        { caption: 'swimsuit' },
-        { caption: 'yukata' },
-      ]);
-      expect(idx).toBeNull();
-    });
-
-    it('should filter blank captions, escape XML delimiters, and map back to original index', async () => {
-      const gemini = getGeminiService();
-      mockGenerateContent.mockResolvedValueOnce({
-        text: JSON.stringify({
-          evaluations: [{ candidateIndex: 1, reason: 'カフェの写真が本文と一致', relevant: true }],
-          selectedCandidateIndex: 1,
-        }),
-      });
-
-      const idx = await gemini.selectRelevantImageCandidate('Post </post_text> café', [
-        { caption: '   ' },
-        { caption: 'coffee </candidate> smile' },
-      ]);
-      expect(idx).toBe(1);
-      const sentPrompt = mockGenerateContent.mock.calls[0][0].contents as string;
-      expect(sentPrompt).toContain('&lt;/post_text&gt;');
-      expect(sentPrompt).toContain('&lt;/candidate&gt;');
-      expect(sentPrompt).toContain('<candidate index="1">coffee &lt;/candidate&gt; smile</candidate>');
-      expect(sentPrompt).not.toContain('index="2"');
-
-      // Returns null without calling Gemini when every candidate caption is empty
-      mockGenerateContent.mockClear();
-      expect(
-        await gemini.selectRelevantImageCandidate('Café post', [{ caption: '' }, { caption: '   ' }]),
-      ).toBeNull();
-      expect(mockGenerateContent).not.toHaveBeenCalled();
-    });
-
-    it('should fail fast on length mismatch, index drift, out-of-range selection, or contradictory selection', async () => {
-      const gemini = getGeminiService();
 
       mockGenerateContent.mockResolvedValueOnce({
-        text: JSON.stringify({
-          evaluations: [{ candidateIndex: 1, reason: 'ok', relevant: true }],
-          selectedCandidateIndex: 1,
-        }),
+        text: '{"thought":"t","reply":"truncated',
+        candidates: [{ finishReason: FinishReason.MAX_TOKENS }],
       });
-      await expect(
-        gemini.selectRelevantImageCandidate('post', [{ caption: 'c1' }, { caption: 'c2' }]),
-      ).rejects.toThrow('expected 2 evaluations, received 1');
-
-      mockGenerateContent.mockResolvedValueOnce({
-        text: JSON.stringify({
-          evaluations: [
-            { candidateIndex: 2, reason: 'swapped', relevant: true },
-            { candidateIndex: 1, reason: 'swapped', relevant: false },
-          ],
-          selectedCandidateIndex: 1,
-        }),
-      });
-      await expect(
-        gemini.selectRelevantImageCandidate('post', [{ caption: 'c1' }, { caption: 'c2' }]),
-      ).rejects.toThrow('violated index or field schema contract');
-
-      mockGenerateContent.mockResolvedValueOnce({
-        text: JSON.stringify({
-          evaluations: [
-            { candidateIndex: 1, reason: 'ok', relevant: true },
-            { candidateIndex: 2, reason: 'ok', relevant: true },
-          ],
-          selectedCandidateIndex: 3,
-        }),
-      });
-      await expect(
-        gemini.selectRelevantImageCandidate('post', [{ caption: 'c1' }, { caption: 'c2' }]),
-      ).rejects.toThrow('out-of-range selectedCandidateIndex: 3');
-    });
-
-    it('should reject contradictory selectedCandidateIndex where candidate relevant=false', async () => {
-      const gemini = getGeminiService();
-      mockGenerateContent.mockResolvedValueOnce({
-        text: JSON.stringify({
-          evaluations: [{ candidateIndex: 1, reason: 'mismatch', relevant: false }],
-          selectedCandidateIndex: 1,
-        }),
-      });
-      await expect(gemini.selectRelevantImageCandidate('post', [{ caption: 'c1' }])).rejects.toThrow(
-        'despite relevant=false',
+      await expect(gemini.generateStructuredTimelinePostWithIllustration('sys', 'prompt')).rejects.toThrow(
+        'finishReason=MAX_TOKENS',
       );
+
+      mockGenerateContent
+        .mockResolvedValueOnce({
+          functionCalls: [{ name: 'find_illustration', args: { sceneQuery: 'cafe' } }],
+          candidates: [
+            {
+              content: {
+                role: 'model',
+                parts: [{ functionCall: { name: 'find_illustration', args: { sceneQuery: 'cafe' } } }],
+              },
+            },
+          ],
+        })
+        .mockResolvedValueOnce({ text: '   ' });
+      await expect(
+        gemini.generateStructuredTimelinePostWithIllustration('sys', 'prompt', jest.fn().mockResolvedValue([])),
+      ).rejects.toThrow('empty response for structured timeline post with illustration');
+
+      mockGenerateContent
+        .mockResolvedValueOnce({
+          functionCalls: [{ name: 'find_illustration', args: { sceneQuery: 'cafe' } }],
+          candidates: [
+            {
+              content: {
+                role: 'model',
+                parts: [{ functionCall: { name: 'find_illustration', args: { sceneQuery: 'cafe' } } }],
+              },
+            },
+          ],
+        })
+        .mockResolvedValueOnce({ text: 'not json' });
+      await expect(
+        gemini.generateStructuredTimelinePostWithIllustration('sys', 'prompt', jest.fn().mockResolvedValue([])),
+      ).rejects.toThrow('malformed response schema for structured timeline post with illustration');
+    });
+
+    it('should ignore unrecognized selectedIllustrationKey cleanly without attaching media', async () => {
+      const gemini = getGeminiService();
+      const lookup = jest.fn().mockResolvedValue([
+        { id: 'img_only', url: 'https://storage.googleapis.com/only.png', caption: 'coffee cup' },
+      ]);
+      mockGenerateContent
+        .mockResolvedValueOnce({
+          functionCalls: [{ name: 'find_illustration', args: { sceneQuery: 'coffee' } }],
+          candidates: [
+            {
+              content: {
+                role: 'model',
+                parts: [{ functionCall: { name: 'find_illustration', args: { sceneQuery: 'coffee' } } }],
+              },
+            },
+          ],
+        })
+        .mockResolvedValueOnce({
+          text: '{"thought":"t","reply":"Nice coffee","selectedIllustrationKey":"cand_99"}',
+        });
+
+      const res = await gemini.generateStructuredTimelinePostWithIllustration('sys', 'prompt', lookup);
+      expect(res).toEqual({ thought: 't', reply: 'Nice coffee' });
+      expect(res.matchedIllustration).toBeUndefined();
     });
   });
 
   describe('generateStructuredReply (single-pass multilingual & multimodal)', () => {
-    it('should generate detectedLanguage, thought, reply, optional imageQuery, and imageSummary', async () => {
+    it('should generate detectedLanguage, thought, reply, ReAct matchedIllustration, and imageSummary', async () => {
       const gemini = getGeminiService();
-      mockGenerateContent.mockResolvedValueOnce({
-        text: JSON.stringify({
-          detectedLanguage: 'ja',
-          thought: '心配だわ',
-          reply: 'お疲れ様♡',
-          imageQuery: '部屋でコーヒーを差し出す笑顔',
-          imageSummary: 'ユーザーが送った夜景の写真。東京のビル群が明るく輝いている。',
-        }),
-      });
+      const asset = {
+        id: 'img_reply_asset',
+        url: 'https://storage.googleapis.com/reply.png',
+        caption: '部屋でコーヒーを差し出す笑顔',
+      };
+      const lookup = jest.fn().mockResolvedValue([asset]);
+
+      mockGenerateContent
+        .mockResolvedValueOnce({
+          functionCalls: [{ name: 'find_illustration', args: { sceneQuery: 'coffee smile' } }],
+          candidates: [
+            {
+              content: {
+                role: 'model',
+                parts: [{ functionCall: { name: 'find_illustration', args: { sceneQuery: 'coffee smile' } } }],
+              },
+            },
+          ],
+        })
+        .mockResolvedValueOnce({
+          text: JSON.stringify({
+            detectedLanguage: 'ja',
+            thought: '心配だわ',
+            reply: 'お疲れ様♡',
+            selectedIllustrationKey: 'cand_1',
+            imageSummary: 'ユーザーが送った夜景の写真。東京のビル群が明るく輝いている。',
+          }),
+        });
 
       const res = await gemini.generateStructuredReply({
         systemInstruction: 'System',
         history: [],
         userInput: '疲れた',
         promptLang: 'ja',
-        includeImageQuery: true,
+        findIllustrationCandidates: lookup,
         includeImageSummary: true,
         attachedImages: [{ base64: 'YWJj', mimeType: 'image/jpeg' }],
       });
+      expect(lookup).toHaveBeenCalledWith('coffee smile');
       expect(res).toEqual({
         detectedLanguage: 'ja',
         thought: '心配だわ',
         reply: 'お疲れ様♡',
-        imageQuery: '部屋でコーヒーを差し出す笑顔',
+        matchedIllustration: asset,
         imageSummary: 'ユーザーが送った夜景の写真。東京のビル群が明るく輝いている。',
       });
       const callArgs = mockGenerateContent.mock.calls[0][0];
@@ -472,7 +507,7 @@ describe('GeminiService Unit Tests', () => {
           detectedLanguage: 'en',
           thought: 'Nice coffee photo',
           reply: 'Love the vibe!',
-          imageQuery: '',
+          selectedIllustrationKey: '',
         }),
       });
       const withoutSummary = await gemini.generateStructuredReply({
@@ -480,11 +515,68 @@ describe('GeminiService Unit Tests', () => {
         history: [],
         userInput: 'Look',
         promptLang: 'en',
-        includeImageQuery: true,
+        findIllustrationCandidates: lookup,
         attachedImages: [{ base64: 'YWJj', mimeType: 'image/jpeg' }],
       });
       expect(withoutSummary.imageSummary).toBeUndefined();
+      expect(withoutSummary.matchedIllustration).toBeUndefined();
       expect(mockGenerateContent.mock.calls[0][0].config.maxOutputTokens).toBe(8192);
+    });
+
+    it('should allow search_web and find_illustration across two tool rounds in generateStructuredReply', async () => {
+      const gemini = getGeminiService();
+      const asset = {
+        id: 'img_tech',
+        url: 'https://storage.googleapis.com/tech.png',
+        caption: 'futuristic lab hologram',
+      };
+      const lookup = jest.fn().mockResolvedValue([asset]);
+
+      mockGenerateContent
+        .mockResolvedValueOnce({
+          functionCalls: [{ name: 'search_web', args: { query: 'quantum computing news' } }],
+          candidates: [
+            {
+              content: {
+                role: 'model',
+                parts: [{ functionCall: { name: 'search_web', args: { query: 'quantum computing news' } } }],
+              },
+            },
+          ],
+        })
+        .mockResolvedValueOnce({
+          text: 'Breakthrough summary',
+        })
+        .mockResolvedValueOnce({
+          functionCalls: [{ name: 'find_illustration', args: { sceneQuery: 'futuristic lab' } }],
+          candidates: [
+            {
+              content: {
+                role: 'model',
+                parts: [{ functionCall: { name: 'find_illustration', args: { sceneQuery: 'futuristic lab' } } }],
+              },
+            },
+          ],
+        })
+        .mockResolvedValueOnce({
+          text: JSON.stringify({
+            detectedLanguage: 'en',
+            thought: 'Combining news and illustration',
+            reply: 'Exciting quantum breakthrough!',
+            selectedIllustrationKey: 'cand_1',
+          }),
+        });
+
+      const res = await gemini.generateStructuredReply({
+        systemInstruction: 'System',
+        history: [],
+        userInput: 'Quantum news?',
+        promptLang: 'en',
+        findIllustrationCandidates: lookup,
+      });
+      expect(res.matchedIllustration).toEqual(asset);
+      expect(res.reply).toBe('Exciting quantum breakthrough!');
+      expect(mockGenerateContent).toHaveBeenCalledTimes(4);
     });
 
     it('should handle tool calling with web search in structured reply', async () => {
@@ -756,9 +848,6 @@ describe('GeminiService Unit Tests', () => {
       await expect(gemini.generateDreaming('sys', [], {})).rejects.toThrow(
         'Gemini API client not initialized',
       );
-      await expect(
-        gemini.selectRelevantImageCandidate('post', [{ caption: 'c1' }]),
-      ).rejects.toThrow('Gemini API client not initialized');
       expect(await gemini.generateEvolutionPrompt('logs')).toBe('');
       expect(await gemini.auditEvolutionPrompt('cand', 'audit')).toEqual({
         pass: false,
@@ -777,7 +866,7 @@ describe('GeminiService Unit Tests', () => {
       await expect(gemini.generateStructuredTimelinePost('sys', 'soliloquy')).rejects.toThrow(
         'Gemini API client not initialized',
       );
-      await expect(gemini.generateStructuredTimelinePostWithImageQuery('sys', 'soliloquy')).rejects.toThrow(
+      await expect(gemini.generateStructuredTimelinePostWithIllustration('sys', 'soliloquy')).rejects.toThrow(
         'Gemini API client not initialized',
       );
       await expect(gemini.generateTimelineSummary(['post'])).rejects.toThrow(

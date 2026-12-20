@@ -170,7 +170,7 @@ describe('ProactiveAnniversaryUseCase Unit Tests', () => {
 
     expect(result.status).toBe('skipped');
     expect(result.reason).toBe('no_anniversaries');
-    expect(deps.gemini.generateStructuredTimelinePostWithImageQuery).not.toHaveBeenCalled();
+    expect(deps.gemini.generateStructuredTimelinePostWithIllustration).not.toHaveBeenCalled();
   });
 
   it('should select anniversary, generate post, and publish to X', async () => {
@@ -182,11 +182,17 @@ describe('ProactiveAnniversaryUseCase Unit Tests', () => {
       getAnniversaries: jest.fn().mockResolvedValue(mockItems),
     };
 
-    deps.gemini.generateStructuredTimelinePostWithImageQuery.mockResolvedValue({
+    deps.gemini.generateStructuredTimelinePostWithIllustration.mockResolvedValue({
       thought: 'クレバの日はビートに乗ってノリノリでいくわよ',
       reply: '今日はクレバの日ね！最高のリズムで心拍数あげてこ♡',
-      imageQuery: '音楽を楽しむ女性',
+      matchedIllustration: {
+        id: 'img_music_1',
+        url: 'https://storage.googleapis.com/music.png',
+        caption: '音楽を楽しむ姿',
+      },
     });
+    deps.storage.downloadImage.mockResolvedValue(Buffer.from('fake-img'));
+    deps.xApi.uploadMedia.mockResolvedValue('media_anni_1');
 
     const useCase = new ProactiveAnniversaryUseCase(deps, mockProvider);
     const result = await useCase.execute();
@@ -195,11 +201,18 @@ describe('ProactiveAnniversaryUseCase Unit Tests', () => {
     expect(result.anniversaryTitle).toBe('クレバの日');
     expect(result.post).toContain('今日はクレバの日ね！');
     expect(result.post).toContain('#全肯定AIレベッカ');
+    expect(result.attachedMedia).toBe(true);
+    expect(deps.gemini.generateStructuredTimelinePostWithIllustration).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.stringContaining('find_illustration'),
+      expect.any(Function),
+    );
     expect(deps.firestore.saveTimelinePost).toHaveBeenCalledWith(
       expect.objectContaining({
         postType: 'anniversary',
         anniversaryTitle: 'クレバの日',
         tweetId: 'tweet_anni_123',
+        assetId: 'img_music_1',
       }),
     );
   });

@@ -5,6 +5,7 @@ import {
 } from '@rebecca/prompt';
 import type { XApiUser } from '@rebecca/types';
 import { buildSystemPrompt } from '../../core/contextInjector';
+import { createBotIllustrationLookup } from '../../core/illustrationLookup.helpers';
 import { executePostPipeline } from '../../core/postPipeline';
 import { checkAndIncrementRateLimits } from '../../core/rateLimiter';
 import type { AppDependencies } from '../../types';
@@ -37,8 +38,8 @@ function shuffleArray<T>(items: readonly T[]): T[] {
 
 /**
  * Orchestrates proactive follower engagement outreach.
- * Passes raw sanitized profile bio and downloaded tweet images directly into a single-pass
- * multilingual generation call (`detectedLanguage`, `thought`, `reply`, `imageQuery`).
+ * Passes raw sanitized profile bio and downloaded tweet images into a multilingual generation
+ * call (`detectedLanguage`, `thought`, `reply`, optional ReAct `find_illustration` asset).
  */
 export class RandomEngagementUseCase {
   constructor(
@@ -158,7 +159,7 @@ export class RandomEngagementUseCase {
         userInput,
         promptLang,
         ...(attachedImages.length > 0 ? { attachedImages } : {}),
-        includeImageQuery: true,
+        findIllustrationCandidates: createBotIllustrationLookup(this.deps),
       });
 
       let finalText = structured.reply.trim();
@@ -173,14 +174,14 @@ export class RandomEngagementUseCase {
         userId: targetUser.id,
         detectedLanguage: structured.detectedLanguage,
         replyLength: finalText.length,
-        imageQuery: structured.imageQuery,
+        matchedAssetId: structured.matchedIllustration?.id,
       });
 
       await executePostPipeline(this.deps, {
         postType: 'random_engagement',
         text: finalText,
         thought,
-        imageQuery: structured.imageQuery,
+        matchedIllustration: structured.matchedIllustration,
       });
 
       await this.deps.firestore.updateLastListInteraction(targetUser.id);
@@ -244,7 +245,7 @@ Bio: ${safeDescription}
 ${tweetContext}
 ${hasAttachedImages ? '\n(Photo(s) are attached to the target tweet. React naturally to relevant visual details.)' : ''}
 
-Based on the context above, craft a spontaneous public mention greeting @${safeUsername} referencing their recent activity or post, along with a concise Japanese visual scene query ("imageQuery", or "" if no illustration fits).`;
+Based on the context above, craft a spontaneous public mention greeting @${safeUsername} referencing their recent activity or post. When attaching a matching character illustration enhances the mention, call \`find_illustration(sceneQuery)\` BEFORE finalizing (keep sceneQuery focused on setting, activity, pose, mood, and specific costume/cosplay/franchise/prop/location proper nouns while omitting default hair/eye color and persona name) and set "selectedIllustrationKey" to the matching returned key (or "" if none fits).`;
     }
 
     return `【ターゲットユーザー情報】
@@ -253,7 +254,7 @@ Based on the context above, craft a spontaneous public mention greeting @${safeU
 ${tweetContext}
 ${hasAttachedImages ? '\n（ターゲットの直近投稿には画像が添付されています。画像の要素も踏まえて自然に言及してください。）' : ''}
 
-上記を踏まえて、ターゲットユーザーの最近の活動や投稿内容に言及しつつ、不意打ちで話しかける独立したメンション投稿と、投稿に調和するイラスト検索用の日本語クエリ（imageQuery。画像が不要な場合は空文字 ""）を生成してください。`;
+上記を踏まえて、ターゲットユーザーの最近の活動や投稿内容に言及しつつ、不意打ちで話しかける独立したメンション投稿を生成してください。投稿に合うイラストを添えたい場合は最終JSON確定前に \`find_illustration(sceneQuery)\` を呼び出し（sceneQuery には場所・動作・ポーズ・雰囲気と具体的な衣装／コスプレ／作品名／小物／地名などの固有名詞を含め、デフォルトの髪色・瞳色・キャラ名は省くこと）、調和する候補があれば "selectedIllustrationKey" に該当キーを設定してください（不要・該当なしの場合は ""）。`;
   }
 
   /**

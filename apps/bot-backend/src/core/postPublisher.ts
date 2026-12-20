@@ -1,7 +1,7 @@
 /**
  * @fileoverview Unified publisher for X (Twitter) posts.
- * Embeds the single-pass `imageQuery`, retrieves top-3 vector illustration candidates,
- * selects the best match via a single batch judge call, uploads to X, and dispatches the tweet.
+ * Uploads an optional ReAct-selected illustration (`matchedIllustration`), dispatches the tweet,
+ * and updates its cooldown timestamp best-effort after publication.
  *
  * Database persistence is deliberately decoupled from this service; callers (use cases)
  * retain responsibility for persisting timeline posts or conversation logs.
@@ -30,12 +30,13 @@ export interface PublishPostOptions {
     options: string[];
     durationMinutes: number;
   };
-  /** Whether to search and attach a matching character illustration. Defaults to true. */
+  /** Whether to attach `matchedIllustration` when provided. Defaults to true. */
   attachImage?: boolean;
   /**
-   * Inline illustration scene query emitted during single-pass post generation (`""` omits image lookup).
+   * Verified illustration asset selected by the model during generation via ReAct `find_illustration`
+   * (omitted when no illustration was selected).
    */
-  imageQuery?: string;
+  matchedIllustration?: ImageDocWithId;
 }
 
 export interface PublishPostResult {
@@ -54,13 +55,13 @@ export interface PublishPostResult {
 }
 
 /**
- * Publishes a post to X with single-batch illustration matching from inline `imageQuery`.
+ * Publishes a post to X attaching an optional ReAct-selected illustration (`matchedIllustration`).
  *
  * @param deps - Injected application dependencies.
- * @param options - Post publication options including text, reply target, `imageQuery`, and attachment toggle.
+ * @param options - Post publication options including text, reply target, `matchedIllustration`, and attachment toggle.
  * @returns Publication result containing the tweet ID and attached media details.
  * @throws Error When X tweet publication (`xApi.tweet` / `xApi.replyToMention`) fails.
- * @remarks Fault-Isolation Contract: Optional illustration matching/download/upload failures and
+ * @remarks Fault-Isolation Contract: Optional illustration download/upload failures and
  *   post-tweet `updateImageLastUsed` cooldown writes are isolated so posts degrade gracefully to
  *   text-only and never trigger duplicate-tweet retries after X publication succeeds.
  */
@@ -68,55 +69,34 @@ export const publishPost = async (
   deps: AppDependencies,
   options: PublishPostOptions,
 ): Promise<PublishPostResult> => {
-  const { text, inReplyToTweetId, quoteTweetId, poll, attachImage = true, imageQuery } = options;
+  const {
+    text,
+    inReplyToTweetId,
+    quoteTweetId,
+    poll,
+    attachImage = true,
+    matchedIllustration,
+  } = options;
 
   const mediaIds: string[] = [];
   let bestImage: ImageDocWithId | null = null;
-  const trimmedQuery = imageQuery?.trim() ?? '';
   const effectiveAttachImage = attachImage && !poll;
 
-  if (effectiveAttachImage && trimmedQuery.length > 0) {
+  if (effectiveAttachImage && matchedIllustration) {
     try {
-      logger.info('[PostPublisher] Searching illustrations with inline query', {
-        imageQuery: trimmedQuery,
+      logger.info('[PostPublisher] Attaching ReAct-selected illustration', {
+        assetId: matchedIllustration.id,
       });
-      const queryVector = await deps.gemini.generateEmbedding(trimmedQuery);
-      if (!queryVector || queryVector.length === 0) {
-        logger.warn('[PostPublisher] Empty embedding for imageQuery; falling back to text-only');
+      const buffer = await deps.storage.downloadImage(matchedIllustration.url);
+      const mimeType = resolveImageUploadMimeType(matchedIllustration.url);
+
+      const mediaId = await deps.xApi.uploadMedia(buffer, mimeType);
+      if (mediaId) {
+        bestImage = matchedIllustration;
+        mediaIds.push(mediaId);
+        logger.info('[PostPublisher] Attached media ID', { mediaId });
       } else {
-        const candidates = await deps.firestore.findImagesByVector(queryVector, undefined, 3);
-
-        if (candidates.length > 0) {
-          const selectedIndex = await deps.gemini.selectRelevantImageCandidate(
-            text,
-            candidates.map((c) => ({ caption: c.caption })),
-          );
-
-          if (selectedIndex !== null) {
-            bestImage = candidates[selectedIndex];
-            logger.info('[PostPublisher] Image selected by single-batch judge', {
-              selectedIndex: selectedIndex + 1,
-              totalCandidates: candidates.length,
-              assetId: bestImage.id,
-            });
-
-            const buffer = await deps.storage.downloadImage(bestImage.url);
-            const mimeType = resolveImageUploadMimeType(bestImage.url);
-
-            const mediaId = await deps.xApi.uploadMedia(buffer, mimeType);
-            if (mediaId) {
-              mediaIds.push(mediaId);
-              logger.info('[PostPublisher] Attached media ID', { mediaId });
-            } else {
-              bestImage = null;
-              logger.warn('[PostPublisher] Media upload returned empty ID; falling back to text-only');
-            }
-          } else {
-            logger.info('[PostPublisher] All image candidates rejected by batch judge, falling back to text-only');
-          }
-        } else {
-          logger.info('[PostPublisher] No matching image found or all are in cooldown');
-        }
+        logger.warn('[PostPublisher] Media upload returned empty ID; falling back to text-only');
       }
     } catch (err) {
       bestImage = null;
@@ -133,7 +113,7 @@ export const publishPost = async (
       }
     }
   } else if (effectiveAttachImage) {
-    logger.info('[PostPublisher] No imageQuery provided, posting text-only');
+    logger.info('[PostPublisher] No illustration selected, posting text-only');
   }
 
   let tweetRes: { data?: { id?: string } };
