@@ -1068,26 +1068,33 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
       });
       const generateContent = jest
         .fn()
-        // 1) Round 1 of chat dialogue loop: triggers search_web tool
+        // 1) Single-round parallel Phase 1 dispatches both search_web and find_illustration together
         .mockResolvedValueOnce({
-          functionCalls: [{ name: 'search_web', args: { query: 'Tokyo weather' } }],
-          candidates: [{ content: { role: 'model', parts: [{ functionCall: { name: 'search_web' } }] } }],
-          usageMetadata: { promptTokenCount: 20, candidatesTokenCount: 5, totalTokenCount: 25 },
+          functionCalls: [
+            { name: 'search_web', args: { query: 'Tokyo weather' } },
+            { name: 'find_illustration', args: { sceneQuery: '晴れの屋外カフェで微笑む' } },
+          ],
+          candidates: [
+            {
+              content: {
+                role: 'model',
+                parts: [
+                  { functionCall: { name: 'search_web' } },
+                  { functionCall: { name: 'find_illustration' } },
+                ],
+              },
+            },
+          ],
+          usageMetadata: { promptTokenCount: 20, candidatesTokenCount: 11, totalTokenCount: 31 },
         })
-        // 2) executeWebSearch Google Search grounding call
+        // 2) executeWebSearch Google Search grounding call (runs concurrently with find_illustration)
         .mockResolvedValueOnce({ text: 'Clear skies 18C in Tokyo.' })
-        // 3) Round 2 invokes find_illustration tool
-        .mockResolvedValueOnce({
-          functionCalls: [{ name: 'find_illustration', args: { sceneQuery: '晴れの屋外カフェで微笑む' } }],
-          candidates: [{ content: { role: 'model', parts: [{ functionCall: { name: 'find_illustration' } }] } }],
-          usageMetadata: { promptTokenCount: 25, candidatesTokenCount: 6, totalTokenCount: 31 },
-        })
-        // 4) Round 3 synthesis structured JSON reply including emotion & selectedIllustrationKey
+        // 3) Phase 2 full-context synthesis structured JSON reply including emotion & selectedIllustrationKey
         .mockResolvedValueOnce({
           text: '{"thought":"warm reply after checking forecast and illustration","reply":"東京は18℃で晴れみたいだよ！","emotion":"EXCITED","selectedIllustrationKey":"cand_1"}',
           usageMetadata: { promptTokenCount: 30, candidatesTokenCount: 15, totalTokenCount: 45 },
         })
-        // 5) Dreaming synthesis JSON response
+        // 4) Dreaming synthesis JSON response
         .mockResolvedValueOnce({
           text: '{"attributes":["Tokyo"],"preferences":["City Pop","Weather"],"concerns":[],"important_memories":[]}',
         });
@@ -1158,10 +1165,10 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
         imageUrl: 'gs://example-bucket/images/sunny.png',
         caption: '晴れの屋外カフェで微笑む',
       });
-      expect(reply.tokenUsage.totalTokens).toBe(101);
+      expect(reply.tokenUsage.totalTokens).toBe(76);
       expect(illustrationLookup).toHaveBeenCalledWith('晴れの屋外カフェで微笑む');
 
-      // Verify Two-Phase ReAct: Phase 1 uses MINIMAL thinking without responseSchema, Phase 2 uses MEDIUM + enum-constrained selectedIllustrationKey
+      // Verify compact single-round parallel Phase 1 + full-context Phase 2 synthesis (no wasted Round 2)
       const toolRoundCallConfig = generateContent.mock.calls[0][0].config;
       expect(generateContent.mock.calls[0][0].model).toBe('gemini-3.5-flash-lite');
       expect(generateContent.mock.calls[1][0].model).toBe('gemini-3.1-flash-lite');
@@ -1170,9 +1177,13 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
       expect(toolRoundCallConfig.responseMimeType).toBeUndefined();
       expect(toolRoundCallConfig.thinkingConfig).toEqual({ thinkingLevel: ThinkingLevel.MINIMAL });
       expect(toolRoundCallConfig.maxOutputTokens).toBe(256);
-      const synthesisCallConfig = generateContent.mock.calls[3][0].config;
+      expect(String(toolRoundCallConfig.systemInstruction)).toContain('[Tool Dispatch Phase]');
+      expect(String(toolRoundCallConfig.systemInstruction)).not.toContain('Espresso lover');
+      expect(String(toolRoundCallConfig.systemInstruction)).not.toContain('Dynamic Few-Shot');
+      const synthesisCallConfig = generateContent.mock.calls[2][0].config;
       expect(synthesisCallConfig.responseMimeType).toBe('application/json');
       expect(synthesisCallConfig.thinkingConfig).toEqual({ thinkingLevel: ThinkingLevel.MEDIUM });
+      expect(String(synthesisCallConfig.systemInstruction)).toContain('Espresso lover');
       expect(synthesisCallConfig.responseSchema.properties.emotion.description).toBe(
         buildLoungeEmotionSchemaDescription(),
       );
@@ -1189,6 +1200,106 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
         'emotion',
         'selectedIllustrationKey',
       ]);
+
+      // Verify compact Phase 1 strips thought/imageCaption & injects cooldown while Phase 2 keeps full history
+      const pacingGenerateContent = jest
+        .fn()
+        .mockResolvedValueOnce({
+          text: 'NO_TOOL',
+          usageMetadata: { promptTokenCount: 15, candidatesTokenCount: 2, totalTokenCount: 17 },
+        })
+        .mockResolvedValueOnce({
+          text: '{"thought":"kept warm","reply":"いい写真ね！","emotion":"HAPPY","imageSummary":"展示会場の看板写真。"}',
+          usageMetadata: { promptTokenCount: 40, candidatesTokenCount: 10, totalTokenCount: 50 },
+        });
+      const pacingAdapter = new GeminiLoungeAiAdapter(
+        {
+          apiKey: 'test-gemini-key',
+          chatModel: 'gemini-3.5-flash-lite',
+          searchModel: 'gemini-3.1-flash-lite',
+          dreamingModel: 'gemini-3.1-flash-lite',
+          embeddingModel: 'gemini-embedding-2',
+          thinkingLevel: 'MEDIUM',
+          maxOutputTokens: 2048,
+          activePersonaId: 'rebecca',
+        },
+        { models: { embedContent, generateContent: pacingGenerateContent } } as unknown as GoogleGenAI,
+      );
+      await pacingAdapter.generateReply({
+        uid: 'uid_pacing_1',
+        session: mockSession,
+        userPrompt: 'どうかな？',
+        responseLanguage: 'ja',
+        userTimezone: 'Asia/Tokyo',
+        allowWebSearch: false,
+        findIllustrationCandidates: illustrationLookup,
+        attachedImage: { base64: 'dGVzdA==', mimeType: 'image/webp' },
+        privateMemory: {
+          coreProfile: {},
+          recentRawMessages: [
+            {
+              id: 'pm_1',
+              sessionId: 'uid_pacing_1',
+              uid: 'uid_pacing_1',
+              role: 'USER',
+              content: '前回の質問',
+              emotion: 'NEUTRAL',
+              createdAt: '2026-11-24T00:00:00.000Z',
+            },
+            {
+              id: 'pm_2',
+              sessionId: 'uid_pacing_1',
+              uid: 'uid_pacing_1',
+              role: 'ASSISTANT',
+              content: '前回の返答',
+              thought: 'SECRET_INNER_THOUGHT_FOR_SYNTHESIS',
+              emotion: 'HAPPY',
+              imageAssetId: 'img_recent_1',
+              imageCaption: 'ARCHIVAL_CAPTION_FOR_SYNTHESIS',
+              createdAt: '2026-11-24T00:00:01.000Z',
+            },
+          ],
+          vectorMemories: [],
+        },
+        publicXMemory: null,
+      });
+      const toolDispatchCall = pacingGenerateContent.mock.calls[0][0];
+      const synthesisCall = pacingGenerateContent.mock.calls[1][0];
+      expect(String(toolDispatchCall.config.systemInstruction)).toContain(
+        'SUPPRESSED this turn because the user shared an image',
+      );
+      const toolDispatchSerialized = JSON.stringify(toolDispatchCall.contents);
+      const synthesisSerialized = JSON.stringify(synthesisCall.contents);
+      expect(toolDispatchSerialized).not.toContain('SECRET_INNER_THOUGHT_FOR_SYNTHESIS');
+      expect(toolDispatchSerialized).not.toContain('ARCHIVAL_CAPTION_FOR_SYNTHESIS');
+      expect(toolDispatchSerialized).not.toContain('dGVzdA==');
+      expect(synthesisSerialized).toContain('SECRET_INNER_THOUGHT_FOR_SYNTHESIS');
+      expect(synthesisSerialized).toContain('ARCHIVAL_CAPTION_FOR_SYNTHESIS');
+      expect(synthesisSerialized).toContain('dGVzdA==');
+
+      // When allowWebSearch=true, attachedImage IS retained in Phase 1 so search_web can inspect it.
+      pacingGenerateContent
+        .mockResolvedValueOnce({
+          text: 'NO_TOOL',
+          usageMetadata: { promptTokenCount: 15, candidatesTokenCount: 2, totalTokenCount: 17 },
+        })
+        .mockResolvedValueOnce({
+          text: '{"thought":"checked photo","reply":"素敵ね！","emotion":"HAPPY","imageSummary":"展示会場の写真。"}',
+          usageMetadata: { promptTokenCount: 40, candidatesTokenCount: 10, totalTokenCount: 50 },
+        });
+      await pacingAdapter.generateReply({
+        uid: 'uid_pacing_2',
+        session: mockSession,
+        userPrompt: 'これ何の展示会？',
+        responseLanguage: 'ja',
+        userTimezone: 'Asia/Tokyo',
+        allowWebSearch: true,
+        findIllustrationCandidates: illustrationLookup,
+        attachedImage: { base64: 'dGVzdA==', mimeType: 'image/webp' },
+        privateMemory: { coreProfile: {}, recentRawMessages: [], vectorMemories: [] },
+        publicXMemory: null,
+      });
+      expect(JSON.stringify(pacingGenerateContent.mock.calls[2][0].contents)).toContain('dGVzdA==');
 
       // LocalEmulatorLoungeAiAdapter: neutral, character-agnostic, no regex heuristics
       const localAi = new LocalEmulatorLoungeAiAdapter();
@@ -1252,7 +1363,7 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
       expect(batchRes.body.processedUsers).toBe(1);
       const updatedUser = (await cols.loungeUsers.doc('uid_dream_1').get()).data()!;
       expect((updatedUser.coreProfile as { preferences?: string[] })?.preferences).toContain('City Pop');
-      expect(generateContent.mock.calls[4][0].model).toBe('gemini-3.1-flash-lite');
+      expect(generateContent.mock.calls[3][0].model).toBe('gemini-3.1-flash-lite');
 
       // Phase 1 NO_TOOL transitions cleanly to Phase 2 synthesis without selectedIllustrationKey; Dreaming fail-fast throws on malformed JSON
       generateContent

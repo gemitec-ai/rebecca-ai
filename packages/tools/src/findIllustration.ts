@@ -85,7 +85,8 @@ export const createFindIllustrationTool = (
       : (sceneQuery: string) => provider.findCandidates(sceneQuery);
 
   let callCount = 0;
-  let lastCandidates: ReadonlyArray<FindIllustrationCandidate> = [];
+  let lastResolvedCandidates: ReadonlyArray<FindIllustrationCandidate> = [];
+  let inFlightLookupPromise: Promise<ReadonlyArray<FindIllustrationCandidate>> | null = null;
 
   return {
     declaration: FIND_ILLUSTRATION_TOOL_DECLARATION,
@@ -97,16 +98,29 @@ export const createFindIllustrationTool = (
       }
 
       if (callCount >= maxCalls) {
-        return { status: 'ALREADY_SEARCHED', candidates: [...lastCandidates] };
+        const cached = inFlightLookupPromise
+          ? await inFlightLookupPromise
+          : lastResolvedCandidates;
+        return { status: 'ALREADY_SEARCHED', candidates: [...cached] };
       }
 
       callCount += 1;
-      const candidates = await executeLookup(sceneQuery);
-      lastCandidates = candidates.slice(0, MAX_FIND_ILLUSTRATION_CANDIDATES);
-      if (lastCandidates.length === 0) {
-        return { status: 'NONE', candidates: [] };
+      const pendingLookup = executeLookup(sceneQuery).then((candidates) =>
+        candidates.slice(0, MAX_FIND_ILLUSTRATION_CANDIDATES),
+      );
+      inFlightLookupPromise = pendingLookup;
+      try {
+        const resolvedCandidates = await pendingLookup;
+        lastResolvedCandidates = resolvedCandidates;
+        if (resolvedCandidates.length === 0) {
+          return { status: 'NONE', candidates: [] };
+        }
+        return { status: 'FOUND', candidates: [...resolvedCandidates] };
+      } finally {
+        if (inFlightLookupPromise === pendingLookup) {
+          inFlightLookupPromise = null;
+        }
       }
-      return { status: 'FOUND', candidates: [...lastCandidates] };
     },
   };
 };

@@ -134,4 +134,71 @@ describe('createFindIllustrationTool', () => {
       createFindIllustrationTool(async () => [], { maxCalls: Number.MAX_SAFE_INTEGER + 1 }),
     ).toThrow('maxCalls must be a positive integer');
   });
+
+  it('awaits the in-flight lookup for concurrent duplicate calls and avoids caching rejections', async () => {
+    const resolvedCandidates: FindIllustrationCandidate[] = [
+      { key: 'cand_1', caption: '夕暮れのカフェテラス' },
+    ];
+    let resolveLookup!: (items: ReadonlyArray<FindIllustrationCandidate>) => void;
+    const lookup = jest.fn(
+      () =>
+        new Promise<ReadonlyArray<FindIllustrationCandidate>>((resolve) => {
+          resolveLookup = resolve;
+        }),
+    );
+    const tool = createFindIllustrationTool(lookup);
+
+    const call1 = tool.execute({ sceneQuery: 'カフェテラス' });
+    const call2 = tool.execute({ sceneQuery: '夕暮れの喫茶店' });
+    resolveLookup(resolvedCandidates);
+
+    const [first, second] = await Promise.all([call1, call2]);
+    expect(lookup).toHaveBeenCalledTimes(1);
+    expect(first).toEqual({ status: 'FOUND', candidates: resolvedCandidates });
+    expect(second).toEqual({ status: 'ALREADY_SEARCHED', candidates: resolvedCandidates });
+
+    const failingLookup = jest.fn(async () => {
+      throw new Error('Vector store unavailable');
+    });
+    const failingTool = createFindIllustrationTool(failingLookup);
+    const [fail1, fail2] = await Promise.allSettled([
+      failingTool.execute({ sceneQuery: 'fail1' }),
+      failingTool.execute({ sceneQuery: 'fail2' }),
+    ]);
+    expect(failingLookup).toHaveBeenCalledTimes(1);
+    expect(fail1.status).toBe('rejected');
+    expect(fail2.status).toBe('rejected');
+    if (fail1.status === 'rejected') {
+      expect(fail1.reason).toBeInstanceOf(Error);
+      expect((fail1.reason as Error).message).toBe('Vector store unavailable');
+    }
+    if (fail2.status === 'rejected') {
+      expect(fail2.reason).toBeInstanceOf(Error);
+      expect((fail2.reason as Error).message).toBe('Vector store unavailable');
+    }
+    // Subsequent call after rejection returns empty ALREADY_SEARCHED without crashing.
+    expect(await failingTool.execute({ sceneQuery: 'after-fail' })).toEqual({
+      status: 'ALREADY_SEARCHED',
+      candidates: [],
+    });
+
+    // Under maxCalls=2, a failing 2nd lookup must NOT clobber Call 1's cached candidates.
+    const partialLookup = jest
+      .fn<Promise<FindIllustrationCandidate[]>, [string]>()
+      .mockResolvedValueOnce([{ key: 'cand_1', caption: 'valid cached scene' }])
+      .mockRejectedValueOnce(new Error('Transient failure'));
+    const partialTool = createFindIllustrationTool(partialLookup, { maxCalls: 2 });
+    expect(await partialTool.execute({ sceneQuery: 'first' })).toEqual({
+      status: 'FOUND',
+      candidates: [{ key: 'cand_1', caption: 'valid cached scene' }],
+    });
+    await expect(partialTool.execute({ sceneQuery: 'second' })).rejects.toThrow(
+      'Transient failure',
+    );
+    expect(await partialTool.execute({ sceneQuery: 'third' })).toEqual({
+      status: 'ALREADY_SEARCHED',
+      candidates: [{ key: 'cand_1', caption: 'valid cached scene' }],
+    });
+    expect(partialLookup).toHaveBeenCalledTimes(2);
+  });
 });

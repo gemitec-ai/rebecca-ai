@@ -48,7 +48,7 @@ export function buildLoungeSynthesisReminder(
       ? 'Inner Thought ("thought"), Reply ("reply"), "emotion", and "selectedIllustrationKey"'
       : 'Inner Thought ("thought"), Reply ("reply"), and "emotion"';
     const illustrationRule = hasIllustrationCandidates
-      ? ' Set "selectedIllustrationKey" strictly to an opaque key returned by find_illustration during this turn (e.g., "cand_1") when attaching that illustration naturally fits; otherwise output "NONE".'
+      ? ' Set "selectedIllustrationKey" to an opaque key returned by find_illustration during this turn (e.g., "cand_1") when either (a) the user requested that illustration/scene/outfit and the candidate matches it, or (b) on an unrequested turn, its caption strongly and concretely matches the exact scene of your reply. Otherwise default to "NONE" if only loosely related.'
       : '';
     return `Synthesize your final response strictly as JSON containing ${schemaFields}. Use Inner Thought ("thought") first to read the user's subtext, check recent turns to avoid repeating phrasing, premature soothing, or consecutive "♡" endings, and plan natural back-and-forth pacing before writing Reply ("reply"). Select the matching avatar expression for "emotion".${illustrationRule} MANDATORY LANGUAGE LOCK: Write both "thought" and "reply" exclusively in ${languageLabel} (${responseLanguage}), ignoring the language of user input.`;
   }
@@ -58,7 +58,7 @@ export function buildLoungeSynthesisReminder(
     ? 'Inner Thought ("thought"), Reply ("reply"), "emotion", and "selectedIllustrationKey"'
     : 'Inner Thought ("thought"), Reply ("reply"), and "emotion"';
   const emotionAndIllustrationRule = hasIllustrationCandidates
-    ? 'Select the matching avatar expression for "emotion", and set "selectedIllustrationKey" strictly to an opaque key returned by find_illustration during this turn (e.g., "cand_1") when attaching that illustration naturally fits (otherwise output "NONE").'
+    ? 'Select the matching avatar expression for "emotion", and set "selectedIllustrationKey" to an opaque key returned by find_illustration during this turn (e.g., "cand_1") when either (a) the user requested that illustration/scene/outfit and the candidate matches it, or (b) on an unrequested turn, its caption strongly and concretely matches the exact scene of your reply (otherwise default to "NONE" if only loosely related).'
     : 'Select the matching avatar expression for "emotion".';
   const parts = [
     `Synthesize your final response strictly as JSON containing ${schemaFields}.`,
@@ -126,5 +126,5 @@ export function buildLoungeEmotionSchemaDescription(): string {
  * from opaque keys returned by `find_illustration` during the current turn.
  */
 export function buildLoungeSelectedIllustrationKeySchemaDescription(): string {
-  return 'Opaque candidate key returned by find_illustration during this turn (e.g., "cand_1") when displaying that matching illustration fits naturally; output "NONE" when no candidate fits.';
+  return 'Set an opaque candidate key returned by find_illustration during this turn (e.g., "cand_1") when it matches a user request for that scene/outfit OR strongly and concretely matches an unrequested vivid scene in your reply; otherwise default to "NONE".';
 }
