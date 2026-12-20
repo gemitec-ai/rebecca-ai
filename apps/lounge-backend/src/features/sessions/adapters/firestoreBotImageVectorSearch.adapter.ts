@@ -39,7 +39,7 @@ export class FirestoreBotImageVectorSearchAdapter implements IBotImageAssetSearc
         .findNearest({
           vectorField: 'embedding',
           queryVector: FieldValue.vector(queryVector),
-          limit: Math.min(100, Math.max(6, limit + excludeAssetIds.size)),
+          limit: Math.min(100, Math.max(30, limit + excludeAssetIds.size)),
           distanceMeasure: 'COSINE',
           distanceResultField: 'vectorDistance',
         })

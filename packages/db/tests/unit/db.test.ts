@@ -1057,10 +1057,11 @@ describe('@rebecca/db Unit Tests', () => {
       };
       const rawIllustratedMsg = loungeMessageConverter.toFirestore(illustratedAssistantMsg);
       expect(rawIllustratedMsg['imageCaption']).toBe(illustratedAssistantMsg.imageCaption);
-      const roundTripIllustrated = loungeMessageConverter.fromFirestore({
+      const illustratedSnap = {
         id: 'msg_004',
         data: () => rawIllustratedMsg,
-      } as any);
+      } as unknown as Parameters<typeof loungeMessageConverter.fromFirestore>[0];
+      const roundTripIllustrated = loungeMessageConverter.fromFirestore(illustratedSnap);
       expect(roundTripIllustrated).toEqual(illustratedAssistantMsg);
       const publicIllustratedMsg = toPublicLoungeMessage(roundTripIllustrated);
       expect(publicIllustratedMsg.imageAssetId).toBe('img_004');

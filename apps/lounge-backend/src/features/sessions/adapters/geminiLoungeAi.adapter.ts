@@ -37,7 +37,6 @@ import {
   type LoungeTokenUsage,
   type UserCoreProfile,
 } from '@rebecca/types';
-import type { LoungeThinkingLevel } from '../../../config/loungeConfig';
 import { loungeLogger, toSingleLineLog } from '../../../utils/logger';
 import {
   buildLoungeEmotionSchemaDescription,
@@ -52,6 +51,7 @@ import type {
   ILoungeEmbeddingPort,
   LoungeChatPipelineInput,
   LoungeChatPipelineOutput,
+  LoungeThinkingLevel,
   MatchedBotImageAsset,
 } from '../ports/loungeAi.port';
 import { executeWithGeminiRetry } from './geminiRetry.helpers';
@@ -527,11 +527,14 @@ export class GeminiLoungeAiAdapter
             const matchedAssets = await illustrationLookup(sceneQuery);
             const exposed: FindIllustrationCandidate[] = [];
             for (const asset of matchedAssets) {
+              if (exposed.length >= 3) {
+                break;
+              }
               const sanitizedCaption = sanitizeUntrustedPromptText(asset.caption, 260);
               if (!sanitizedCaption) {
                 continue;
               }
-              const key = `cand_${exposed.length + 1}`;
+              const key = `cand_${candidateMap.size + 1}`;
               candidateMap.set(key, asset);
               exposed.push({ key, caption: sanitizedCaption });
             }

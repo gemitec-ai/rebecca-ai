@@ -7,6 +7,9 @@ import type {
   LoungeTokenUsage,
 } from '@rebecca/types';
 
+/** Allowed Gemini thinking budget levels for Private Lounge dialogue synthesis. */
+export type LoungeThinkingLevel = 'MINIMAL' | 'LOW' | 'MEDIUM' | 'HIGH';
+
 /**
  * Hexagonal port for computing dense text embedding vectors used to retrieve both
  * isolated `lounge_rag_memories` and read-only Public X `rag_memories`.

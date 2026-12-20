@@ -3,6 +3,9 @@ import type { ToolDeclaration, ToolDefinition } from './webSearch';
 /** Canonical function name for the shared character illustration lookup tool. */
 export const FIND_ILLUSTRATION_TOOL_NAME = 'find_illustration';
 
+/** Maximum number of candidate illustrations exposed per tool response. */
+export const MAX_FIND_ILLUSTRATION_CANDIDATES = 3;
+
 /**
  * Candidate illustration exposed to the LLM using an opaque turn-scoped key
  * (preventing arbitrary asset ID fabrication or injection).
@@ -99,7 +102,7 @@ export const createFindIllustrationTool = (
 
       callCount += 1;
       const candidates = await executeLookup(sceneQuery);
-      lastCandidates = [...candidates];
+      lastCandidates = candidates.slice(0, MAX_FIND_ILLUSTRATION_CANDIDATES);
       if (lastCandidates.length === 0) {
         return { status: 'NONE', candidates: [] };
       }

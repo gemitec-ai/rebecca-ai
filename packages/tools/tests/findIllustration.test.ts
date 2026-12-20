@@ -28,6 +28,23 @@ describe('createFindIllustrationTool', () => {
     });
   });
 
+  it('caps exposed candidates strictly to 3 items', async () => {
+    const tool = createFindIllustrationTool(async () => [
+      { key: 'cand_1', caption: 'c1' },
+      { key: 'cand_2', caption: 'c2' },
+      { key: 'cand_3', caption: 'c3' },
+      { key: 'cand_4', caption: 'c4' },
+    ]);
+    expect(await tool.execute({ sceneQuery: 'cafe' })).toEqual({
+      status: 'FOUND',
+      candidates: [
+        { key: 'cand_1', caption: 'c1' },
+        { key: 'cand_2', caption: 'c2' },
+        { key: 'cand_3', caption: 'c3' },
+      ],
+    });
+  });
+
   it('supports provider objects and returns NONE when no candidates match', async () => {
     const provider: IFindIllustrationProvider = {
       findCandidates: jest.fn(async () => []),
@@ -37,6 +54,11 @@ describe('createFindIllustrationTool', () => {
     const result = await tool.execute({ sceneQuery: '夕暮れのバス車内' });
     expect(provider.findCandidates).toHaveBeenCalledWith('夕暮れのバス車内');
     expect(result).toEqual({ status: 'NONE', candidates: [] });
+    expect(await tool.execute({ sceneQuery: '別クエリ' })).toEqual({
+      status: 'ALREADY_SEARCHED',
+      candidates: [],
+    });
+    expect(provider.findCandidates).toHaveBeenCalledTimes(1);
   });
 
   it('returns INVALID_QUERY without invoking provider on missing or whitespace-only sceneQuery', async () => {
@@ -102,5 +124,14 @@ describe('createFindIllustrationTool', () => {
     expect(() => createFindIllustrationTool(async () => [], { maxCalls: 1.5 })).toThrow(
       'maxCalls must be a positive integer',
     );
+    expect(() => createFindIllustrationTool(async () => [], { maxCalls: Number.NaN })).toThrow(
+      'maxCalls must be a positive integer',
+    );
+    expect(() =>
+      createFindIllustrationTool(async () => [], { maxCalls: Number.POSITIVE_INFINITY }),
+    ).toThrow('maxCalls must be a positive integer');
+    expect(() =>
+      createFindIllustrationTool(async () => [], { maxCalls: Number.MAX_SAFE_INTEGER + 1 }),
+    ).toThrow('maxCalls must be a positive integer');
   });
 });

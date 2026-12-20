@@ -64,7 +64,10 @@ import {
   type AppendLoungeMessagePairInput,
   type ILoungeSessionRepository,
 } from '../../src/features/sessions/repositories/loungeSession.repository';
-import { LoungeSessionUseCase } from '../../src/features/sessions/usecases/loungeSession.usecase';
+import {
+  LoungeSessionUseCase,
+  sliceRecentMessagesByCharBudget,
+} from '../../src/features/sessions/usecases/loungeSession.usecase';
 import {
   MAX_LOUNGE_MESSAGE_LENGTH,
   parseAndValidateSendMessageRequest,
@@ -142,6 +145,7 @@ function buildFakeDeps(
     tokenUid?: string;
     tokenXUserId?: string;
     failImageSearch?: boolean;
+    failImageSearchUpstream?: boolean;
     failAppendMessage?: boolean;
     failUnlockGallery?: boolean;
     failIncrementSearch?: boolean;
@@ -641,7 +645,12 @@ function buildFakeDeps(
       pipelineCallCount += 1;
       lastPipelineInput = input;
       let matchedIllustration: MatchedBotImageAsset | undefined;
-      if (input.findIllustrationCandidates && (overrides.matchedImage || overrides.failImageSearch === true)) {
+      if (
+        input.findIllustrationCandidates &&
+        (overrides.matchedImage ||
+          overrides.failImageSearch === true ||
+          overrides.failImageSearchUpstream === true)
+      ) {
         const found = await input.findIllustrationCandidates('evening coffee lounge');
         matchedIllustration = found[0];
       }
@@ -658,6 +667,9 @@ function buildFakeDeps(
 
   const botImageSearchPort: IBotImageAssetSearchPort = {
     async findCandidateImages() {
+      if (overrides.failImageSearchUpstream) {
+        throw new LoungeUpstreamUnavailableError('Vector rate limited', 429);
+      }
       if (overrides.failImageSearch) {
         throw new Error('Vector image search temporarily unavailable');
       }
@@ -1461,6 +1473,29 @@ describe('Rebecca Private Lounge BFF Architecture', () => {
         .send({ content: 'hello' }),
     ).resolves.toMatchObject({ status: 500 });
     expect(imageFailDeps.getSubscription()?.remainingChatTurns).toBe(24);
+
+    // Transient LoungeUpstreamUnavailableError during find_illustration isolates cleanly and preserves reply
+    const upstreamFailDeps = buildFakeDeps({ failImageSearchUpstream: true });
+    const upstreamRes = await request(createLoungeApp(upstreamFailDeps.deps))
+      .post('/api/v1/lounge/session/messages')
+      .set('Authorization', 'Bearer valid-token')
+      .send({ content: 'coffee illustration please' });
+    expect(upstreamRes.status).toBe(201);
+    expect(upstreamRes.body.assistantMessage.content).toBe(
+      'えっ、ほんと！？それすごく嬉しいじゃん！',
+    );
+    expect(upstreamRes.body.assistantMessage.imageAssetId).toBeUndefined();
+    expect(upstreamFailDeps.getSubscription()?.remainingChatTurns).toBe(23);
+
+    // sliceRecentMessagesByCharBudget accounts for assistant imageCaption length
+    const sliced = sliceRecentMessagesByCharBudget(
+      [
+        { content: 'older', imageCaption: 'x'.repeat(30) },
+        { content: 'newer', imageCaption: 'y'.repeat(20) },
+      ],
+      40,
+    );
+    expect(sliced).toEqual([{ content: 'newer', imageCaption: 'y'.repeat(20) }]);
 
     const appendFailDeps = buildFakeDeps({ failAppendMessage: true });
     await expect(

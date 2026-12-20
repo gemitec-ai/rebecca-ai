@@ -13,7 +13,10 @@ import {
   DEFAULT_TRUSTED_GEO_HEADER,
   type TrustedGeoHeaderName,
 } from '../utils/clientGeo';
+import type { LoungeThinkingLevel } from '../features/sessions/ports/loungeAi.port';
 import type { TrialHmacKeyring } from '../utils/trialGrantHmac';
+
+export type { LoungeThinkingLevel };
 
 const LIVE_STRIPE_KEY_PREFIXES = ['sk_live_', 'rk_live_', 'pk_live_'] as const;
 const TEST_STRIPE_KEY_PREFIXES = ['sk_test_', 'rk_test_', 'pk_test_'] as const;
@@ -90,9 +93,6 @@ function parsePositiveIntEnv(
   }
   return maxValue !== undefined ? Math.min(parsed, maxValue) : parsed;
 }
-
-/** Allowed Gemini thinking budget levels for Private Lounge dialogue synthesis. */
-export type LoungeThinkingLevel = 'MINIMAL' | 'LOW' | 'MEDIUM' | 'HIGH';
 
 const ALLOWED_THINKING_LEVELS: readonly LoungeThinkingLevel[] = [
   'MINIMAL',

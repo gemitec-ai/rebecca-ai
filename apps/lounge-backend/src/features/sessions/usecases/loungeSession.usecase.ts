@@ -43,7 +43,7 @@ import type {
 import type { ILoungeSessionRepository } from '../repositories/loungeSession.repository';
 import { parseAndValidateSendMessageRequest } from '../validators/loungeSession.validator';
 
-/** Maximum total character budget of raw conversation history (including attachment summaries) injected into Gemini Flash-Lite. */
+/** Maximum total character budget of raw conversation history (including attachment summaries and displayed illustration captions) injected into Gemini Flash-Lite. */
 export const MAX_LOUNGE_HISTORY_WINDOW_CHARS = 3800;
 
 /** Raw uploaded image file passed from multipart controller requests into session handling. */

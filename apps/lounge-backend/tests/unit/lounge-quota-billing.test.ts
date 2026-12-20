@@ -695,10 +695,18 @@ describe('Private Lounge Config, Hybrid Quota Engine & Stripe Billing Lifecycle'
         /GEMINI_API_KEY is required/,
       );
 
-      const defaultCfg = loadLoungeRuntimeConfig({ ...validProdEnv });
+      const defaultCfg = loadLoungeRuntimeConfig({ ...validProdEnv, LOUNGE_GEMINI_THINKING_LEVEL: '   ' });
       expect(defaultCfg.geminiThinkingLevel).toBe('MEDIUM');
       expect(defaultCfg.geminiMaxOutputTokens).toBe(2048);
       expect(defaultCfg.imageSimilarityThreshold).toBe(0.35);
+      expect(
+        loadLoungeRuntimeConfig({ ...validProdEnv, LOUNGE_GEMINI_THINKING_LEVEL: 'MINIMAL' })
+          .geminiThinkingLevel,
+      ).toBe('MINIMAL');
+      expect(
+        loadLoungeRuntimeConfig({ ...validProdEnv, LOUNGE_GEMINI_THINKING_LEVEL: 'HIGH' })
+          .geminiThinkingLevel,
+      ).toBe('HIGH');
 
       const cfg = loadLoungeRuntimeConfig({
         ...validProdEnv,

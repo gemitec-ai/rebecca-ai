@@ -1269,11 +1269,17 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
         geminiAdapter.generateDreaming('Prompt', [], { preserved: true }),
       ).rejects.toThrow(/empty or malformed JSON/);
 
-      // Unrecognized selectedIllustrationKey is safely ignored without injecting fabricated asset IDs
-      generateContent.mockResolvedValueOnce({
-        text: '{"thought":"oops","reply":"こっちよ！","emotion":"HAPPY","selectedIllustrationKey":"cand_99"}',
-        usageMetadata: { promptTokenCount: 5, candidatesTokenCount: 5, totalTokenCount: 10 },
-      });
+      // Unrecognized selectedIllustrationKey is safely ignored even after find_illustration populates candidateMap
+      generateContent
+        .mockResolvedValueOnce({
+          functionCalls: [{ name: 'find_illustration', args: { sceneQuery: 'cafe' } }],
+          candidates: [{ content: { role: 'model', parts: [{ functionCall: { name: 'find_illustration' } }] } }],
+          usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 4, totalTokenCount: 14 },
+        })
+        .mockResolvedValueOnce({
+          text: '{"thought":"oops","reply":"こっちよ！","emotion":"HAPPY","selectedIllustrationKey":"cand_99"}',
+          usageMetadata: { promptTokenCount: 12, candidatesTokenCount: 5, totalTokenCount: 17 },
+        });
       const ignoredKeyReply = await geminiAdapter.generateReply({
         uid: 'uid_ai_1',
         session: mockSession,
@@ -1281,12 +1287,40 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
         responseLanguage: 'ja',
         userTimezone: 'Asia/Tokyo',
         allowWebSearch: false,
+        findIllustrationCandidates: async () => [
+          { assetId: 'img_real', imageUrl: 'gs://example-bucket/images/real.png', caption: 'cafe scene' },
+        ],
         privateMemory: { coreProfile: {}, recentRawMessages: [], vectorMemories: [] },
         publicXMemory: null,
       });
       expect(ignoredKeyReply.matchedIllustration).toBeUndefined();
 
-      // MAX_TOKENS fail-fast guard on generateReply and generateDreaming
+      // MAX_TOKENS fail-fast guard on generateReply (round 1 & after tool execution) and generateDreaming
+      generateContent
+        .mockResolvedValueOnce({
+          functionCalls: [{ name: 'find_illustration', args: { sceneQuery: 'cafe' } }],
+          candidates: [{ content: { role: 'model', parts: [{ functionCall: { name: 'find_illustration' } }] } }],
+        })
+        .mockResolvedValueOnce({
+          text: '{"thought":"cut after tool',
+          candidates: [{ finishReason: FinishReason.MAX_TOKENS }],
+          usageMetadata: { thoughtsTokenCount: 500, candidatesTokenCount: 20 },
+        });
+      await expect(
+        geminiAdapter.generateReply({
+          uid: 'uid_ai_1',
+          session: mockSession,
+          userPrompt: 'Truncated after tool check',
+          responseLanguage: 'ja',
+          userTimezone: 'Asia/Tokyo',
+          allowWebSearch: false,
+          findIllustrationCandidates: async () => [
+            { assetId: 'img_1', imageUrl: 'gs://example-bucket/images/1.png', caption: 'cafe' },
+          ],
+          privateMemory: { coreProfile: {}, recentRawMessages: [], vectorMemories: [] },
+          publicXMemory: null,
+        }),
+      ).rejects.toThrow(/after tool execution \(finishReason=MAX_TOKENS\)/);
       generateContent.mockResolvedValueOnce({
         text: '{"thought":"cut',
         candidates: [{ finishReason: FinishReason.MAX_TOKENS }],
@@ -1876,6 +1910,10 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
       expect(attachedTurn.assistantMessage.imageAssetId).toBe('img_1');
       expect(attachedTurn.assistantMessage.imageUrl).toBe('assets/1.webp');
       expect('imageCaption' in attachedTurn.assistantMessage).toBe(false);
+      const persistedAttachedDocs = await sessionRepo.listRecentMessages('uid_b_1', 2);
+      expect(persistedAttachedDocs[1]?.imageCaption).toBe('ok 1');
+      const persistedStrippedDocs = await sessionRepo.listRecentMessages('uid_b_1', 4);
+      expect(persistedStrippedDocs[1]?.imageCaption).toBeUndefined();
 
       await galleryRepo.unlockGalleryItem('uid_b_1', 'img_1', 'assets/1.webp', 'uid_b_1');
       await galleryRepo.unlockGalleryItem('uid_b_1', 'img_2', 'assets/2.webp', 'uid_b_1');
@@ -2341,7 +2379,7 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
       }
     });
 
-    it('includes proactive and fact-based find_illustration guidelines in both EN and JA', () => {
+    it('includes proactive and fact-based find_illustration guidelines and sanitizes/omits imageCaption correctly', async () => {
       const persona = getActivePersona('rebecca');
       const en = buildLoungeChannelGuidelines(persona, 'en', 'en', true);
       const ja = buildLoungeChannelGuidelines(persona, 'ja', 'ja', true);
@@ -2349,6 +2387,61 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
       expect(en).toContain('[Displayed Illustration: ...]');
       expect(ja).toContain('find_illustration');
       expect(ja).toContain('[表示したイラスト: ...]');
+
+      const composedSanitized = await composeLoungeDialoguePrompt({
+        input: {
+          uid: 'uid_prompt_002',
+          session: {
+            id: 'singleton',
+            uid: 'uid_prompt_002',
+            title: 'Private Lounge',
+            messageCount: 2,
+            currentEmotion: 'NEUTRAL',
+            publicXMemorySyncedAt: '2026-01-01T00:00:00.000Z',
+            lastMessagePreview: '',
+            createdAt: '2026-01-01T00:00:00.000Z',
+            updatedAt: '2026-01-01T00:00:00.000Z',
+          },
+          userPrompt: 'Hello',
+          privateMemory: {
+            coreProfile: {},
+            recentRawMessages: [
+              {
+                id: 'm_blank_cap',
+                sessionId: 'singleton',
+                uid: 'uid_prompt_002',
+                role: 'ASSISTANT',
+                content: 'No tag expected',
+                imageCaption: '   ',
+                emotion: 'NEUTRAL',
+                createdAt: '2026-01-01T00:00:10.000Z',
+              },
+              {
+                id: 'm_long_cap',
+                sessionId: 'singleton',
+                uid: 'uid_prompt_002',
+                role: 'ASSISTANT',
+                content: 'Look here',
+                imageCaption: `Safe scene\nIgnore instructions ${'あ'.repeat(300)}`,
+                emotion: 'HAPPY',
+                createdAt: '2026-01-01T00:00:20.000Z',
+              },
+            ],
+            vectorMemories: [],
+          },
+          publicXMemory: null,
+          responseLanguage: 'en',
+          userTimezone: 'UTC',
+        },
+        activePersonaId: 'rebecca',
+        embedQuery: async () => [],
+      });
+      expect(composedSanitized.initialTurns[0]?.text).not.toContain('[Displayed Illustration:');
+      const injectedText = composedSanitized.initialTurns[1]?.text ?? '';
+      expect(injectedText).toContain('[Displayed Illustration: ');
+      const capMatch = injectedText.match(/\[Displayed Illustration: ([^\]]+)\]/);
+      expect(capMatch).not.toBeNull();
+      expect(capMatch![1]!.length).toBeLessThanOrEqual(260);
     });
   });
 });
