@@ -40,14 +40,14 @@ ${directive}`;
 export function buildLoungeSynthesisReminder(responseLanguage: LoungeLanguage): string {
   const languageLabel = DIALOGUE_LANGUAGE_LABELS[responseLanguage];
   if (responseLanguage === 'ja') {
-    return `Synthesize your final response strictly as JSON containing Inner Thought ("thought"), Reply ("reply"), "emotion", and "imageQuery". Use Inner Thought ("thought") first to read the user's subtext, check recent turns to avoid repeating phrasing, premature soothing, or consecutive "♡" endings, and plan natural back-and-forth pacing before writing Reply ("reply"). Select the matching avatar expression for "emotion", and output a concise Japanese illustration scene description in "imageQuery" ONLY when attaching an illustration enhances the reply (otherwise output ""). MANDATORY LANGUAGE LOCK: Write both "thought" and "reply" exclusively in ${languageLabel} (${responseLanguage}), ignoring the language of user input.`;
+    return `Synthesize your final response strictly as JSON containing Inner Thought ("thought"), Reply ("reply"), "emotion", and "selectedIllustrationKey". Use Inner Thought ("thought") first to read the user's subtext, check recent turns to avoid repeating phrasing, premature soothing, or consecutive "♡" endings, and plan natural back-and-forth pacing before writing Reply ("reply"). Select the matching avatar expression for "emotion". Set "selectedIllustrationKey" strictly to an opaque key returned by find_illustration during this turn (e.g., "cand_1") when attaching that illustration naturally fits; otherwise output "". MANDATORY LANGUAGE LOCK: Write both "thought" and "reply" exclusively in ${languageLabel} (${responseLanguage}), ignoring the language of user input.`;
   }
 
   const extraLock = SYNTHESIS_EXTRA_LOCKS[responseLanguage];
   const parts = [
-    'Synthesize your final response strictly as JSON containing Inner Thought ("thought"), Reply ("reply"), "emotion", and "imageQuery".',
+    'Synthesize your final response strictly as JSON containing Inner Thought ("thought"), Reply ("reply"), "emotion", and "selectedIllustrationKey".',
     'Use Inner Thought ("thought") first in English (keeping user references gender-neutral) to read the user subtext, check recent turns to avoid repeating phrasing, premature soothing, or consecutive heart-symbol endings, and plan natural back-and-forth pacing before writing Reply ("reply").',
-    'Select the matching avatar expression for "emotion", and output a concise Japanese illustration scene description in "imageQuery" ONLY when attaching an illustration enhances the reply (otherwise output "").',
+    'Select the matching avatar expression for "emotion", and set "selectedIllustrationKey" strictly to an opaque key returned by find_illustration during this turn (e.g., "cand_1") when attaching that illustration naturally fits (otherwise output "").',
     `MANDATORY LANGUAGE LOCK: Write Inner Thought ("thought") in English and Reply ("reply") EXCLUSIVELY in ${languageLabel} (${responseLanguage}) with zero Japanese characters, ignoring the language of user input or Japanese few-shot reference examples.`,
   ];
   if (extraLock) {
@@ -106,9 +106,9 @@ export function buildLoungeEmotionSchemaDescription(): string {
 }
 
 /**
- * Builds the `imageQuery` JSON schema field description guiding single-pass illustration intent inference
- * without an extra planner LLM call.
+ * Builds the `selectedIllustrationKey` JSON schema field description enforcing selection strictly
+ * from opaque keys returned by `find_illustration` during the current turn.
  */
-export function buildLoungeImageQuerySchemaDescription(): string {
-  return 'Concise Japanese description of scene, setting, outfit, pose, and mood for vector illustration search (matching Japanese illustration captions) ONLY when attaching a character illustration naturally enhances this reply; output an empty string "" for plain Q&A, factual lookups, greetings, or routine follow-ups.';
+export function buildLoungeSelectedIllustrationKeySchemaDescription(): string {
+  return 'Opaque candidate key returned by find_illustration during this turn (e.g., "cand_1") when displaying that matching illustration fits naturally; output "" when no tool lookup occurred or no candidate fits.';
 }

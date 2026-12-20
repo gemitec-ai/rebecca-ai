@@ -55,7 +55,6 @@ import type {
   IBotImageAssetSearchPort,
   ILoungeChatPipelinePort,
   ILoungeEmbeddingPort,
-  ILoungeImageRelevanceVerifierPort,
   IPublicXMemoryReadPort,
   LoungeChatPipelineInput,
   MatchedBotImageAsset,
@@ -65,7 +64,6 @@ import {
   type AppendLoungeMessagePairInput,
   type ILoungeSessionRepository,
 } from '../../src/features/sessions/repositories/loungeSession.repository';
-import { LoungeIllustrationMatcherService } from '../../src/features/sessions/domain/loungeIllustrationMatcher.service';
 import { LoungeSessionUseCase } from '../../src/features/sessions/usecases/loungeSession.usecase';
 import {
   MAX_LOUNGE_MESSAGE_LENGTH,
@@ -642,15 +640,16 @@ function buildFakeDeps(
     async generateReply(input) {
       pipelineCallCount += 1;
       lastPipelineInput = input;
-      let imageQuery = '';
-      if (overrides.matchedImage || overrides.failImageSearch === true) {
-        imageQuery = 'rebecca smiling evening coffee lounge';
+      let matchedIllustration: MatchedBotImageAsset | undefined;
+      if (input.findIllustrationCandidates && (overrides.matchedImage || overrides.failImageSearch === true)) {
+        const found = await input.findIllustrationCandidates('evening coffee lounge');
+        matchedIllustration = found[0];
       }
       return {
         thought: '嬉しい報告を聞いたときの反応を考え中',
         replyText: 'えっ、ほんと！？それすごく嬉しいじゃん！',
         emotion: 'SURPRISED',
-        imageQuery,
+        ...(matchedIllustration ? { matchedIllustration } : {}),
         tokenUsage: { promptTokens: 210, candidatesTokens: 48, totalTokens: 258 },
         usedWebSearch: Boolean(overrides.usedWebSearch),
       };
@@ -666,12 +665,6 @@ function buildFakeDeps(
         return [overrides.matchedImage];
       }
       return [];
-    },
-  };
-
-  const imageVerifier: ILoungeImageRelevanceVerifierPort = {
-    async verifyImageRelevance() {
-      return true;
     },
   };
 
@@ -716,7 +709,7 @@ function buildFakeDeps(
       embeddingPort,
       publicXMemoryPort,
       chatPipeline,
-      new LoungeIllustrationMatcherService(botImageSearchPort, imageVerifier),
+      botImageSearchPort,
       requiredDisclaimerVersion,
       overrides.globalDailyTurnCap ?? 50000,
       geoPolicy,

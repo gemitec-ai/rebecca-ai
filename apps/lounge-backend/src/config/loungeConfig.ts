@@ -91,6 +91,35 @@ function parsePositiveIntEnv(
   return maxValue !== undefined ? Math.min(parsed, maxValue) : parsed;
 }
 
+/** Allowed Gemini thinking budget levels for Private Lounge dialogue synthesis. */
+export type LoungeThinkingLevel = 'MINIMAL' | 'LOW' | 'MEDIUM' | 'HIGH';
+
+const ALLOWED_THINKING_LEVELS: readonly LoungeThinkingLevel[] = [
+  'MINIMAL',
+  'LOW',
+  'MEDIUM',
+  'HIGH',
+];
+
+function parseThinkingLevelEnv(
+  env: NodeJS.ProcessEnv,
+  key: string,
+  defaultValue: LoungeThinkingLevel,
+): LoungeThinkingLevel {
+  const raw = readOptionalEnv(env, key);
+  if (raw === undefined) {
+    return defaultValue;
+  }
+  const normalized = raw.toUpperCase();
+  const matched = ALLOWED_THINKING_LEVELS.find((lvl) => lvl === normalized);
+  if (!matched) {
+    throw new Error(
+      `Invalid thinking level "${raw}" for ${key}; expected one of: ${ALLOWED_THINKING_LEVELS.join(', ')}`,
+    );
+  }
+  return matched;
+}
+
 function parseUnitIntervalEnv(
   env: NodeJS.ProcessEnv,
   key: string,
@@ -328,6 +357,7 @@ export interface LoungeRuntimeEnvironmentConfig {
   readonly geminiChatModel: string;
   readonly geminiSearchModel: string;
   readonly geminiEmbeddingModel: string;
+  readonly geminiThinkingLevel: LoungeThinkingLevel;
   readonly geminiMaxOutputTokens: number;
   readonly geminiPaidTierEnabled: boolean;
   readonly imageSimilarityThreshold: number;
@@ -663,9 +693,10 @@ export function loadLoungeRuntimeConfig(
     geminiChatModel: readOptionalEnv(env, 'LOUNGE_GEMINI_CHAT_MODEL') ?? 'gemini-3.5-flash-lite',
     geminiSearchModel: readOptionalEnv(env, 'LOUNGE_GEMINI_SEARCH_MODEL') ?? 'gemini-3.5-flash-lite',
     geminiEmbeddingModel: readOptionalEnv(env, 'LOUNGE_GEMINI_EMBEDDING_MODEL') ?? 'gemini-embedding-2',
-    geminiMaxOutputTokens: parsePositiveIntEnv(env, 'LOUNGE_MAX_OUTPUT_TOKENS', 800, 800),
+    geminiThinkingLevel: parseThinkingLevelEnv(env, 'LOUNGE_GEMINI_THINKING_LEVEL', 'MEDIUM'),
+    geminiMaxOutputTokens: parsePositiveIntEnv(env, 'LOUNGE_MAX_OUTPUT_TOKENS', 2048, 4096),
     geminiPaidTierEnabled,
-    imageSimilarityThreshold: parseUnitIntervalEnv(env, 'LOUNGE_IMAGE_SIMILARITY_THRESHOLD', 0.55),
+    imageSimilarityThreshold: parseUnitIntervalEnv(env, 'LOUNGE_IMAGE_SIMILARITY_THRESHOLD', 0.35),
     globalDailySignupCap: parsePositiveIntEnv(env, 'LOUNGE_GLOBAL_DAILY_SIGNUP_CAP', 2000),
     globalDailyTurnCap: parsePositiveIntEnv(env, 'LOUNGE_GLOBAL_DAILY_TURN_CAP', 50000),
     ...(attachmentBucketName ? { attachmentBucketName } : {}),

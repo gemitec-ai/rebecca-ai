@@ -7,7 +7,6 @@ import type {
 import type {
   ILoungeChatPipelinePort,
   ILoungeEmbeddingPort,
-  ILoungeImageRelevanceVerifierPort,
   LoungeChatPipelineInput,
   LoungeChatPipelineOutput,
 } from '../ports/loungeAi.port';
@@ -35,18 +34,10 @@ export function buildDeterministicTestEmbedding(text: string): number[] {
  * `isLocalEmulatorMode === true` and `GEMINI_API_KEY` is omitted.
  */
 export class LocalEmulatorLoungeAiAdapter
-  implements
-    ILoungeEmbeddingPort,
-    ILoungeChatPipelinePort,
-    ILoungeImageRelevanceVerifierPort,
-    IDreamingSynthesizer
+  implements ILoungeEmbeddingPort, ILoungeChatPipelinePort, IDreamingSynthesizer
 {
   public async embedQuery(text: string): Promise<number[]> {
     return text.trim() ? buildDeterministicTestEmbedding(text) : [];
-  }
-
-  public async verifyImageRelevance(): Promise<boolean> {
-    return true;
   }
 
   public async generateReply(input: LoungeChatPipelineInput): Promise<LoungeChatPipelineOutput> {
@@ -81,7 +72,6 @@ export class LocalEmulatorLoungeAiAdapter
       thought: `[Emulator] Processed ${trimmedPrompt.length} chars${thoughtSuffix}.`,
       replyText,
       emotion: 'NEUTRAL',
-      imageQuery: '',
       ...(imageSummary !== undefined ? { imageSummary } : {}),
       tokenUsage: {
         promptTokens,
