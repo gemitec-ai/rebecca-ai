@@ -159,6 +159,13 @@ export interface RunToolDialogueOptions<TOutput> {
   readonly toolRegistry?: PersonaToolRegistry;
   /** Maximum consecutive tool-calling rounds before forcing final text generation. Defaults to `1`. */
   readonly maxToolRounds?: number;
+  /**
+   * Executes multiple tool calls emitted within the same round concurrently via `Promise.allSettled`
+   * when `true`, preserving declaration order in outcomes and waiting for all sibling calls to
+   * settle before rethrowing any failure. Defaults to `false` (sequential execution) so stateful
+   * tool callbacks keep deterministic side-effect ordering.
+   */
+  readonly parallelToolExecution?: boolean;
   /** Model step executor callback or {@link ILLMToolDialogueClient} adapter instance. */
   readonly client: ILLMToolDialogueClient | ((context: ToolDialogueStepContext) => Promise<ToolDialogueStepResult>);
   /**
@@ -176,7 +183,9 @@ export interface RunToolDialogueOptions<TOutput> {
 /**
  * Orchestrates a provider-agnostic multi-turn tool-calling loop and final output parsing:
  * 1. Invokes the injected LLM adapter with active JSON Schema tool declarations.
- * 2. Executes all valid registered tool calls emitted in the round and records correlated `id`/outcomes.
+ * 2. Executes all valid registered tool calls emitted in the round (sequentially by default, or
+ *    concurrently via `Promise.allSettled` when `parallelToolExecution` is `true`) while preserving
+ *    declaration order and recording correlated `id`/outcomes.
  * 3. Forces a final generation step without tool declarations when tool rounds exhaust or
  *    when `tryAcceptStepOutput` declines an unvalidated intermediate response.
  * 4. Delegates final raw text validation and parsing to the pure `parseOutput` callback.
@@ -193,6 +202,7 @@ export const runToolDialogueLoop = async <TOutput>(
     userInput,
     toolRegistry,
     maxToolRounds = 1,
+    parallelToolExecution = false,
     client,
     parseOutput,
     tryAcceptStepOutput,
@@ -237,14 +247,34 @@ export const runToolDialogueLoop = async <TOutput>(
         return parseOutput(trimmed, rounds.length > 0);
       }
 
-      const outcomes: ToolCallOutcome[] = [];
-      for (const call of executableCalls) {
-        const result = await toolRegistry.execute(call.name, call.args);
-        outcomes.push({
-          id: call.id,
-          name: call.name,
-          result,
-        });
+      let outcomes: ToolCallOutcome[];
+      if (parallelToolExecution && executableCalls.length > 1) {
+        const settled = await Promise.allSettled(
+          executableCalls.map(async (call): Promise<ToolCallOutcome> => ({
+            id: call.id,
+            name: call.name,
+            result: await toolRegistry.execute(call.name, call.args),
+          })),
+        );
+        const firstRejection = settled.find(
+          (entry): entry is PromiseRejectedResult => entry.status === 'rejected',
+        );
+        if (firstRejection) {
+          throw firstRejection.reason;
+        }
+        outcomes = settled.map(
+          (entry) => (entry as PromiseFulfilledResult<ToolCallOutcome>).value,
+        );
+      } else {
+        outcomes = [];
+        for (const call of executableCalls) {
+          const result = await toolRegistry.execute(call.name, call.args);
+          outcomes.push({
+            id: call.id,
+            name: call.name,
+            result,
+          });
+        }
       }
 
       rounds.push({
