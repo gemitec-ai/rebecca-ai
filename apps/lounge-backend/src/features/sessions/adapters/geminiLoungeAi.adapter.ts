@@ -23,6 +23,7 @@ import {
 import {
   createFindIllustrationTool,
   createSearchWebTool,
+  type DialogueTurn,
   type FindIllustrationCandidate,
   type JsonSchemaPrimitiveType,
   MAX_FIND_ILLUSTRATION_CANDIDATES,
@@ -39,6 +40,11 @@ import {
   type UserCoreProfile,
 } from '@rebecca/types';
 import { loungeLogger, toSingleLineLog } from '../../../utils/logger';
+import {
+  buildLoungeToolDispatchInstruction,
+  buildToolDispatchTurns,
+  computeIllustrationPacingState,
+} from '../domain/loungeIllustrationPacing.helpers';
 import {
   buildLoungeEmotionSchemaDescription,
   buildLoungeImageSummarySchemaDescription,
@@ -299,8 +305,6 @@ function mapGeminiStepResult(response: {
 }
 
 const TOOL_DISPATCH_MAX_OUTPUT_TOKENS = 256;
-const TOOL_DISPATCH_PHASE_DIRECTIVE =
-  '[Tool Dispatch Phase] Decide whether calling any registered tool (e.g., find_illustration, search_web) improves this turn; you may call multiple tools in parallel if helpful. Do NOT write the final reply or JSON in this step—if no tool is needed, reply ONLY with "NO_TOOL".';
 
 interface ParsedStructuredReplyPayload {
   readonly thought: string;
@@ -501,11 +505,13 @@ export class GeminiLoungeAiAdapter
   /**
    * Composes multi-layer persona prompt via `composeLoungeDialoguePrompt` and runs
    * Two-Phase ReAct via `runToolDialogueLoop`:
-   * - Phase 1 (Tool Dispatch): `MINIMAL` thinking, `maxOutputTokens: 256`, no `responseSchema`,
-   *   autonomous `search_web` / `find_illustration` Function Calling (parallel or sequential).
-   * - Phase 2 (Structured Synthesis): `MEDIUM` thinking, strict JSON `responseSchema` dynamically
-   *   constraining `selectedIllustrationKey` with `enum: ['NONE', ...candidateKeys]` only when
-   *   Phase 1 exposed candidates (omitted otherwise to prevent key hallucination).
+   * - Phase 1 (Compact Tool Dispatch): Single parallel round (`maxToolRounds <= 1`), `MINIMAL`
+   *   thinking, `maxOutputTokens: 256`, no `responseSchema`, compact directive + trimmed history
+   *   enforcing selective spontaneous illustration pacing, cooldowns, and user-photo spotlighting.
+   * - Phase 2 (Full-Context Structured Synthesis): Full persona/memory prompt & thought-aware
+   *   history, `MEDIUM` thinking, strict JSON `responseSchema` dynamically constraining
+   *   `selectedIllustrationKey` with `enum: ['NONE', ...candidateKeys]` only when Phase 1 exposed
+   *   candidates (omitted otherwise to prevent key hallucination).
    *
    * @throws LoungeUpstreamUnavailableError When Gemini returns 429 or exhausts 503 retries.
    * @throws Error When Phase 2 output hits `MAX_TOKENS` or returns empty/malformed JSON.
@@ -524,7 +530,6 @@ export class GeminiLoungeAiAdapter
     const candidateMap = new Map<string, MatchedBotImageAsset>();
 
     let activeRegistry = new PersonaToolRegistry();
-    let maxToolRounds = 0;
     if (input.allowWebSearch) {
       activeRegistry = activeRegistry.register(
         createSearchWebTool({
@@ -540,7 +545,6 @@ export class GeminiLoungeAiAdapter
           },
         }),
       );
-      maxToolRounds += 1;
     }
     const illustrationLookup = input.findIllustrationCandidates;
     if (illustrationLookup) {
@@ -566,18 +570,31 @@ export class GeminiLoungeAiAdapter
           { maxCalls: 1 },
         ),
       );
-      maxToolRounds += 1;
     }
+    const maxToolRounds = activeRegistry.getDeclarations().length > 0 ? 1 : 0;
 
-    const toolDispatchInstruction = `${systemInstruction}\n\n${TOOL_DISPATCH_PHASE_DIRECTIVE}`;
     const hasAttachedImage = Boolean(input.attachedImage);
+    let toolDispatchInstruction = '';
+    let toolDispatchTurns: DialogueTurn[] = [];
+    if (maxToolRounds > 0) {
+      const pacing = computeIllustrationPacingState(
+        input.privateMemory.recentRawMessages,
+        hasAttachedImage,
+      );
+      toolDispatchInstruction = buildLoungeToolDispatchInstruction({
+        allowWebSearch: Boolean(input.allowWebSearch),
+        allowIllustrationLookup: Boolean(illustrationLookup),
+        pacing,
+      });
+      toolDispatchTurns = buildToolDispatchTurns(input.privateMemory.recentRawMessages);
+    }
     const schemaDescriptions = buildLoungeReplySchemaDescriptions(input.responseLanguage);
     const maxOutputTokens = hasAttachedImage
       ? Math.max(this.options.maxOutputTokens, 1050)
       : this.options.maxOutputTokens;
     const resolvedThinkingLevel = THINKING_LEVEL_MAP[this.options.thinkingLevel ?? 'MEDIUM'];
 
-    const buildPhase2ReplySchema = (candidateKeys: readonly string[]): Schema => {
+    const buildStructuredReplySchema = (candidateKeys: readonly string[]): Schema => {
       const additionalProperties: Record<string, StructuredPersonaSchemaField> = {
         emotion: {
           type: 'string',
@@ -615,6 +632,7 @@ export class GeminiLoungeAiAdapter
       userInput: input.userPrompt,
       toolRegistry: activeRegistry,
       maxToolRounds,
+      parallelToolExecution: true,
       client: {
         generateStep: async (ctx) => {
           const genAiTools = toGeminiTools(ctx.declarations);
@@ -631,17 +649,24 @@ export class GeminiLoungeAiAdapter
                 systemInstruction: `${systemInstruction}\n\n${buildLoungeSynthesisReminder(input.responseLanguage, candidateMap.size > 0)}`,
                 maxOutputTokens,
                 responseMimeType: 'application/json',
-                responseSchema: buildPhase2ReplySchema(Array.from(candidateMap.keys())),
+                responseSchema: buildStructuredReplySchema(Array.from(candidateMap.keys())),
                 safetySettings: [],
                 thinkingConfig: { thinkingLevel: resolvedThinkingLevel },
               };
+
+          const stepContents = isToolDispatchPhase
+            ? toGeminiContents(
+                { ...ctx, initialTurns: toolDispatchTurns },
+                input.allowWebSearch ? input.attachedImage : undefined,
+              )
+            : toGeminiContents(ctx, input.attachedImage);
 
           const response = await executeWithGeminiRetry({
             operation: 'generateReply',
             run: () =>
               this.ai.models.generateContent({
                 model: this.options.chatModel,
-                contents: toGeminiContents(ctx, input.attachedImage),
+                contents: stepContents,
                 config: stepConfig,
               }),
             retryDelaysMs: this.options.retryDelaysMs,
