@@ -36,7 +36,7 @@ Prompt contexts are dynamically modified before sending requests to the Gemini A
 ### 5. Proactive Image Attachment & Vision
 - Uses `gemini-3.5-flash-lite` (`GEMINI_VISION_MODEL`) for fallback captioning during bulk asset ingestion and Tier 3 parent timeline post cache backfill, while user mention and engagement image attachments are inspected directly inline via multimodal synthesis.
 - Asset captions are vectorized using `gemini-embedding-2` and stored in Firestore.
-- Proactive timeline updates bind the shared `@rebecca/tools` ReAct `find_illustration` tool (`maxCalls: 1`, `createBotIllustrationLookup` with Firestore `findNearest` floor `30`, `IMAGE_SIMILARITY_THRESHOLD` filtering, and top-3 cooldown-filtered candidates) so the model inspects sanitized captions and returns an opaque `selectedIllustrationKey` before drafting final text with zero extra batch-judge call.
+- Proactive timeline updates run Two-Phase ReAct with the shared `@rebecca/tools` `find_illustration` tool (`maxCalls: 1`, `createBotIllustrationLookup` with Firestore `findNearest` floor `30`, `IMAGE_SIMILARITY_THRESHOLD` filtering, and top-3 cooldown-filtered candidates): Phase 1 (`MINIMAL` thinking, no `responseSchema`; `FunctionCallingConfigMode.ANY` on single-tool proactive posts) queries the catalog, and Phase 2 (`MEDIUM` thinking, strict JSON `responseSchema`) constrains `selectedIllustrationKey` to dynamic `enum: ['NONE', ...candidateKeys]` (omitting the field when zero candidates exist) with zero extra batch-judge call.
 
 ### 6. Campaign Narrative Event Dispatcher
 - Dispatches scheduled narrative storyline posts during active multi-day event campaigns (e.g. travel tours, seasonal festivals).

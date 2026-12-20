@@ -25,6 +25,7 @@ import {
   createSearchWebTool,
   type DialogueTurn,
   EmptyDialogueResponseError,
+  FIND_ILLUSTRATION_TOOL_NAME,
   type FindIllustrationCandidate,
   type ILLMToolDialogueClient,
   MAX_FIND_ILLUSTRATION_CANDIDATES,
@@ -86,6 +87,8 @@ const MAX_TOKENS_ERROR_MARKER = 'finishReason=MAX_TOKENS';
 const TOOL_DISPATCH_MAX_OUTPUT_TOKENS = 256;
 const TOOL_DISPATCH_PHASE_DIRECTIVE =
   '[Tool Dispatch Phase] Decide whether calling any registered tool (e.g., find_illustration, search_web) improves this turn; you may call multiple tools in parallel if helpful. Do NOT write the final reply or JSON in this step—if no tool is needed, reply ONLY with "NO_TOOL".';
+const FORCED_ILLUSTRATION_LOOKUP_DIRECTIVE =
+  '[Tool Dispatch Phase] Call find_illustration(sceneQuery) now to search candidate illustrations matching your planned post scene. Do NOT write the final post or JSON in this step.';
 
 function throwIfMaxTokensTruncated(
   response: {
@@ -517,7 +520,7 @@ export class GeminiService implements IGeminiService {
     const aiClient = this.ai;
     const defaults = this.buildStructuredGenerationDefaults(8192);
     const binding = createIllustrationToolBinding(options.findIllustrationCandidates);
-    const toolDispatchInstruction = `${options.systemInstruction}\n\n${TOOL_DISPATCH_PHASE_DIRECTIVE}`;
+    const toolDispatchInstruction = `${options.systemInstruction}\n\n${FORCED_ILLUSTRATION_LOOKUP_DIRECTIVE}`;
 
     const parseJsonRecord = (rawText: string): Record<string, unknown> | undefined => {
       const trimmed = rawText.trim();
@@ -545,7 +548,7 @@ export class GeminiService implements IGeminiService {
                   toolConfig: {
                     functionCallingConfig: {
                       mode: FunctionCallingConfigMode.ANY,
-                      allowedFunctionNames: ['find_illustration'],
+                      allowedFunctionNames: [FIND_ILLUSTRATION_TOOL_NAME],
                     },
                   },
                   safetySettings: [],

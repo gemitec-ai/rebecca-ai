@@ -25,6 +25,7 @@ import {
   createSearchWebTool,
   type FindIllustrationCandidate,
   type JsonSchemaPrimitiveType,
+  MAX_FIND_ILLUSTRATION_CANDIDATES,
   PersonaToolRegistry,
   runToolDialogueLoop,
   type ToolDeclaration,
@@ -498,12 +499,15 @@ export class GeminiLoungeAiAdapter
 
   /**
    * Composes multi-layer persona prompt via `composeLoungeDialoguePrompt` and runs
-   * `runToolDialogueLoop` with combined Function Calling (`search_web`, `find_illustration`)
-   * and structured JSON `responseSchema` (`{ thought, reply, emotion, selectedIllustrationKey }`).
-   * Non-tool turns finish in 1 LLM call; illustration turns finish in 2 LLM calls (zero extra judge).
+   * Two-Phase ReAct via `runToolDialogueLoop`:
+   * - Phase 1 (Tool Dispatch): `MINIMAL` thinking, `maxOutputTokens: 256`, no `responseSchema`,
+   *   autonomous `search_web` / `find_illustration` Function Calling (parallel or sequential).
+   * - Phase 2 (Structured Synthesis): `MEDIUM` thinking, strict JSON `responseSchema` dynamically
+   *   constraining `selectedIllustrationKey` with `enum: ['NONE', ...candidateKeys]` only when
+   *   Phase 1 exposed candidates (omitted otherwise to prevent key hallucination).
    *
    * @throws LoungeUpstreamUnavailableError When Gemini returns 429 or exhausts 503 retries.
-   * @throws Error When output hits `MAX_TOKENS` or structured synthesis returns empty/malformed JSON.
+   * @throws Error When Phase 2 output hits `MAX_TOKENS` or returns empty/malformed JSON.
    */
   public async generateReply(input: LoungeChatPipelineInput): Promise<LoungeChatPipelineOutput> {
     const { systemInstruction, initialTurns } = await composeLoungeDialoguePrompt({
@@ -545,7 +549,7 @@ export class GeminiLoungeAiAdapter
             const matchedAssets = await illustrationLookup(sceneQuery);
             const exposed: FindIllustrationCandidate[] = [];
             for (const asset of matchedAssets) {
-              if (exposed.length >= 3) {
+              if (exposed.length >= MAX_FIND_ILLUSTRATION_CANDIDATES) {
                 break;
               }
               const sanitizedCaption = sanitizeUntrustedPromptText(asset.caption, 260);
@@ -564,7 +568,6 @@ export class GeminiLoungeAiAdapter
       maxToolRounds += 1;
     }
 
-    const synthesisInstruction = `${systemInstruction}\n\n${buildLoungeSynthesisReminder(input.responseLanguage)}`;
     const toolDispatchInstruction = `${systemInstruction}\n\n${TOOL_DISPATCH_PHASE_DIRECTIVE}`;
     const hasAttachedImage = Boolean(input.attachedImage);
     const schemaDescriptions = buildLoungeReplySchemaDescriptions(input.responseLanguage);
@@ -624,7 +627,7 @@ export class GeminiLoungeAiAdapter
                 thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
               }
             : {
-                systemInstruction: synthesisInstruction,
+                systemInstruction: `${systemInstruction}\n\n${buildLoungeSynthesisReminder(input.responseLanguage, candidateMap.size > 0)}`,
                 maxOutputTokens,
                 responseMimeType: 'application/json',
                 responseSchema: buildPhase2ReplySchema(Array.from(candidateMap.keys())),

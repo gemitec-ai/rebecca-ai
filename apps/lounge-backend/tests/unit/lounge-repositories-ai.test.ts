@@ -1811,6 +1811,41 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
           }),
         ).rejects.toThrow(/empty or malformed structured reply/);
       }
+
+      // Fail-fast rejection when Phase 1 exposes illustration candidates but Phase 2 omits selectedIllustrationKey
+      generateContent
+        .mockResolvedValueOnce({
+          functionCalls: [{ name: 'find_illustration', args: { sceneQuery: 'cafe' } }],
+          candidates: [
+            { content: { role: 'model', parts: [{ functionCall: { name: 'find_illustration' } }] } },
+          ],
+        })
+        .mockResolvedValueOnce({ text: '{"thought":"t","reply":"ok","emotion":"HAPPY"}' });
+      await expect(
+        geminiNoTool.generateReply({
+          uid: 'uid_no_tool',
+          session: {
+            id: 'uid_no_tool',
+            uid: 'uid_no_tool',
+            title: 'Private Lounge',
+            messageCount: 0,
+            currentEmotion: 'NEUTRAL',
+            publicXMemorySyncedAt: '2026-11-24T00:00:00.000Z',
+            lastMessagePreview: '',
+            createdAt: '2026-11-24T00:00:00.000Z',
+            updatedAt: '2026-11-24T00:00:00.000Z',
+          },
+          userPrompt: 'Missing key after candidates check',
+          responseLanguage: 'en',
+          userTimezone: 'UTC',
+          allowWebSearch: false,
+          findIllustrationCandidates: async () => [
+            { assetId: 'img_1', imageUrl: 'gs://example-bucket/images/1.png', caption: 'cafe' },
+          ],
+          privateMemory: { coreProfile: {}, recentRawMessages: [], vectorMemories: [] },
+          publicXMemory: null,
+        }),
+      ).rejects.toThrow(/empty or malformed structured reply/);
     });
 
     it('enforces Batch B regressions: cursor pagination, active guards, dreaming starvation/merge, and token metering', async () => {
