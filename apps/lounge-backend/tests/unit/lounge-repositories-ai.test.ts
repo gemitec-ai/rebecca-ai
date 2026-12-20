@@ -1098,7 +1098,8 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
         {
           apiKey: 'test-gemini-key',
           chatModel: 'gemini-3.5-flash-lite',
-          searchModel: 'gemini-3.5-flash-lite',
+          searchModel: 'gemini-3.1-flash-lite',
+          dreamingModel: 'gemini-3.1-flash-lite',
           embeddingModel: 'gemini-embedding-2',
           thinkingLevel: 'MEDIUM',
           maxOutputTokens: 2048,
@@ -1278,6 +1279,9 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
       await expect(
         geminiAdapter.generateDreaming('Prompt', [], { preserved: true }),
       ).rejects.toThrow(/empty or malformed JSON/);
+      expect(generateContent).toHaveBeenLastCalledWith(
+        expect.objectContaining({ model: 'gemini-3.1-flash-lite' }),
+      );
 
       // Unrecognized selectedIllustrationKey is safely ignored even after find_illustration populates candidateMap
       generateContent
@@ -1648,7 +1652,8 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
         {
           apiKey: 'test-gemini',
           chatModel: 'gemini-3.5-flash-lite',
-          searchModel: 'gemini-3.5-flash-lite',
+          searchModel: 'gemini-3.1-flash-lite',
+          dreamingModel: 'gemini-3.1-flash-lite',
           embeddingModel: 'gemini-embedding-2',
           maxOutputTokens: 450,
           activePersonaId: 'rebecca',

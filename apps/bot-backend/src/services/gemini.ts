@@ -72,6 +72,7 @@ export interface GeminiServiceConfig {
   judgeModel?: string;
   visionModel?: string;
   searchModel?: string;
+  backgroundModel?: string;
   newsPostModel?: string;
   appTimezone?: string;
   temperature?: number;
@@ -294,7 +295,7 @@ export class GeminiService implements IGeminiService {
         `;
 
       const response = await this.ai.models.generateContent({
-        model: this.config.model,
+        model: this.config.backgroundModel ?? this.config.model,
         contents: prompt,
         config: {
           systemInstruction: systemPrompt,
@@ -406,7 +407,7 @@ export class GeminiService implements IGeminiService {
     if (!this.ai || !prompt) return EMPTY_USER_PROFILE;
     try {
       const response = await this.ai.models.generateContent({
-        model: this.config.model,
+        model: this.config.backgroundModel ?? this.config.model,
         contents: prompt,
         config: { responseMimeType: 'application/json' },
       });
@@ -856,7 +857,7 @@ export class GeminiService implements IGeminiService {
 
     try {
       const response = await this.ai.models.generateContent({
-        model: this.config.model,
+        model: this.config.backgroundModel ?? this.config.model,
         contents: contentStr,
         config: {
           systemInstruction,

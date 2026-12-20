@@ -15,7 +15,7 @@ Express 5 Backend-for-Frontend (BFF) service powering **Rebecca Private Lounge**
   - Delegates payment capture and recurring self-service to Stripe Checkout & Customer Portal (`isAllowedStripeRedirectUrl` validated), verifies `stripe-signature` against raw payloads at `/api/v1/lounge/webhooks/stripe` (`90`-day idempotent ledger), and fails closed if `sk_live_`/`rk_live_`/`pk_live_` keys are supplied outside `NODE_ENV=production`.
 - **Gemini 3 Flash-Lite & Nightly Dreaming**:
   - Uses `gemini-3.5-flash-lite` (default `LOUNGE_GEMINI_THINKING_LEVEL=MEDIUM`, `LOUNGE_MAX_OUTPUT_TOKENS=2048` capped at `4096`, `finishReason=MAX_TOKENS` fail-fast) with Two-Phase ReAct: Phase 1 (`MINIMAL` thinking, `maxOutputTokens: 256`, no `responseSchema`) dispatches `search_web` (capped daily at `FREE: 2`, `PAID_OR_STANDARD: 3`) and/or `find_illustration` (capped at `1` call/turn, parallel or sequential), and Phase 2 (`MEDIUM` thinking, strict JSON `responseSchema`) synthesizes `{ thought, reply, emotion, selectedIllustrationKey? }` with dynamic `enum: ['NONE', ...candidateKeys]` only when Phase 1 returned candidates (omitted otherwise). `find_illustration` queries `images` via vectors (`LOUNGE_IMAGE_SIMILARITY_THRESHOLD=0.35`, top-3 opaque keys `cand_1..cand_3`, `findNearest` floor `30`) with `LoungeUpstreamUnavailableError` fault isolation, persists assistant `imageCaption` internally for multi-turn memory continuity (stripped from public DTOs), applies `503` bounded exponential backoff retry (`429` fail-fast), and runs `gemini-embedding-2` vector RAG within global circuit breakers (`LOUNGE_GLOBAL_DAILY_SIGNUP_CAP=2000`, `LOUNGE_GLOBAL_DAILY_TURN_CAP=50000`).
-  - Nightly memory consolidation exposed via OIDC-protected `/api/v1/lounge/batch` (`/batch/lounge-dreaming`).
+  - Nightly memory consolidation exposed via OIDC-protected `/api/v1/lounge/batch` (`/batch/lounge-dreaming`, `LOUNGE_GEMINI_DREAMING_MODEL` defaulting to `gemini-3.1-flash-lite`).
 - **Cascade Account Deletion (`502 STRIPE_CANCELLATION_FAILED` Guard)**:
   Cancels active Stripe subscriptions and deletes the Stripe customer before wiping user, session, message, memory, gallery, and subscription records locally.
 
@@ -38,6 +38,6 @@ Use placeholders and `sk_test_` / `pk_test_` keys in non-production environments
 - `LOUNGE_STRIPE_SECRET_KEY` / `STRIPE_SECRET_KEY`, `LOUNGE_STRIPE_PUBLISHABLE_KEY` / `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET`
 - `STRIPE_PRICE_TRIAL_JPY`, `STRIPE_PRICE_TRIAL_USD`, `STRIPE_PRICE_CHARGE_JPY`, `STRIPE_PRICE_CHARGE_USD`, `STRIPE_PRICE_STANDARD_JPY`, `STRIPE_PRICE_STANDARD_USD`
 - `LOUNGE_TRIAL_HMAC_KEYS` (JSON version map, e.g. `{"1":"<secret>"}`) / `LOUNGE_TRIAL_HMAC_SECRET_V1`
-- `LOUNGE_GEMINI_CHAT_MODEL`, `LOUNGE_GEMINI_SEARCH_MODEL`, `LOUNGE_GEMINI_EMBEDDING_MODEL`, `LOUNGE_GEMINI_PAID_TIER`, `LOUNGE_PHASE2_EEA_ENABLED`, `LOUNGE_TRUSTED_GEO_HEADER`
+- `LOUNGE_GEMINI_CHAT_MODEL`, `LOUNGE_GEMINI_SEARCH_MODEL`, `LOUNGE_GEMINI_DREAMING_MODEL`, `LOUNGE_GEMINI_EMBEDDING_MODEL`, `LOUNGE_GEMINI_PAID_TIER`, `LOUNGE_PHASE2_EEA_ENABLED`, `LOUNGE_TRUSTED_GEO_HEADER`
 - `LOUNGE_BATCH_OIDC_AUDIENCE`, `LOUNGE_BATCH_OIDC_SERVICE_ACCOUNT_EMAIL` (required in production / Cloud Run for OIDC batch authentication)
 - `BATCH_SECRET_KEY` (non-production local batch testing only)

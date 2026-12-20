@@ -385,8 +385,8 @@ function parseStructuredReplyPayload(
 
 /**
  * Gemini 3.5 Flash-Lite (`MEDIUM` thinking by default, structured reply + emotion +
- * ReAct `find_illustration` opaque-key selection, Nightly Dreaming synthesis capped at 800 tokens)
- * + Gemini 3.5 Flash-Lite `search_web` + `gemini-embedding-2` (768-dim) adapter
+ * ReAct `find_illustration` opaque-key selection) + Gemini 3.1 Flash-Lite (`search_web` grounding
+ * & Nightly Dreaming synthesis capped at 800 tokens) + `gemini-embedding-2` (768-dim) adapter
  * with bounded 503 exponential backoff retry and `MAX_TOKENS` fail-fast guards backed strictly
  * by `@rebecca/persona`, `@rebecca/prompt`, `@rebecca/memory`, and `@rebecca/tools`.
  */
@@ -400,6 +400,7 @@ export class GeminiLoungeAiAdapter
       readonly apiKey: string;
       readonly chatModel: string;
       readonly searchModel: string;
+      readonly dreamingModel?: string;
       readonly embeddingModel: string;
       readonly maxOutputTokens: number;
       readonly activePersonaId: string;
@@ -491,7 +492,7 @@ export class GeminiLoungeAiAdapter
     }
   }
 
-  /** Executes Google Search grounding (`gemini-3.5-flash-lite` by default) for `search_web` tool calls. */
+  /** Executes Google Search grounding (`gemini-3.1-flash-lite` by default) for `search_web` tool calls. */
   public async executeWebSearch(query: string): Promise<string> {
     const outcome = await this.executeWebSearchWithMeta(query);
     return outcome.text;
@@ -727,7 +728,7 @@ export class GeminiLoungeAiAdapter
       operation: 'generateDreaming',
       run: () =>
         this.ai.models.generateContent({
-          model: this.options.chatModel,
+          model: this.options.dreamingModel ?? this.options.chatModel,
           contents: prompt,
           config: {
             systemInstruction: systemPrompt,

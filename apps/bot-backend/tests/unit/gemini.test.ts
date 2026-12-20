@@ -44,6 +44,31 @@ describe('GeminiService Unit Tests', () => {
       expect(result).toEqual({ attributes: ['test'] });
     });
 
+    it('should route background utility tasks to backgroundModel when configured', async () => {
+      const gemini = getGeminiService({ backgroundModel: 'gemini-3.1-flash-lite' });
+      mockGenerateContent
+        .mockResolvedValueOnce({ text: '{"attributes":["night-owl"]}' })
+        .mockResolvedValueOnce({ text: '{"preferences":["coffee"]}' })
+        .mockResolvedValueOnce({ text: 'Recent timeline summary' });
+
+      await gemini.generateDreaming('sys', [{ role: 'user', content: 'hi' }], {});
+      await gemini.analyzeUserProfile('bio prompt');
+      await gemini.generateTimelineSummary('timeline prompt');
+
+      expect(mockGenerateContent).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({ model: 'gemini-3.1-flash-lite' }),
+      );
+      expect(mockGenerateContent).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({ model: 'gemini-3.1-flash-lite' }),
+      );
+      expect(mockGenerateContent).toHaveBeenNthCalledWith(
+        3,
+        expect.objectContaining({ model: 'gemini-3.1-flash-lite' }),
+      );
+    });
+
     it('should throw error if JSON parsing fails', async () => {
       const gemini = getGeminiService();
       mockGenerateContent.mockResolvedValueOnce({ text: 'invalid json' });

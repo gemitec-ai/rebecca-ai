@@ -720,7 +720,8 @@ describe('Private Lounge Config, Hybrid Quota Engine & Stripe Billing Lifecycle'
       });
       expect(cfg.port).toBe(8083);
       expect(cfg.geminiChatModel).toBe('gemini-3.5-flash-lite');
-      expect(cfg.geminiSearchModel).toBe('gemini-3.5-flash-lite');
+      expect(cfg.geminiSearchModel).toBe('gemini-3.1-flash-lite');
+      expect(cfg.geminiDreamingModel).toBe('gemini-3.1-flash-lite');
       expect(cfg.geminiEmbeddingModel).toBe('gemini-embedding-2');
       expect(cfg.geminiThinkingLevel).toBe('LOW');
       expect(cfg.geminiMaxOutputTokens).toBe(4096);
