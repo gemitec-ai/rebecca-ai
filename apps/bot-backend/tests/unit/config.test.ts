@@ -27,6 +27,7 @@ describe('Config', () => {
         delete process.env.X_FOLLOWERS_MAX_RESULTS;
         delete process.env.RANDOM_ENGAGEMENT_COOLDOWN_DAYS;
         delete process.env.IMAGE_COOLDOWN_DAYS;
+        delete process.env.IMAGE_SIMILARITY_THRESHOLD;
 
         const config = require('../../src/config/index').default;
 
@@ -50,6 +51,7 @@ describe('Config', () => {
         expect(Number(config.xApi.followersMaxResults)).toBe(1000);
         expect(Number(config.engagement.cooldownDays)).toBe(365);
         expect(Number(config.images.cooldownDays)).toBe(14);
+        expect(Number(config.images.similarityThreshold)).toBe(0.4);
         expect(config.batchSecret).toBeUndefined();
     });
 

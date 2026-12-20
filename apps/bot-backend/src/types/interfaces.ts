@@ -136,7 +136,7 @@ export interface IFirestoreService {
     limit?: number,
   ): Promise<ImageDocWithId[]>;
   updateImageLastUsed(hash: string): Promise<void>;
-  getAssetsPendingEmbedding(): Promise<Array<{ id: string; caption: string }>>;
+  getAssetsPendingEmbedding(): Promise<Array<{ id: string; caption: string; url: string }>>;
   updateAssetEmbedding(id: string, embedding: number[]): Promise<void>;
   hasProcessedFollower(followerId: string): Promise<boolean>;
   markFollowerProcessed(followerId: string, status?: FollowerListStatus): Promise<void>;
@@ -202,6 +202,8 @@ export interface IGeminiService {
   generateTimelineSummary(prompt: string | string[], systemInstruction?: string): Promise<string>;
   /** Computes a 768-dimensional semantic embedding vector. */
   generateEmbedding(text: string): Promise<number[]>;
+  /** Computes a 768-dimensional multimodal embedding vector combining image binary and caption text. */
+  generateMultimodalEmbedding(text: string, imageBuffer: Buffer, mimeType: string): Promise<number[]>;
   /** Generates an objective descriptive caption for an image buffer. */
   analyzeImageCaption(imageBuffer: Buffer, mimeType: string, prompt?: string): Promise<string>;
   /** Generates a structured supporter appreciation post (`thought` and `replyBody`). */

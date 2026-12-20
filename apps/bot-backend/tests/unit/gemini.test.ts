@@ -236,6 +236,81 @@ describe('GeminiService Unit Tests', () => {
     });
   });
 
+  describe('generateMultimodalEmbedding', () => {
+    it('sends inlineData image binary plus caption text at 768 dims and returns validated values', async () => {
+      const gemini = getGeminiService();
+      const buf = Buffer.from([0xff, 0xd8, 0xff, 0xe0]);
+      const validVector = Array.from({ length: 768 }, (_, i) => (i + 1) * 0.001);
+      mockEmbedContent.mockResolvedValueOnce({ embeddings: [{ values: validVector }] });
+
+      const result = await gemini.generateMultimodalEmbedding('  忍者イラスト  ', buf, 'image/jpeg');
+      expect(result).toEqual(validVector);
+      expect(mockEmbedContent).toHaveBeenCalledWith({
+        model: 'test-embedding-model',
+        contents: [
+          {
+            inlineData: {
+              data: buf.toString('base64'),
+              mimeType: 'image/jpeg',
+            },
+          },
+          { text: '忍者イラスト' },
+        ],
+        config: { outputDimensionality: 768 },
+      });
+    });
+
+    it('rejects empty, wrong-dimension, all-zero, and NaN vectors by returning []', async () => {
+      const gemini = getGeminiService();
+      const buf = Buffer.from([0xff, 0xd8, 0xff, 0xe0]);
+      const nanVector = new Array(768).fill(0.1);
+      nanVector[10] = Number.NaN;
+
+      mockEmbedContent
+        .mockResolvedValueOnce({})
+        .mockResolvedValueOnce({ embeddings: [{ values: [0.3, 0.4] }] })
+        .mockResolvedValueOnce({ embeddings: [{ values: new Array(768).fill(0) }] })
+        .mockResolvedValueOnce({ embeddings: [{ values: nanVector }] });
+
+      expect(await gemini.generateMultimodalEmbedding('cap', buf, 'image/jpeg')).toEqual([]);
+      expect(await gemini.generateMultimodalEmbedding('cap', buf, 'image/jpeg')).toEqual([]);
+      expect(await gemini.generateMultimodalEmbedding('cap', buf, 'image/jpeg')).toEqual([]);
+      expect(await gemini.generateMultimodalEmbedding('cap', buf, 'image/jpeg')).toEqual([]);
+    });
+
+    it('returns empty array without calling API on missing client, blank caption, empty buffer, or blank mimeType', async () => {
+      const gemini = getGeminiService();
+      const buf = Buffer.from([0xff, 0xd8, 0xff, 0xe0]);
+      expect(await gemini.generateMultimodalEmbedding('   ', buf, 'image/jpeg')).toEqual([]);
+      expect(await gemini.generateMultimodalEmbedding('cap', Buffer.alloc(0), 'image/jpeg')).toEqual([]);
+      expect(await gemini.generateMultimodalEmbedding('cap', buf, '   ')).toEqual([]);
+
+      const noClientGemini = new GeminiService({ ...defaultConfig, apiKey: '' });
+      expect(await noClientGemini.generateMultimodalEmbedding('cap', buf, 'image/jpeg')).toEqual([]);
+      expect(mockEmbedContent).not.toHaveBeenCalled();
+    });
+
+    it('logs WARNING on 4xx (stripping CR/LF) and ERROR on 5xx while returning []', async () => {
+      const { logger } = require('../../src/utils/logger');
+      const warnSpy = jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
+      const errorSpy = jest.spyOn(logger, 'error').mockImplementation(() => undefined);
+      const gemini = getGeminiService();
+      const buf = Buffer.from([0xff, 0xd8, 0xff, 0xe0]);
+
+      mockEmbedContent.mockRejectedValueOnce({ status: 429, message: 'Quota\nexceeded\r\nnow' });
+      expect(await gemini.generateMultimodalEmbedding('cap', buf, 'image/jpeg')).toEqual([]);
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Quota exceeded now'));
+      expect(errorSpy).not.toHaveBeenCalled();
+
+      mockEmbedContent.mockRejectedValueOnce(new Error('Internal error'));
+      expect(await gemini.generateMultimodalEmbedding('cap', buf, 'image/jpeg')).toEqual([]);
+      expect(errorSpy).toHaveBeenCalledWith('Error generating multimodal embedding', expect.any(Error));
+
+      warnSpy.mockRestore();
+      errorSpy.mockRestore();
+    });
+  });
+
   describe('analyzeUserProfile', () => {
     it('should return profile data and return empty object on error', async () => {
       const gemini = getGeminiService();

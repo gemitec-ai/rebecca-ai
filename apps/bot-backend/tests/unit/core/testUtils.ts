@@ -81,6 +81,7 @@ export const createMockDeps = (): MockAppDependencies => {
         analyzeUserProfile: jest.fn(),
         analyzeImageCaption: jest.fn(),
         generateEmbedding: jest.fn().mockResolvedValue(new Array(768).fill(0.1)),
+        generateMultimodalEmbedding: jest.fn().mockResolvedValue(new Array(768).fill(0.1)),
         generateStructuredReply: jest.fn().mockResolvedValue({
             detectedLanguage: 'ja',
             thought: '内省モック',

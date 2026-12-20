@@ -11,14 +11,14 @@ import { computeCosineSimilarity } from '../repositories/loungeSession.repositor
 
 /**
  * Vector candidate searcher querying `collections.images` (excluding recent session illustrations)
- * backing the ReAct `find_illustration` tool (defaults to threshold `0.35`, top-3 candidates).
+ * backing the ReAct `find_illustration` tool (defaults to threshold `0.40`, top-3 candidates).
  */
 export class FirestoreBotImageVectorSearchAdapter implements IBotImageAssetSearchPort {
   constructor(
     private readonly firestore: Firestore,
     private readonly collections: Pick<DbCollections, 'images'>,
     private readonly embeddingPort: ILoungeEmbeddingPort,
-    private readonly similarityThreshold: number = 0.35,
+    private readonly similarityThreshold: number = 0.4,
     private readonly isEmulator: boolean = false,
   ) {}
 

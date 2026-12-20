@@ -625,33 +625,49 @@ describe('Firestore Service Unit Tests', () => {
       const emptyResult = await firestoreService.getAssetsPendingEmbedding();
       expect(emptyResult).toEqual([]);
 
+      const { logger } = require('../../src/utils/logger');
+      const warnSpy = jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
+
       // 2. Docs with various caption & embedding combinations
       mockQueryGet.mockResolvedValueOnce({
         empty: false,
         docs: [
           // Doc without caption -> should be skipped
-          { id: 'img_no_caption', data: () => ({ caption: '', embedding: null }) },
+          { id: 'img_no_caption', data: () => ({ caption: '', url: 'gs://bucket/a', embedding: null }) },
+          // Doc with blank url -> should be skipped with warning
+          { id: 'img_no_url', data: () => ({ caption: 'Missing URL', url: '   ', embedding: null }) },
+          // Doc with non-string url -> should be skipped with warning
+          { id: 'img_non_string_url', data: () => ({ caption: 'Bad URL type', url: 42, embedding: null }) },
           // Doc with non-string caption -> should be skipped
-          { id: 'img_invalid_caption', data: () => ({ caption: 123, embedding: null }) },
-          // Doc with caption and null embedding -> should be included
-          { id: 'img_pending_1', data: () => ({ caption: 'A girl smiling', embedding: null }) },
-          // Doc with caption and undefined embedding -> should be included
-          { id: 'img_pending_2', data: () => ({ caption: ' A cafe scene  ' }) },
-          // Doc with caption and empty array embedding -> should be included
-          { id: 'img_pending_3', data: () => ({ caption: 'Sunset beach', embedding: [] }) },
+          { id: 'img_invalid_caption', data: () => ({ caption: 123, url: 'gs://bucket/b', embedding: null }) },
+          // Doc with caption, url, and null embedding -> should be included
+          { id: 'img_pending_1', data: () => ({ caption: 'A girl smiling', url: 'gs://bucket/1', embedding: null }) },
+          // Doc with caption, url, and undefined embedding -> should be included
+          { id: 'img_pending_2', data: () => ({ caption: ' A cafe scene  ', url: ' gs://bucket/2 ' }) },
+          // Doc with caption, url, and empty array embedding -> should be included
+          { id: 'img_pending_3', data: () => ({ caption: 'Sunset beach', url: 'gs://bucket/3', embedding: [] }) },
           // Doc with caption and valid array embedding -> should be skipped
-          { id: 'img_with_array', data: () => ({ caption: 'Already has vector', embedding: [0.1, 0.2] }) },
+          { id: 'img_with_array', data: () => ({ caption: 'Already has vector', url: 'gs://bucket/4', embedding: [0.1, 0.2] }) },
           // Doc with caption and valid Firestore VectorValue object -> should be skipped
-          { id: 'img_with_vector_obj', data: () => ({ caption: 'Has vector obj', embedding: { _type: 'vector' } }) },
+          { id: 'img_with_vector_obj', data: () => ({ caption: 'Has vector obj', url: 'gs://bucket/5', embedding: { _type: 'vector' } }) },
         ],
       });
 
       const pending = await firestoreService.getAssetsPendingEmbedding();
       expect(pending).toEqual([
-        { id: 'img_pending_1', caption: 'A girl smiling' },
-        { id: 'img_pending_2', caption: 'A cafe scene' },
-        { id: 'img_pending_3', caption: 'Sunset beach' },
+        { id: 'img_pending_1', caption: 'A girl smiling', url: 'gs://bucket/1' },
+        { id: 'img_pending_2', caption: 'A cafe scene', url: 'gs://bucket/2' },
+        { id: 'img_pending_3', caption: 'Sunset beach', url: 'gs://bucket/3' },
       ]);
+      expect(warnSpy).toHaveBeenCalledWith(
+        '[Firestore] Skipping image asset pending embedding because storage url is missing',
+        { assetId: 'img_no_url' },
+      );
+      expect(warnSpy).toHaveBeenCalledWith(
+        '[Firestore] Skipping image asset pending embedding because storage url is missing',
+        { assetId: 'img_non_string_url' },
+      );
+      warnSpy.mockRestore();
 
       // 3. updateAssetEmbedding
       await firestoreService.updateAssetEmbedding('img_pending_1', [0.1, 0.2, 0.3]);
