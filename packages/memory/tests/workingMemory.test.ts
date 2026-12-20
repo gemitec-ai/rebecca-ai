@@ -135,6 +135,81 @@ describe('workingMemory and Tatemae/Honne reconstruction', () => {
       expect(blankThoughtModel).toEqual({ role: 'model', text: 'pong' });
     });
 
+    it('renders displayedIllustrationCaption as a sibling metadata line outside spoken reply', () => {
+      const withThought = formatTurnWithInnerThought(
+        {
+          role: 'model',
+          content: 'こちらよ！',
+          thought: 'お気に入りの一枚を見せよう',
+          displayedIllustrationCaption: '青空の下のテニスコート',
+          timestamp: '2026-05-01T00:01:00.000Z',
+        },
+        'UTC',
+        'ja',
+      );
+      expect(withThought).toEqual({
+        role: 'model',
+        text: '[2026-05-01 00:01 UTC (金曜日)] 【思考・本音】お気に入りの一枚を見せよう\n【発話】こちらよ！\n【表示したイラスト】青空の下のテニスコート',
+      });
+
+      const withThoughtEn = formatTurnWithInnerThought(
+        {
+          role: 'model',
+          content: 'Here it is!',
+          thought: 'Sharing this one',
+          displayedIllustrationCaption: 'Sunny tennis court',
+        },
+        'UTC',
+        'en',
+      );
+      expect(withThoughtEn).toEqual({
+        role: 'model',
+        text: '[Inner Thought]Sharing this one\n[Spoken Reply]Here it is!\n[Displayed Illustration]Sunny tennis court',
+      });
+
+      const captionOnly = formatTurnWithInnerThought(
+        {
+          role: 'model',
+          content: 'Look!',
+          displayedIllustrationCaption: 'Rooftop cafe',
+        },
+        'UTC',
+        'en',
+      );
+      expect(captionOnly).toEqual({
+        role: 'model',
+        text: '[Spoken Reply]Look!\n[Displayed Illustration]Rooftop cafe',
+      });
+
+      const captionNoContent = formatTurnWithInnerThought(
+        {
+          role: 'model',
+          content: '',
+          displayedIllustrationCaption: '屋外コートでシュート',
+        },
+        'UTC',
+        'ja',
+      );
+      expect(captionNoContent).toEqual({
+        role: 'model',
+        text: '【表示したイラスト】屋外コートでシュート',
+      });
+
+      const blankCaption = formatTurnWithInnerThought(
+        {
+          role: 'model',
+          content: 'Still here.',
+          displayedIllustrationCaption: '   \n\t  ',
+        },
+        'UTC',
+        'ja',
+      );
+      expect(blankCaption).toEqual({
+        role: 'model',
+        text: 'Still here.',
+      });
+    });
+
     it('throws RangeError when given an invalid IANA timezone for a valid timestamp', () => {
       const turn: ConversationLogEntry = { role: 'user', content: 'ping', timestamp: '2026-05-01T00:00:00.000Z' };
       expect(() => formatTurnWithInnerThought(turn, 'Invalid/Timezone_XYZ')).toThrow(RangeError);
