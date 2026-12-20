@@ -8,7 +8,8 @@ Provider-agnostic JSON Schema tool declarations, registry management, and multi-
 
 - **Tool Registry & Declarations (`PersonaToolRegistry`, `ToolDeclaration`, `ToolDefinition`)**: Standard JSON Schema parameter contracts paired with async execution handlers and conflict detection.
 - **Web Lookup Contract (`IWebSearchProvider`, `SEARCH_WEB_TOOL_DECLARATION`, `createSearchWebTool`)**: Reusable `search_web` schema and input-normalizing adapter wrapper backed by an injected search provider port and configurable fallback responses.
-- **Multi-Provider Dialogue Orchestrator (`runToolDialogueLoop`, `ILLMToolDialogueClient`, `EmptyDialogueResponseError`)**: Provider-neutral tool loop operating on `'user' | 'assistant'` turns, explicit tool invocation `id` correlation, opaque provider turn passthrough, and callback-injected output parsing.
+- **Illustration Lookup Contract (`IFindIllustrationProvider`, `FIND_ILLUSTRATION_TOOL_DECLARATION`, `createFindIllustrationTool`)**: Character-agnostic `find_illustration` schema and bounded per-turn lookup tool returning opaque keys (`cand_1..cand_3`) with concurrency-safe in-flight deduplication.
+- **Multi-Provider Dialogue Orchestrator (`runToolDialogueLoop`, `ILLMToolDialogueClient`, `EmptyDialogueResponseError`)**: Provider-neutral tool loop operating on `'user' | 'assistant'` turns, explicit tool invocation `id` correlation, opaque provider turn passthrough, optional `parallelToolExecution` (`Promise.allSettled` preserving outcome order and settling siblings before rethrowing), and callback-injected output parsing.
 
 ## Architectural Boundary
 

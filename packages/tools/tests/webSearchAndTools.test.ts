@@ -302,5 +302,174 @@ describe('@rebecca/tools multi-provider contracts and dialogue orchestration', (
       expect(fallbackClient.mock.calls[2][0].declarations).toEqual([]);
       expect(fallbackClient.mock.calls[2][0].rounds).toHaveLength(1);
     });
+
+    it('executes tools sequentially by default and concurrently via Promise.allSettled when parallelToolExecution=true', async () => {
+      let resolveFirst!: (value: Record<string, unknown>) => void;
+      let resolveSecond!: (value: Record<string, unknown>) => void;
+      const executionEvents: string[] = [];
+
+      const toolA: ToolDefinition = {
+        declaration: {
+          name: 'tool_a',
+          description: 'Slow tool',
+          parameters: { type: 'object', properties: {}, required: [] },
+        },
+        execute: () => {
+          executionEvents.push('start:a');
+          return new Promise<Record<string, unknown>>((resolve) => {
+            resolveFirst = resolve;
+          });
+        },
+      };
+      const toolB: ToolDefinition = {
+        declaration: {
+          name: 'tool_b',
+          description: 'Fast tool',
+          parameters: { type: 'object', properties: {}, required: [] },
+        },
+        execute: () => {
+          executionEvents.push('start:b');
+          return new Promise<Record<string, unknown>>((resolve) => {
+            resolveSecond = resolve;
+          });
+        },
+      };
+
+      const registry = new PersonaToolRegistry().register(toolA).register(toolB);
+      const client = jest
+        .fn()
+        .mockResolvedValueOnce({
+          toolCalls: [
+            { id: 'call_1', name: 'tool_a', args: {} },
+            { id: 'call_2', name: 'tool_b', args: {} },
+          ],
+        })
+        .mockResolvedValueOnce({ text: 'done' });
+
+      const loopPromise = runToolDialogueLoop({
+        initialTurns: [],
+        userInput: 'run both',
+        toolRegistry: registry,
+        maxToolRounds: 1,
+        parallelToolExecution: true,
+        client,
+        parseOutput: (rawText) => rawText,
+      });
+
+      await Promise.resolve();
+      // Both tools must start before either resolves (concurrent execution).
+      expect(executionEvents).toEqual(['start:a', 'start:b']);
+
+      // Resolve second before first to verify outcome order matches call declaration order.
+      resolveSecond({ order: 2 });
+      resolveFirst({ order: 1 });
+
+      const output = await loopPromise;
+      expect(output).toBe('done');
+      expect(client).toHaveBeenCalledTimes(2);
+      expect(client.mock.calls[1][0].rounds[0].outcomes).toEqual([
+        { id: 'call_1', name: 'tool_a', result: { order: 1 } },
+        { id: 'call_2', name: 'tool_b', result: { order: 2 } },
+      ]);
+
+      // Partial failure waits for sibling tool to settle before rethrowing.
+      let siblingSettled = false;
+      let finishSibling!: (v: Record<string, unknown>) => void;
+      const failRegistry = new PersonaToolRegistry()
+        .register({
+          declaration: {
+            name: 'failing_tool',
+            description: 'Fails',
+            parameters: { type: 'object', properties: {}, required: [] },
+          },
+          execute: async () => {
+            throw new Error('Sibling boom');
+          },
+        })
+        .register({
+          declaration: {
+            name: 'slow_sibling',
+            description: 'Slow sibling',
+            parameters: { type: 'object', properties: {}, required: [] },
+          },
+          execute: () =>
+            new Promise<Record<string, unknown>>((resolve) => {
+              finishSibling = (v) => {
+                siblingSettled = true;
+                resolve(v);
+              };
+            }),
+        });
+      let loopRejected = false;
+      const failPromise = runToolDialogueLoop({
+        initialTurns: [],
+        userInput: 'fail test',
+        toolRegistry: failRegistry,
+        maxToolRounds: 1,
+        parallelToolExecution: true,
+        client: jest.fn().mockResolvedValueOnce({
+          toolCalls: [
+            { id: 'f1', name: 'failing_tool', args: {} },
+            { id: 's1', name: 'slow_sibling', args: {} },
+          ],
+        }),
+        parseOutput: (rawText) => rawText,
+      }).catch((err) => {
+        loopRejected = true;
+        throw err;
+      });
+      await Promise.resolve();
+      expect(loopRejected).toBe(false);
+      finishSibling({ ok: true });
+      await expect(failPromise).rejects.toThrow('Sibling boom');
+      expect(siblingSettled).toBe(true);
+
+      // Default (parallelToolExecution omitted/false) runs tools strictly sequentially.
+      const seqLog: string[] = [];
+      const seqRegistry = new PersonaToolRegistry()
+        .register({
+          declaration: {
+            name: 'seq_1',
+            description: 'First',
+            parameters: { type: 'object', properties: {}, required: [] },
+          },
+          execute: async () => {
+            seqLog.push('start:1');
+            await Promise.resolve();
+            seqLog.push('end:1');
+            return { n: 1 };
+          },
+        })
+        .register({
+          declaration: {
+            name: 'seq_2',
+            description: 'Second',
+            parameters: { type: 'object', properties: {}, required: [] },
+          },
+          execute: async () => {
+            seqLog.push('start:2');
+            seqLog.push('end:2');
+            return { n: 2 };
+          },
+        });
+      const seqOut = await runToolDialogueLoop({
+        initialTurns: [],
+        userInput: 'seq',
+        toolRegistry: seqRegistry,
+        maxToolRounds: 1,
+        client: jest
+          .fn()
+          .mockResolvedValueOnce({
+            toolCalls: [
+              { id: 'sq1', name: 'seq_1', args: {} },
+              { id: 'sq2', name: 'seq_2', args: {} },
+            ],
+          })
+          .mockResolvedValueOnce({ text: 'seq-ok' }),
+        parseOutput: (rawText) => rawText,
+      });
+      expect(seqOut).toBe('seq-ok');
+      expect(seqLog).toEqual(['start:1', 'end:1', 'start:2', 'end:2']);
+    });
   });
 });
