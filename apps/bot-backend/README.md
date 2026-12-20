@@ -25,7 +25,7 @@ Prompt contexts are dynamically modified before sending requests to the Gemini A
 - **DIP-Compliant News Provider**: News headline sourcing is decoupled behind the `INewsProvider` interface contract. The default `YahooNewsProvider` retrieves candidate headlines from RSS feeds with timeout safeguards and XML sanitization, easily interchangeable with other providers.
 - **Vector-based Deduplication**: Before posting, candidate headlines are vectorized and compared via cosine similarity against news posted within the lookback window (`NEWS_DEDUP_LOOKBACK_DAYS`, default 30 days). Headlines exceeding `NEWS_DEDUP_SIMILARITY_THRESHOLD` (default 0.82) are deterministically excluded.
 - **Autonomous Soliloquy Fallback & Scheduled Posts**: If zero fresh news headlines remain after deduplication, or when invoked directly via `/batch/soliloquy-post` (or scheduled via Cloud Scheduler), Rebecca generates spontaneous daily thoughts and Master-affirming messages based on her episodic timeline memory (`timelineSummary`), self-evolution traits (`extendedPrompt`), and `APP_TIMEZONE` time-of-day greeting context.
-- **Unified Post Publishing**: All outgoing X posts (news, soliloquy, random engagement, anniversary, and reply) share a common delivery engine (`postPublisher.ts`) that embeds inline `imageQuery` strings emitted during single-pass post generation, runs a single-call batch relevance judge (`selectRelevantImageCandidate`) across top-3 vector matches, uploads approved media, and dispatches tweets or replies. Persistence remains cleanly decoupled within each domain use case.
+- **Unified Post Publishing**: All outgoing X posts (news, soliloquy, random engagement, anniversary, and reply) share a common delivery engine (`postPublisher.ts`) that downloads and uploads an optional turn-resolved `matchedIllustration` chosen via the shared ReAct `find_illustration` tool (`@rebecca/tools`), isolates media failures to text-only, and dispatches tweets or replies. Persistence remains cleanly decoupled within each domain use case.
 
 ### 4. Proactive Anniversary Post Engine ("◯◯の日")
 - **DIP-Compliant Anniversary Provider**: Decouples anniversary sourcing through `IAnniversaryProvider`. The primary implementation `WikipediaAnniversaryProvider` queries Japanese Wikipedia's day pages (`M月D日`) for verified "記念日・年中行事" sections with a strict timeout and wikitext sanitization.
@@ -34,9 +34,9 @@ Prompt contexts are dynamically modified before sending requests to the Gemini A
 - **Dedicated Batch Endpoint**: Mounted at `/batch/anniversary-post`, authenticated via `batchAuth`.
 
 ### 5. Proactive Image Attachment & Vision
-- Uses `gemini-3.5-flash-lite` (`GEMINI_VISION_MODEL`) for fallback captioning during bulk asset ingestion and Tier 3 parent timeline post cache backfill, while user mention and engagement image attachments are inspected directly inline via multimodal synthesis.
+- Uses `gemini-3.1-flash-lite` (`GEMINI_VISION_MODEL`) for fallback captioning during bulk asset ingestion and Tier 3 parent timeline post cache backfill, while user mention and engagement image attachments are inspected directly inline via multimodal synthesis.
 - Asset captions are vectorized using `gemini-embedding-2` and stored in Firestore.
-- Proactive timeline updates embed the inline `imageQuery` generated alongside the post, retrieve up to 3 vector-matched asset candidates via Firestore Vector Search (KNN), and approve the best match in a single batch judge call (`selectRelevantImageCandidate`).
+- Proactive timeline updates run Two-Phase ReAct with the shared `@rebecca/tools` `find_illustration` tool (`maxCalls: 1`, `createBotIllustrationLookup` with Firestore `findNearest` floor `30`, `IMAGE_SIMILARITY_THRESHOLD` filtering, and top-3 cooldown-filtered candidates): Phase 1 (`MINIMAL` thinking, no `responseSchema`; `FunctionCallingConfigMode.ANY` on single-tool proactive posts) queries the catalog, and Phase 2 (`MEDIUM` thinking, strict JSON `responseSchema`) constrains `selectedIllustrationKey` to dynamic `enum: ['NONE', ...candidateKeys]` (omitting the field when zero candidates exist) with zero extra batch-judge call.
 
 ### 6. Campaign Narrative Event Dispatcher
 - Dispatches scheduled narrative storyline posts during active multi-day event campaigns (e.g. travel tours, seasonal festivals).
@@ -139,7 +139,9 @@ POLL_DURATION_MINUTES=1380
 BATCH_SECRET_KEY=your-secret-key-for-batch-verification
 GEMINI_API_KEY=your-google-gemini-api-key
 GEMINI_MODEL=gemini-3.5-flash-lite
-GEMINI_SEARCH_MODEL=gemini-3.5-flash-lite
+GEMINI_SEARCH_MODEL=gemini-3.1-flash-lite
+GEMINI_VISION_MODEL=gemini-3.1-flash-lite
+GEMINI_BACKGROUND_MODEL=gemini-3.1-flash-lite
 GEMINI_TEMPERATURE=1.20
 GEMINI_TOP_P=0.95
 GEMINI_THINKING_LEVEL=MEDIUM

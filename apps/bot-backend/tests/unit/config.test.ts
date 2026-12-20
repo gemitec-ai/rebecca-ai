@@ -12,6 +12,10 @@ describe('Config', () => {
         delete process.env.GEMINI_EMBEDDING_MODEL;
         delete process.env.GEMINI_JUDGE_MODEL;
         delete process.env.JUDGE_MODEL;
+        delete process.env.GEMINI_VISION_MODEL;
+        delete process.env.GEMINI_SEARCH_MODEL;
+        delete process.env.GEMINI_BACKGROUND_MODEL;
+        delete process.env.GEMINI_NEWS_POST_MODEL;
         delete process.env.RAG_MAX_MEMORIES;
         delete process.env.GLOBAL_DAILY_LIMIT;
         delete process.env.SPAM_MINUTE_LIMIT;
@@ -32,6 +36,10 @@ describe('Config', () => {
         expect(config.gemini.model).toBe('gemini-3.5-flash-lite');
         expect(config.gemini.embeddingModel).toBe('gemini-embedding-2');
         expect(config.gemini.judgeModel).toBe('gemini-3.1-flash-lite');
+        expect(config.gemini.visionModel).toBe('gemini-3.1-flash-lite');
+        expect(config.gemini.searchModel).toBe('gemini-3.1-flash-lite');
+        expect(config.gemini.backgroundModel).toBe('gemini-3.1-flash-lite');
+        expect(config.gemini.newsPostModel).toBe('gemini-3.5-flash-lite');
         expect(Number(config.rag.maxMemories)).toBe(100);
         expect(Number(config.limits.globalDailyLimit)).toBe(500);
         expect(Number(config.limits.spamMinuteLimit)).toBe(3);
@@ -52,6 +60,9 @@ describe('Config', () => {
         process.env.GEMINI_MODEL = 'custom-model';
         process.env.GEMINI_EMBEDDING_MODEL = 'custom-embed';
         process.env.GEMINI_JUDGE_MODEL = 'custom-judge';
+        process.env.GEMINI_VISION_MODEL = 'custom-vision';
+        process.env.GEMINI_SEARCH_MODEL = 'custom-search';
+        process.env.GEMINI_BACKGROUND_MODEL = 'custom-background';
         process.env.RAG_MAX_MEMORIES = '50';
         process.env.GLOBAL_DAILY_LIMIT = '100';
         process.env.SPAM_MINUTE_LIMIT = '1';
@@ -72,6 +83,9 @@ describe('Config', () => {
         expect(config.gemini.model).toBe('custom-model');
         expect(config.gemini.embeddingModel).toBe('custom-embed');
         expect(config.gemini.judgeModel).toBe('custom-judge');
+        expect(config.gemini.visionModel).toBe('custom-vision');
+        expect(config.gemini.searchModel).toBe('custom-search');
+        expect(config.gemini.backgroundModel).toBe('custom-background');
         expect(Number(config.rag.maxMemories)).toBe(50);
         expect(Number(config.limits.globalDailyLimit)).toBe(100);
         expect(Number(config.limits.spamMinuteLimit)).toBe(1);
@@ -137,5 +151,24 @@ describe('Config', () => {
         const cfg2 = require('../../src/config/index').default;
         expect(cfg2.gemini.temperature).toBe(2);
         expect(cfg2.gemini.topP).toBe(0.95);
+    });
+
+    it('should trim utility model env vars and default to gemini-3.1-flash-lite when whitespace-only', () => {
+        process.env.GEMINI_VISION_MODEL = '   ';
+        process.env.GEMINI_SEARCH_MODEL = '\t ';
+        process.env.GEMINI_BACKGROUND_MODEL = '';
+        let cfg = require('../../src/config/index').default;
+        expect(cfg.gemini.visionModel).toBe('gemini-3.1-flash-lite');
+        expect(cfg.gemini.searchModel).toBe('gemini-3.1-flash-lite');
+        expect(cfg.gemini.backgroundModel).toBe('gemini-3.1-flash-lite');
+
+        jest.resetModules();
+        process.env.GEMINI_VISION_MODEL = '  vision-override  ';
+        process.env.GEMINI_SEARCH_MODEL = '  search-override  ';
+        process.env.GEMINI_BACKGROUND_MODEL = '  bg-override  ';
+        cfg = require('../../src/config/index').default;
+        expect(cfg.gemini.visionModel).toBe('vision-override');
+        expect(cfg.gemini.searchModel).toBe('search-override');
+        expect(cfg.gemini.backgroundModel).toBe('bg-override');
     });
 });

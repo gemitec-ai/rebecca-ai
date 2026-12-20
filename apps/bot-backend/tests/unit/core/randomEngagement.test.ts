@@ -17,7 +17,7 @@ describe('Random Engagement Batch', () => {
     deps = createMockDeps();
   });
 
-  it('should engage with an eligible user without calling analyzeUserProfile and forward imageQuery', async () => {
+  it('should engage with an eligible user without calling analyzeUserProfile and supply findIllustrationCandidates', async () => {
     (deps.firestore.getListMembersFromCache as jest.Mock).mockResolvedValue([
       { id: 'user1' },
       { id: 'user2' },
@@ -36,7 +36,6 @@ describe('Random Engagement Batch', () => {
       detectedLanguage: 'en',
       thought: 'Relating to their gaming post naturally.',
       reply: 'Hey @target_user, playing games again?',
-      imageQuery: '',
     });
 
     const result = await new RandomEngagementUseCase(deps, testConfig).execute();
@@ -47,7 +46,7 @@ describe('Random Engagement Batch', () => {
     expect(deps.gemini.generateStructuredReply).toHaveBeenCalledWith(
       expect.objectContaining({
         promptLang: 'en',
-        includeImageQuery: true,
+        findIllustrationCandidates: expect.any(Function),
         userInput: expect.stringContaining('Bio: I love games.'),
       }),
     );
@@ -81,7 +80,6 @@ describe('Random Engagement Batch', () => {
       detectedLanguage: 'en',
       thought: 'Greeting active follower',
       reply: '@active_u2 Hello!',
-      imageQuery: '',
     });
 
     const result = await new RandomEngagementUseCase(deps, testConfig).execute();
@@ -184,7 +182,6 @@ describe('Random Engagement Batch', () => {
       detectedLanguage: 'en',
       thought: 'First greeting',
       reply: '@fresh_user nice to meet you!',
-      imageQuery: '',
     });
 
     const result = await new RandomEngagementUseCase(deps, testConfig).execute();
@@ -214,7 +211,6 @@ describe('Random Engagement Batch', () => {
       detectedLanguage: 'en',
       thought: 'Re-engaging after 1 year',
       reply: '@returning_user long time no see!',
-      imageQuery: '',
     });
 
     const result = await new RandomEngagementUseCase(deps, testConfig).execute();
@@ -245,7 +241,6 @@ describe('Random Engagement Batch', () => {
       detectedLanguage: 'en',
       thought: 'Outreach after custom cooldown',
       reply: '@custom_user hey!',
-      imageQuery: '',
     });
 
     const engaged = await new RandomEngagementUseCase(deps, { cooldownDays: 90 }).execute();
@@ -264,7 +259,6 @@ describe('Random Engagement Batch', () => {
       detectedLanguage: 'en',
       thought: 'Greeting without prefix',
       reply: 'Hello without mention',
-      imageQuery: '',
     });
 
     await new RandomEngagementUseCase(deps, testConfig).execute();
@@ -300,7 +294,6 @@ describe('Random Engagement Batch', () => {
       detectedLanguage: 'en',
       thought: 'Reacting directly to their attached photo',
       reply: '@media_user cool photo!',
-      imageQuery: '',
       imageSummary: 'A photo shared by the user.',
     });
 
@@ -311,7 +304,7 @@ describe('Random Engagement Batch', () => {
     expect(downloadImage).toHaveBeenCalledWith('http://example.com/photo.jpg');
     expect(deps.gemini.generateStructuredReply).toHaveBeenCalledWith(
       expect.objectContaining({
-        includeImageQuery: true,
+        findIllustrationCandidates: expect.any(Function),
         attachedImages: [
           {
             base64: Buffer.from('fakeimage').toString('base64'),
@@ -345,7 +338,6 @@ describe('Random Engagement Batch', () => {
       detectedLanguage: 'en',
       thought: 'Natural mention',
       reply: 'Hey @coffee_dev love the vibe!',
-      imageQuery: '',
     });
 
     const res = await new RandomEngagementUseCase(deps, testConfig).execute();
@@ -368,7 +360,6 @@ describe('Random Engagement Batch', () => {
       detectedLanguage: 'ja',
       thought: '労いと親しみを込めて声をかける',
       reply: '@coffee_dev デバッグお疲れ様！',
-      imageQuery: '',
     });
 
     await new RandomEngagementUseCase(deps, testConfig).execute();

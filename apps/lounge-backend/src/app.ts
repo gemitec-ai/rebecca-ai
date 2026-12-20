@@ -60,12 +60,10 @@ import { FirestoreBotImageVectorSearchAdapter } from './features/sessions/adapte
 import { FirestorePublicXMemoryReadAdapter } from './features/sessions/adapters/firestorePublicXMemoryRead.adapter';
 import { GeminiLoungeAiAdapter } from './features/sessions/adapters/geminiLoungeAi.adapter';
 import { LocalEmulatorLoungeAiAdapter } from './features/sessions/adapters/localEmulatorLoungeAi.adapter';
-import { LoungeIllustrationMatcherService } from './features/sessions/domain/loungeIllustrationMatcher.service';
 import type {
   IBotImageAssetSearchPort,
   ILoungeChatPipelinePort,
   ILoungeEmbeddingPort,
-  ILoungeImageRelevanceVerifierPort,
   IPublicXMemoryReadPort,
 } from './features/sessions/ports/loungeAi.port';
 import { LoungeSessionController } from './features/sessions/controllers/loungeSession.controller';
@@ -231,7 +229,9 @@ export function createProductionLoungeDependencies(
       apiKey: config.geminiApiKey,
       chatModel: config.geminiChatModel,
       searchModel: config.geminiSearchModel,
+      dreamingModel: config.geminiDreamingModel,
       embeddingModel: config.geminiEmbeddingModel,
+      thinkingLevel: config.geminiThinkingLevel,
       maxOutputTokens: config.geminiMaxOutputTokens,
       activePersonaId: config.activePersonaId,
     });
@@ -243,7 +243,6 @@ export function createProductionLoungeDependencies(
 
   const embeddingPort: ILoungeEmbeddingPort = aiAdapter;
   const chatPipeline: ILoungeChatPipelinePort = aiAdapter;
-  const imageVerifier: ILoungeImageRelevanceVerifierPort = aiAdapter;
 
   const publicXMemoryPort: IPublicXMemoryReadPort = new FirestorePublicXMemoryReadAdapter(
     firestore,
@@ -256,10 +255,6 @@ export function createProductionLoungeDependencies(
     embeddingPort,
     config.imageSimilarityThreshold,
     useFirestoreEmulator,
-  );
-  const illustrationMatcher = new LoungeIllustrationMatcherService(
-    botImageSearchPort,
-    imageVerifier,
   );
 
   let stripeGateway: ILoungeStripeGatewayPort;
@@ -386,7 +381,7 @@ export function createProductionLoungeDependencies(
       embeddingPort,
       publicXMemoryPort,
       chatPipeline,
-      illustrationMatcher,
+      botImageSearchPort,
       config.disclaimerVersion,
       config.globalDailyTurnCap,
       geoPolicy,

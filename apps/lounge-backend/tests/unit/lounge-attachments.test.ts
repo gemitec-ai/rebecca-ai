@@ -744,7 +744,7 @@ describe('Private Lounge User Image Attachment Architecture', () => {
         thought: '明るいイラストでほっこりするな。',
         reply: 'わあ、すごく素敵な絵だね！色使いがとても綺麗。',
         emotion: 'HAPPY',
-        imageQuery: '',
+        selectedIllustrationKey: '',
         imageSummary: '青空の下で白ワンピースの少女が笑顔で麦わら帽子を押さえているアニメ調カラーイラスト。',
       }),
       usageMetadata: { promptTokenCount: 900, candidatesTokenCount: 140, totalTokenCount: 1040 },
@@ -760,7 +760,8 @@ describe('Private Lounge User Image Attachment Architecture', () => {
       {
         apiKey: 'test-key',
         chatModel: 'gemini-3.5-flash-lite',
-        searchModel: 'gemini-3.5-flash-lite',
+        searchModel: 'gemini-3.1-flash-lite',
+        dreamingModel: 'gemini-3.1-flash-lite',
         embeddingModel: 'gemini-embedding-2',
         maxOutputTokens: 800,
         activePersonaId: 'rebecca',
@@ -850,7 +851,7 @@ describe('Private Lounge User Image Attachment Architecture', () => {
     });
 
     expect(result.emotion).toBe('HAPPY');
-    expect(result.imageQuery).toBe('');
+    expect(result.matchedIllustration).toBeUndefined();
     expect(result.imageSummary).toContain('白ワンピースの少女');
     const callArg = generateContentMock.mock.calls[0]![0] as {
       contents: Array<{ role: string; parts: Part[] }>;
@@ -892,7 +893,7 @@ describe('Private Lounge User Image Attachment Architecture', () => {
       userTimezone: 'Asia/Tokyo',
     });
     expect(emuOut.emotion).toBe('NEUTRAL');
-    expect(emuOut.imageQuery).toBe('');
+    expect(emuOut.matchedIllustration).toBeUndefined();
     expect(emuOut.imageSummary).toBeTruthy();
 
     // Missing imageSummary on image turn rejects fail-fast rather than defaulting silently
@@ -901,7 +902,7 @@ describe('Private Lounge User Image Attachment Architecture', () => {
         thought: 'イラスト可愛い',
         reply: '素敵な絵だね！',
         emotion: 'HAPPY',
-        imageQuery: '',
+        selectedIllustrationKey: '',
       }),
     });
     await expect(

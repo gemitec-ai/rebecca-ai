@@ -86,7 +86,6 @@ export const createMockDeps = (): MockAppDependencies => {
             thought: '内省モック',
             reply: 'Mock response',
         }),
-        selectRelevantImageCandidate: jest.fn().mockResolvedValue(0),
         generateDreaming: jest.fn(),
         generateTimelineSummary: jest.fn(),
         generateEvolutionPrompt: jest.fn(),
@@ -94,7 +93,7 @@ export const createMockDeps = (): MockAppDependencies => {
         generateStructuredNewsPost: jest.fn(),
         generateStructuredPollPost: jest.fn(),
         generateStructuredTimelinePost: jest.fn(),
-        generateStructuredTimelinePostWithImageQuery: jest.fn(),
+        generateStructuredTimelinePostWithIllustration: jest.fn(),
         generateStructuredSupportPost: jest.fn(),
     };
     const xApi: jest.Mocked<IXApiService> = {

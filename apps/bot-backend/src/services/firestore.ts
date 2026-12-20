@@ -786,7 +786,7 @@ const findImagesByVector = async (
       .findNearest({
         vectorField: 'embedding',
         queryVector: FieldValue.vector(queryVector),
-        limit: Math.max(limit, 10),
+        limit: Math.max(limit, 30),
         distanceMeasure: 'COSINE',
         distanceResultField: 'vectorDistance',
       })

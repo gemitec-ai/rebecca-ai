@@ -582,10 +582,20 @@ describe('Firestore Service Unit Tests', () => {
       });
 
       const images = await firestoreService.findImagesByVector([0.1, 0.2], 0.35, 3);
+      expect(mockFindNearest).toHaveBeenCalledWith(
+        expect.objectContaining({ limit: 30, distanceMeasure: 'COSINE' }),
+      );
       expect(images).toHaveLength(2);
       // Verify sorting descending by similarity: img_first (0.95) should be first
       expect(images[0].id).toBe('img_first');
       expect(images[1].id).toBe('img_second');
+
+      // Test explicit limit above 30 is preserved
+      mockQueryGet.mockResolvedValueOnce({ empty: true, docs: [] });
+      await firestoreService.findImagesByVector([0.1, 0.2], 0.35, 50);
+      expect(mockFindNearest).toHaveBeenLastCalledWith(
+        expect.objectContaining({ limit: 50 }),
+      );
 
       // Test below threshold
       mockQueryGet.mockResolvedValueOnce({

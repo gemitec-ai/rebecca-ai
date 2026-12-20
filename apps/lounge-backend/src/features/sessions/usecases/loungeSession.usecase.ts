@@ -19,6 +19,7 @@ import {
   LoungeAuthError,
   LoungeDisclaimerReconsentRequiredError,
   LoungeQuotaExhaustedError,
+  LoungeUpstreamUnavailableError,
   normalizePaginationQuery,
 } from '../../../utils/errors';
 import { loungeLogger, toSingleLineLog } from '../../../utils/logger';
@@ -32,16 +33,17 @@ import type { ILoungeAccountRepository } from '../../account/repositories/lounge
 import type { ILoungeAuthRepository } from '../../auth/repositories/loungeAuth.repository';
 import { resolveLoungeGalleryResponseUrl } from '../../gallery/domain/loungeGalleryUrl.utils';
 import type { ILoungeGalleryRepository } from '../../gallery/repositories/loungeGallery.repository';
-import type { ILoungeIllustrationMatcherService } from '../domain/loungeIllustrationMatcher.service';
 import type {
+  IBotImageAssetSearchPort,
   ILoungeChatPipelinePort,
   ILoungeEmbeddingPort,
   IPublicXMemoryReadPort,
+  MatchedBotImageAsset,
 } from '../ports/loungeAi.port';
 import type { ILoungeSessionRepository } from '../repositories/loungeSession.repository';
 import { parseAndValidateSendMessageRequest } from '../validators/loungeSession.validator';
 
-/** Maximum total character budget of raw conversation history (including attachment summaries) injected into Gemini Flash-Lite. */
+/** Maximum total character budget of raw conversation history (including attachment summaries and displayed illustration captions) injected into Gemini Flash-Lite. */
 export const MAX_LOUNGE_HISTORY_WINDOW_CHARS = 3800;
 
 /** Raw uploaded image file passed from multipart controller requests into session handling. */
@@ -110,7 +112,11 @@ function applyResolvedMessageImageUrl(
 
 /** Slices trailing history turns to fit strictly within `maxChars` character budget. */
 export function sliceRecentMessagesByCharBudget<
-  T extends { readonly content: string; readonly attachmentSummary?: string },
+  T extends {
+    readonly content: string;
+    readonly attachmentSummary?: string;
+    readonly imageCaption?: string;
+  },
 >(
   messages: ReadonlyArray<T>,
   maxChars: number = MAX_LOUNGE_HISTORY_WINDOW_CHARS,
@@ -119,7 +125,8 @@ export function sliceRecentMessagesByCharBudget<
   let accumulated = 0;
   for (let i = messages.length - 1; i >= 0; i -= 1) {
     const msg = messages[i];
-    const msgCost = msg.content.length + (msg.attachmentSummary?.length ?? 0);
+    const msgCost =
+      msg.content.length + (msg.attachmentSummary?.length ?? 0) + (msg.imageCaption?.length ?? 0);
     if (selected.length > 0 && accumulated + msgCost > maxChars) {
       break;
     }
@@ -129,10 +136,13 @@ export function sliceRecentMessagesByCharBudget<
   return selected;
 }
 
+/** Maximum illustration candidates returned to the ReAct `find_illustration` tool per turn. */
+const MAX_ILLUSTRATION_CANDIDATES = 3;
+
 /**
  * Coordinates the single persistent Private Lounge thread per user, two-layer memory assembly,
- * autonomous `search_web` loop, single-pass structured emotion & image-query synthesis,
- * 2-stage top-1 illustration matching, and atomic quota reservation/compensation.
+ * autonomous `search_web` & `find_illustration` ReAct tool loops, structured emotion synthesis,
+ * and atomic quota reservation/compensation.
  */
 export class LoungeSessionUseCase implements ILoungeSessionUseCase {
   private readonly inFlightUids = new Set<string>();
@@ -147,12 +157,34 @@ export class LoungeSessionUseCase implements ILoungeSessionUseCase {
     private readonly embeddingPort: ILoungeEmbeddingPort,
     private readonly publicXMemoryPort: IPublicXMemoryReadPort,
     private readonly chatPipeline: ILoungeChatPipelinePort,
-    private readonly illustrationMatcher: ILoungeIllustrationMatcherService,
+    private readonly botImageSearchPort: IBotImageAssetSearchPort,
     private readonly requiredDisclaimerVersion: number,
     private readonly globalDailyTurnCap: number,
     private readonly geoPolicy: LoungeGeoCompliancePolicy,
     private readonly attachmentUseCase?: ILoungeAttachmentUseCase,
   ) {}
+
+  private async findIllustrationCandidatesSafe(
+    sceneQuery: string,
+    excludeAssetIds: ReadonlySet<string>,
+  ): Promise<ReadonlyArray<MatchedBotImageAsset>> {
+    try {
+      return await this.botImageSearchPort.findCandidateImages(
+        sceneQuery,
+        excludeAssetIds,
+        MAX_ILLUSTRATION_CANDIDATES,
+      );
+    } catch (err) {
+      if (err instanceof LoungeUpstreamUnavailableError) {
+        loungeLogger.warn('Illustration lookup skipped after upstream AI unavailability', {
+          upstreamStatus: err.upstreamStatus,
+          reason: toSingleLineLog(err.message),
+        });
+        return [];
+      }
+      throw err;
+    }
+  }
 
   /**
    * Returns (or initializes) the caller's single continuous Private Lounge conversation session
@@ -375,6 +407,12 @@ export class LoungeSessionUseCase implements ILoungeSessionUseCase {
         ...(lastReplyAt ? { lastReplyAt } : {}),
       };
 
+      const recentAssetIds = new Set(
+        recentMessages
+          .map((m) => m.imageAssetId)
+          .filter((id): id is string => typeof id === 'string' && id.length > 0),
+      );
+
       const pipelineResult = await this.chatPipeline.generateReply({
         uid,
         session,
@@ -395,6 +433,8 @@ export class LoungeSessionUseCase implements ILoungeSessionUseCase {
         responseLanguage: user.language,
         userTimezone: user.timezone,
         allowWebSearch,
+        findIllustrationCandidates: (sceneQuery) =>
+          this.findIllustrationCandidatesSafe(sceneQuery, recentAssetIds),
       });
 
       const totalTokenUsage: LoungeTokenUsage = {
@@ -402,20 +442,9 @@ export class LoungeSessionUseCase implements ILoungeSessionUseCase {
         candidatesTokens: pipelineResult.tokenUsage.candidatesTokens,
         totalTokens: pipelineResult.tokenUsage.totalTokens,
       };
-      const addTokenUsage = (usage: LoungeTokenUsage): void => {
-        totalTokenUsage.promptTokens += usage.promptTokens;
-        totalTokenUsage.candidatesTokens += usage.candidatesTokens;
-        totalTokenUsage.totalTokens += usage.totalTokens;
-      };
 
       const assistantEmotion = pipelineResult.emotion;
-      const matchedImage = await this.illustrationMatcher.matchIllustration({
-        imageQuery: pipelineResult.imageQuery,
-        thought: pipelineResult.thought,
-        replyText: pipelineResult.replyText,
-        recentMessages,
-        onTokenUsage: addTokenUsage,
-      });
+      const matchedImage = pipelineResult.matchedIllustration;
 
       const persisted = await this.sessionRepository.appendMessagePair({
         uid,

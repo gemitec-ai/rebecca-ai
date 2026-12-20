@@ -398,6 +398,9 @@ export class LoungeSessionRepository implements ILoungeSessionRepository {
             imageSnap?.exists &&
             imageSnap.data()?.status === AssetStatus.SUCCESS,
         );
+        const rawImageCaption = imageSnap?.data()?.caption;
+        const trimmedImageCaption =
+          typeof rawImageCaption === 'string' ? rawImageCaption.trim() : '';
 
         const committedAssistantMessage: LoungeMessageDoc = {
           id: assistantMessageId,
@@ -409,6 +412,7 @@ export class LoungeSessionRepository implements ILoungeSessionRepository {
           emotion: input.assistantEmotion,
           ...(isAssetReady && input.imageAssetId ? { imageAssetId: input.imageAssetId } : {}),
           ...(isAssetReady && input.imageUrl ? { imageUrl: input.imageUrl } : {}),
+          ...(isAssetReady && trimmedImageCaption ? { imageCaption: trimmedImageCaption } : {}),
           tokenUsage: input.assistantTokenUsage,
           createdAt: assistantCreatedAt,
         };

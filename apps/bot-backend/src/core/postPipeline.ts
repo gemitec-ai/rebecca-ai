@@ -1,4 +1,4 @@
-import { AppDependencies, PostType, PollData, PollResultStatus } from '../types';
+import { AppDependencies, ImageDocWithId, PostType, PollData, PollResultStatus } from '../types';
 import { publishPost, PublishPostResult } from './postPublisher';
 
 /**
@@ -11,9 +11,9 @@ export interface ExecutePostPipelineParams {
   text: string;
   /** Private internal monologue paired with the post. */
   thought?: string;
-  /** Inline illustration search query generated alongside the post (`""` skips image attachment). */
-  imageQuery?: string;
-  /** Whether to evaluate and attach a matching illustration. Defaults to `true`. */
+  /** Optional verified illustration selected during generation via ReAct `find_illustration`. */
+  matchedIllustration?: ImageDocWithId;
+  /** Whether to attach `matchedIllustration` when provided. Defaults to `true`. */
   attachImage?: boolean;
   /** Optional target tweet ID when publishing a quote post. */
   quoteTweetId?: string;
@@ -48,7 +48,7 @@ export interface PostPipelineResult {
 }
 
 /**
- * Unified pipeline that coordinates single-batch illustration matching from inline `imageQuery`,
+ * Unified pipeline that coordinates optional ReAct-selected illustration attachment,
  * X publication, and persistence to Firestore's timeline_posts collection.
  *
  * @param deps - Injected application dependencies.
@@ -63,7 +63,7 @@ export const executePostPipeline = async (
     postType,
     text,
     thought,
-    imageQuery,
+    matchedIllustration,
     attachImage = true,
     quoteTweetId,
     poll,
@@ -72,7 +72,7 @@ export const executePostPipeline = async (
 
   const publishResult: PublishPostResult = await publishPost(deps, {
     text,
-    imageQuery,
+    matchedIllustration,
     attachImage,
     ...(quoteTweetId ? { quoteTweetId } : {}),
     ...(poll ? { poll } : {}),
