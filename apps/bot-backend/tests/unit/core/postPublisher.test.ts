@@ -1,5 +1,13 @@
 import { publishPost } from '../../../src/core/postPublisher';
+import type { ImageDocWithId } from '../../../src/types';
 import { createMockDeps } from './testUtils';
+
+const makeImageDoc = (overrides: Pick<ImageDocWithId, 'id' | 'url' | 'caption'>): ImageDocWithId => ({
+  ...overrides,
+  embedding: [0.1, 0.2],
+  lastUsedAt: null,
+  useCount: 0,
+});
 
 describe('PostPublisher Unit Tests', () => {
   let deps: ReturnType<typeof createMockDeps>;
@@ -15,11 +23,11 @@ describe('PostPublisher Unit Tests', () => {
 
     const result = await publishPost(deps, {
       text: '今日も一日お疲れ様♡ #全肯定AIレベッカ',
-      matchedIllustration: {
+      matchedIllustration: makeImageDoc({
         id: 'img_1',
         url: 'https://storage.googleapis.com/test.png',
         caption: 'smiling character in café',
-      },
+      }),
     });
 
     expect(result.text).toBe('今日も一日お疲れ様♡ #全肯定AIレベッカ');
@@ -49,11 +57,11 @@ describe('PostPublisher Unit Tests', () => {
       text: '@user その調子よ♡',
       inReplyToTweetId: 'in_reply_123',
       attachImage: false,
-      matchedIllustration: {
+      matchedIllustration: makeImageDoc({
         id: 'img_ignored',
         url: 'https://storage.googleapis.com/ignored.png',
         caption: 'ignored illustration',
-      },
+      }),
     });
 
     expect(result.tweetId).toBe('reply_tweet_999');
@@ -96,11 +104,11 @@ describe('PostPublisher Unit Tests', () => {
       text: '@user 画像付きで返信するわね！',
       inReplyToTweetId: 'mention_target_456',
       attachImage: true,
-      matchedIllustration: {
+      matchedIllustration: makeImageDoc({
         id: 'img_reply_1',
         url: 'https://storage.googleapis.com/reply.gif',
         caption: 'smiling wave',
-      },
+      }),
     });
 
     expect(result.attachedMedia).toBe(true);
@@ -122,11 +130,11 @@ describe('PostPublisher Unit Tests', () => {
     const downloadFallback = await publishPost(deps, {
       text: '画像取得失敗時 #全肯定AIレベッカ',
       attachImage: true,
-      matchedIllustration: {
+      matchedIllustration: makeImageDoc({
         id: 'img_dl_err',
         url: 'https://storage.googleapis.com/music.png',
         caption: 'music dj scene',
-      },
+      }),
     });
 
     expect(downloadFallback.attachedMedia).toBe(false);
@@ -143,11 +151,11 @@ describe('PostPublisher Unit Tests', () => {
     const uploadFallback = await publishPost(deps, {
       text: '画像アップロード失敗時 #全肯定AIレベッカ',
       attachImage: true,
-      matchedIllustration: {
+      matchedIllustration: makeImageDoc({
         id: 'img_music',
         url: 'https://storage.googleapis.com/music.png',
         caption: 'music dj scene',
-      },
+      }),
     });
 
     expect(uploadFallback.attachedMedia).toBe(false);
@@ -161,11 +169,11 @@ describe('PostPublisher Unit Tests', () => {
 
     const nullMediaFallback = await publishPost(deps, {
       text: 'Null media fallback',
-      matchedIllustration: {
+      matchedIllustration: makeImageDoc({
         id: 'img_null',
         url: 'https://storage.googleapis.com/null.png',
         caption: 'smiling',
-      },
+      }),
     });
     expect(nullMediaFallback.attachedMedia).toBe(false);
     expect(nullMediaFallback.assetId).toBeUndefined();
@@ -180,11 +188,11 @@ describe('PostPublisher Unit Tests', () => {
 
     const res = await publishPost(deps, {
       text: 'Posted before cooldown fail',
-      matchedIllustration: {
+      matchedIllustration: makeImageDoc({
         id: 'img_cooldown_err',
         url: 'https://storage.googleapis.com/cool.png',
         caption: 'coffee',
-      },
+      }),
     });
     expect(res.tweetId).toBe('tweet_posted_ok');
     expect(res.attachedMedia).toBe(true);
@@ -199,11 +207,11 @@ describe('PostPublisher Unit Tests', () => {
     await expect(
       publishPost(deps, {
         text: 'Night café vibes',
-        matchedIllustration: {
+        matchedIllustration: makeImageDoc({
           id: 'img_webp',
           url: 'https://storage.googleapis.com/asset.webp?alt=media&token=xyz',
           caption: 'evening café',
-        },
+        }),
       }),
     ).rejects.toThrow('X API 503');
 
@@ -214,11 +222,11 @@ describe('PostPublisher Unit Tests', () => {
     (deps.xApi.tweet as jest.Mock).mockResolvedValueOnce({ data: { id: 'tweet_poll' } });
     await publishPost(deps, {
       text: 'Choose one!',
-      matchedIllustration: {
+      matchedIllustration: makeImageDoc({
         id: 'img_poll_ignored',
         url: 'https://storage.googleapis.com/ignored.png',
         caption: 'should be ignored for polls',
-      },
+      }),
       poll: { options: ['A', 'B', 'C'], durationMinutes: 60 },
     });
     expect(deps.storage.downloadImage).not.toHaveBeenCalled();

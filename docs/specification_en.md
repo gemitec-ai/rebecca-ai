@@ -92,7 +92,7 @@ Rebecca is officially specified as an Autonomous Personal AI (Flagship Model **U
 2. **Stealth Onboarding**
    - Automatically adds users who newly follow Rebecca to a private "Special Treatment" list.
 3. **Random Engagement**
-   - Randomly selects a user from the "Special Treatment" list and generates an unprompted mention in a single consolidated multilingual multimodal call with optional ReAct `find_illustration` grounding (consuming raw sanitized bio text and attached tweet images).
+   - Randomly selects a user from the "Special Treatment" list and generates an unprompted mention via multilingual multimodal generation with optional ReAct `find_illustration` grounding (consuming raw sanitized bio text and attached tweet images).
 4. **Memory Consolidation (Dreaming Batch)**
    - Consolidates daily conversation logs (`episodicBuffer`) into a compressed `Core Profile`. Features a 4,500ms inter-user throttle to strictly comply with Gemini 15 RPM quota limits, along with isolated transactional execution and `partial_success` status reporting so one user's failure does not corrupt or halt processing for other users.
 5. **Self-Reflection (Timeline Summary Batch)**

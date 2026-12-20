@@ -43,7 +43,7 @@ export interface BotAttachedImage {
 /** Turn-scoped semantic illustration lookup callback backing the ReAct `find_illustration` tool. */
 export type BotIllustrationLookup = (sceneQuery: string) => Promise<ReadonlyArray<ImageDocWithId>>;
 
-/** Input contract for single-pass multilingual reply generation. */
+/** Input contract for multilingual structured reply generation with optional ReAct tools. */
 export interface GenerateStructuredReplyOptions {
   readonly systemInstruction: string;
   readonly history: ConversationLogEntry[];

@@ -1,6 +1,9 @@
 import { sanitizeUntrustedPromptText } from '@rebecca/memory';
 import { AppDependencies } from '../../types';
-import { createBotIllustrationLookup } from '../../core/illustrationLookup.helpers';
+import {
+  buildIllustrationToolGuidance,
+  createBotIllustrationLookup,
+} from '../../core/illustrationLookup.helpers';
 import { executePostPipeline } from '../../core/postPipeline';
 import { buildSystemPrompt } from '../../core/contextInjector';
 import { logUpstreamWarningOrError } from '../../utils/httpError';
@@ -143,7 +146,7 @@ ${safeExtendedPrompt ? `\n【拡張ペルソナ・近況】\n${safeExtendedPromp
 - ニュースの単なる要約や事実紹介だけで完結させないこと。話題に対する独自の着眼点や意見を簡潔に述べた上で、読み手が思わずリプライしたくなる具体的な問いかけ（2択の提示や具体的な選択への問いなど）を末尾に必ず含めること。
 - 曖昧な質問（例: 「どう思いますか？」）は避け、読み手が即座に答えやすい具体的な問いかけとすること。
 - selectedTitle には選定したニュースの【見出しタイトル】を出力すること。
-- 投稿に合うイラストを添えたい場合は、最終JSONを確定する前に \`find_illustration(sceneQuery)\` を呼び出して候補を確認すること（sceneQuery には場所・動作・ポーズ・雰囲気と具体的な衣装／コスプレ／作品名／小物／地名などの固有名詞を含め、デフォルトの髪色・瞳色・キャラ名は省くこと）。返却キャプションが投稿と自然に調和するときだけ \`selectedIllustrationKey\` に該当キー（例: "cand_1"）を設定し、該当なし（NONE）や不自然な場合は必ず "" を出力すること。
+- ${buildIllustrationToolGuidance('ja')}
 ${defaultHashtag ? `- ハッシュタグ（${defaultHashtag} 等）はシステムが自動付与するため、本文中には絶対に含めないでください。` : ''}`;
 
       const candidateHeadlines = candidateNews.map((c) => c.headline);

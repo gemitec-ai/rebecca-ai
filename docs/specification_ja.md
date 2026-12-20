@@ -104,7 +104,7 @@ Bot実行基盤 (`bot-backend`) は、Cloud SchedulerやBFFトリガーから呼
 6. **自己進化機能 (Evolution Batch)**
    - 全ユーザーの会話トレンドを分析し、より寄り添えるようにプロンプト（集合無意識トレンド）を自己アップデートする。
 7. **自発投稿・ReAct `find_illustration` イラスト選定機能 (Proactive Posts & ReAct `find_illustration` Tool Selection)**
-   - 独り言・ニュース・記念日・ランダム絡みの生成時に、`@rebecca/tools` 共通の `find_illustration` Function Calling ツール（`maxCalls: 1`、`findNearest` 下限 `30` 件からクールダウン除外後の上位3件をサニタイズして返却）を接続する。モデルは本文確定前に不透明キー（`cand_1..cand_3`）を受け取って `selectedIllustrationKey` を返すため、追加のバッチ審査LLM呼び出しなしで本文とイラストの整合を保つ。
+   - 独り言・ニュース・記念日・ランダム絡みの生成時に、`@rebecca/tools` 共通の `find_illustration` Function Calling ツール（`maxCalls: 1`、`findNearest` 下限 `30` 件から類似度閾値 `IMAGE_SIMILARITY_THRESHOLD` 以上かつクールダウン除外後の上位3件をサニタイズして返却）を接続する。モデルは本文確定前に不透明キー（`cand_1..cand_3`）を受け取って `selectedIllustrationKey` を返すため、追加のバッチ審査LLM呼び出しなしで本文とイラストの整合を保つ。
 8. **ダイナミックレートリミット (Dynamic Rate Limit)**
    - API制限を超過しないよう、Daily Active Users (DAU) に応じて1ユーザーあたりの1日の返信上限を動的に変動。さらに1ユーザーあたり1日最大5件のハードリミット（`USER_DAILY_LIMIT`）で上限を厳格化。Firestoreのトランザクションを用いて堅牢に管理します。
 9. **システム記憶レイヤー管理 (System Memory Layers)**

@@ -1,7 +1,10 @@
 import { sanitizeUntrustedPromptText } from '@rebecca/memory';
 import { formatTimeContextPeriodLabel, resolveTimeContextPeriod } from '@rebecca/prompt';
 import { AppDependencies, ProactiveBatchResult } from '../../types';
-import { createBotIllustrationLookup } from '../../core/illustrationLookup.helpers';
+import {
+  buildIllustrationToolGuidance,
+  createBotIllustrationLookup,
+} from '../../core/illustrationLookup.helpers';
 import { executePostPipeline } from '../../core/postPipeline';
 import { buildSystemPrompt } from '../../core/contextInjector';
 import { logUpstreamWarningOrError } from '../../utils/httpError';
@@ -111,7 +114,7 @@ ${formattedPastSoliloquies.length > 0 ? formattedPastSoliloquies.map((p, i) => `
 - 【対話の喚起】:
   一方的なつぶやきで完結させず、その日の話題に合わせた具体的で親しみやすい問いかけを末尾に添えること（直近の投稿と同じパターンの質問は避ける）。
 - 直近のタイムライン要約や拡張ペルソナの雰囲気を自然に反映させること。
-- 【イラスト選定（find_illustration / selectedIllustrationKey）】: 投稿に合う情景・服装・季節・雰囲気のイラストを添えたい場合は、最終JSONを確定する前に \`find_illustration(sceneQuery)\` を呼び出して候補を確認すること（sceneQuery には場所・動作・ポーズ・雰囲気と具体的な衣装／コスプレ／作品名／小物／地名などの固有名詞を含め、デフォルトの髪色・瞳色・キャラ名は省くこと）。返却キャプションが投稿内容と自然に調和するときだけ \`selectedIllustrationKey\` に該当キー（例: "cand_1"）を設定し、該当なし（NONE）や不自然な場合は必ず "" を出力すること。
+- 【イラスト選定（find_illustration / selectedIllustrationKey）】: ${buildIllustrationToolGuidance('ja')}
 ${defaultHashtag ? `- ハッシュタグ（${defaultHashtag} 等）はシステムが自動付与するため、本文中には絶対に含めないでください。` : ''}`;
 
       const structuredPost = await this.deps.gemini.generateStructuredTimelinePostWithIllustration(

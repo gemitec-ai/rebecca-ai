@@ -13,7 +13,7 @@ export interface ExecutePostPipelineParams {
   thought?: string;
   /** Optional verified illustration selected during generation via ReAct `find_illustration`. */
   matchedIllustration?: ImageDocWithId;
-  /** Whether to evaluate and attach a matching illustration. Defaults to `true`. */
+  /** Whether to attach `matchedIllustration` when provided. Defaults to `true`. */
   attachImage?: boolean;
   /** Optional target tweet ID when publishing a quote post. */
   quoteTweetId?: string;

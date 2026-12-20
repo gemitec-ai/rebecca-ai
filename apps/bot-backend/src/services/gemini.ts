@@ -112,7 +112,6 @@ const truncateCodepoints = (text: string, maxCodepoints: number): string =>
   Array.from(text).slice(0, maxCodepoints).join('').trim();
 
 interface IllustrationToolBinding {
-  readonly candidateMap: Map<string, ImageDocWithId>;
   readonly toolRegistry: PersonaToolRegistry;
   resolveSelectedIllustration(rawKey: string): ImageDocWithId | undefined;
 }
@@ -154,7 +153,6 @@ function createIllustrationToolBinding(
   }
 
   return {
-    candidateMap,
     toolRegistry,
     resolveSelectedIllustration(rawKey: string): ImageDocWithId | undefined {
       const trimmedKey = rawKey.trim();
@@ -495,6 +493,7 @@ export class GeminiService implements IGeminiService {
     targetLabel: string;
     model?: string;
     findIllustrationCandidates?: BotIllustrationLookup;
+    validateParsed?: (parsed: Record<string, unknown>) => boolean;
   }): Promise<{
     readonly parsed: Record<string, unknown>;
     readonly resolveSelectedIllustration: (rawKey: string) => ImageDocWithId | undefined;
@@ -554,7 +553,16 @@ export class GeminiService implements IGeminiService {
             return mapped;
           },
         },
-        tryAcceptStepOutput: parseJsonRecord,
+        tryAcceptStepOutput: (rawText) => {
+          const candidate = parseJsonRecord(rawText);
+          if (!candidate) {
+            return undefined;
+          }
+          if (options.validateParsed && !options.validateParsed(candidate)) {
+            return undefined;
+          }
+          return candidate;
+        },
         parseOutput: (rawText) => {
           if (!rawText.trim()) {
             throw new Error(`Gemini API returned empty response for ${options.targetLabel}`);
@@ -615,6 +623,13 @@ export class GeminiService implements IGeminiService {
         targetLabel: 'structured news post',
         model: this.config.newsPostModel ?? this.config.model,
         findIllustrationCandidates,
+        validateParsed: (candidate) =>
+          typeof candidate['thought'] === 'string' &&
+          typeof candidate['reply'] === 'string' &&
+          candidate['reply'].trim().length > 0 &&
+          typeof candidate['selectedTitle'] === 'string' &&
+          candidateHeadlines.includes(candidate['selectedTitle'].trim()) &&
+          typeof candidate['selectedIllustrationKey'] === 'string',
       });
 
     if (
@@ -731,7 +746,7 @@ export class GeminiService implements IGeminiService {
   }
 
   /**
-   * Generates a structured timeline post (`thought` + `reply`) without image query synthesis
+   * Generates a structured timeline post (`thought` + `reply`) without ReAct `find_illustration`
    * (used by campaign slots and poll result commentary).
    *
    * @throws Error When client is uninitialized, reply is empty, or schema/API fails.
@@ -778,6 +793,11 @@ export class GeminiService implements IGeminiService {
         operationErrorLabel: 'Error generating structured timeline post with illustration',
         targetLabel: 'structured timeline post with illustration',
         findIllustrationCandidates,
+        validateParsed: (candidate) =>
+          typeof candidate['thought'] === 'string' &&
+          typeof candidate['reply'] === 'string' &&
+          candidate['reply'].trim().length > 0 &&
+          typeof candidate['selectedIllustrationKey'] === 'string',
       });
 
     if (
