@@ -698,7 +698,7 @@ describe('Private Lounge Config, Hybrid Quota Engine & Stripe Billing Lifecycle'
       const defaultCfg = loadLoungeRuntimeConfig({ ...validProdEnv, LOUNGE_GEMINI_THINKING_LEVEL: '   ' });
       expect(defaultCfg.geminiThinkingLevel).toBe('MEDIUM');
       expect(defaultCfg.geminiMaxOutputTokens).toBe(2048);
-      expect(defaultCfg.imageSimilarityThreshold).toBe(0.35);
+      expect(defaultCfg.imageSimilarityThreshold).toBe(0.4);
       expect(
         loadLoungeRuntimeConfig({ ...validProdEnv, LOUNGE_GEMINI_THINKING_LEVEL: 'MINIMAL' })
           .geminiThinkingLevel,

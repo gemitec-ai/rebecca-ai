@@ -699,7 +699,7 @@ export function loadLoungeRuntimeConfig(
     geminiThinkingLevel: parseThinkingLevelEnv(env, 'LOUNGE_GEMINI_THINKING_LEVEL', 'MEDIUM'),
     geminiMaxOutputTokens: parsePositiveIntEnv(env, 'LOUNGE_MAX_OUTPUT_TOKENS', 2048, 4096),
     geminiPaidTierEnabled,
-    imageSimilarityThreshold: parseUnitIntervalEnv(env, 'LOUNGE_IMAGE_SIMILARITY_THRESHOLD', 0.35),
+    imageSimilarityThreshold: parseUnitIntervalEnv(env, 'LOUNGE_IMAGE_SIMILARITY_THRESHOLD', 0.4),
     globalDailySignupCap: parsePositiveIntEnv(env, 'LOUNGE_GLOBAL_DAILY_SIGNUP_CAP', 2000),
     globalDailyTurnCap: parsePositiveIntEnv(env, 'LOUNGE_GLOBAL_DAILY_TURN_CAP', 50000),
     ...(attachmentBucketName ? { attachmentBucketName } : {}),

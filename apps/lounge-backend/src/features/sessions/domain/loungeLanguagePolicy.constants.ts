@@ -48,8 +48,8 @@ export function buildLoungeSynthesisReminder(
       ? 'Inner Thought ("thought"), Reply ("reply"), "emotion", and "selectedIllustrationKey"'
       : 'Inner Thought ("thought"), Reply ("reply"), and "emotion"';
     const illustrationRule = hasIllustrationCandidates
-      ? ' Set "selectedIllustrationKey" to an opaque key returned by find_illustration during this turn (e.g., "cand_1") when either (a) the user requested that illustration/scene/outfit and the candidate matches it, or (b) on an unrequested turn, its caption strongly and concretely matches the exact scene of your reply. Otherwise default to "NONE" if only loosely related.'
-      : '';
+      ? ' Set "selectedIllustrationKey" to an opaque key returned by find_illustration during this turn (e.g., "cand_1") when either (a) the user requested that illustration/scene/outfit and the candidate matches it, or (b) on an unrequested turn, its caption strongly and concretely matches the exact scene of your reply. Otherwise default to "NONE" if only loosely related. Whenever "selectedIllustrationKey" is "NONE", never claim to show/unlock an image or loop with empty promises to show it later—if the user explicitly/implicitly asked to see that outfit/scene, state candidly once that it is not currently in the collection; otherwise continue naturally without mentioning the lookup.'
+      : ' No illustration candidates were returned for this turn; never claim to display/unlock an image or loop with empty promises to show an unavailable one—acknowledge candidly if asked.';
     return `Synthesize your final response strictly as JSON containing ${schemaFields}. Use Inner Thought ("thought") first to read the user's subtext, check recent turns to avoid repeating phrasing, premature soothing, or consecutive "♡" endings, and plan natural back-and-forth pacing before writing Reply ("reply"). Select the matching avatar expression for "emotion".${illustrationRule} MANDATORY LANGUAGE LOCK: Write both "thought" and "reply" exclusively in ${languageLabel} (${responseLanguage}), ignoring the language of user input.`;
   }
 
@@ -58,8 +58,8 @@ export function buildLoungeSynthesisReminder(
     ? 'Inner Thought ("thought"), Reply ("reply"), "emotion", and "selectedIllustrationKey"'
     : 'Inner Thought ("thought"), Reply ("reply"), and "emotion"';
   const emotionAndIllustrationRule = hasIllustrationCandidates
-    ? 'Select the matching avatar expression for "emotion", and set "selectedIllustrationKey" to an opaque key returned by find_illustration during this turn (e.g., "cand_1") when either (a) the user requested that illustration/scene/outfit and the candidate matches it, or (b) on an unrequested turn, its caption strongly and concretely matches the exact scene of your reply (otherwise default to "NONE" if only loosely related).'
-    : 'Select the matching avatar expression for "emotion".';
+    ? 'Select the matching avatar expression for "emotion", and set "selectedIllustrationKey" to an opaque key returned by find_illustration during this turn (e.g., "cand_1") when either (a) the user requested that illustration/scene/outfit and the candidate matches it, or (b) on an unrequested turn, its caption strongly and concretely matches the exact scene of your reply (otherwise default to "NONE" if only loosely related). Whenever "selectedIllustrationKey" is "NONE", never claim to show/unlock an image or loop with empty promises to show it later—if the user explicitly/implicitly asked to see that outfit/scene, state candidly once that it is not currently in the collection; otherwise continue naturally without mentioning the lookup.'
+    : 'Select the matching avatar expression for "emotion". No illustration candidates were returned for this turn; never claim to display/unlock an image or loop with empty promises to show an unavailable one—acknowledge candidly if asked.';
   const parts = [
     `Synthesize your final response strictly as JSON containing ${schemaFields}.`,
     'Use Inner Thought ("thought") first in English (keeping user references gender-neutral) to read the user subtext, check recent turns to avoid repeating phrasing, premature soothing, or consecutive heart-symbol endings, and plan natural back-and-forth pacing before writing Reply ("reply").',
@@ -126,5 +126,5 @@ export function buildLoungeEmotionSchemaDescription(): string {
  * from opaque keys returned by `find_illustration` during the current turn.
  */
 export function buildLoungeSelectedIllustrationKeySchemaDescription(): string {
-  return 'Set an opaque candidate key returned by find_illustration during this turn (e.g., "cand_1") when it matches a user request for that scene/outfit OR strongly and concretely matches an unrequested vivid scene in your reply; otherwise default to "NONE".';
+  return 'Set an opaque candidate key returned by find_illustration during this turn (e.g., "cand_1") when it matches a user request for that scene/outfit OR strongly and concretely matches an unrequested vivid scene in your reply; otherwise default to "NONE" (never force an unrelated candidate, and when choosing "NONE", do not claim to show an image or tease an unavailable one).';
 }

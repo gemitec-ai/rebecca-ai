@@ -2556,9 +2556,24 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
       expect(en).toContain('find_illustration');
       expect(en).toContain('[Displayed Illustration]');
       expect(en).toContain('Never copy system-injected metadata lines or raw illustration captions into "reply"');
+      expect(en).toContain('NEVER pretend to show/unlock an image');
+      expect(en).toContain('NEVER loop with empty promises');
       expect(ja).toContain('find_illustration');
       expect(ja).toContain('【表示したイラスト】');
       expect(ja).toContain('システムが付与するメタ情報行やイラストのキャプション原文は "reply" に転記せず');
+      expect(ja).toContain('虚偽の開示や際限のない焦らし・空手形を絶対に繰り返さず');
+      expect(buildLoungeSynthesisReminder('en', true)).toContain('never claim to show/unlock an image');
+      expect(buildLoungeSynthesisReminder('en', true)).toContain('if the user explicitly/implicitly asked to see that outfit/scene');
+      expect(buildLoungeSynthesisReminder('en', true)).toContain('otherwise continue naturally without mentioning the lookup');
+      expect(buildLoungeSynthesisReminder('en', false)).toContain('No illustration candidates were returned');
+      expect(buildLoungeSynthesisReminder('ja', true)).toContain('never claim to show/unlock an image');
+      expect(buildLoungeSynthesisReminder('ja', true)).toContain('if the user explicitly/implicitly asked to see that outfit/scene');
+      expect(buildLoungeSynthesisReminder('ja', true)).toContain('otherwise continue naturally without mentioning the lookup');
+      expect(buildLoungeSynthesisReminder('ja', false)).toContain('No illustration candidates were returned');
+      const thReminderWithCandidates = buildLoungeSynthesisReminder('th', true);
+      expect(thReminderWithCandidates).toContain('if the user explicitly/implicitly asked to see that outfit/scene');
+      expect(thReminderWithCandidates).toContain('Thai script only');
+      expect(buildLoungeSelectedIllustrationKeySchemaDescription()).toContain('do not claim to show an image or tease an unavailable one');
 
       const composedSanitized = await composeLoungeDialoguePrompt({
         input: {
