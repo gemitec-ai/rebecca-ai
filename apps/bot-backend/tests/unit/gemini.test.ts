@@ -367,12 +367,30 @@ describe('GeminiService Unit Tests', () => {
       });
       await expect(gemini.generateStructuredTimelinePost('sys', 'prompt')).rejects.toThrow('empty reply');
 
-      mockGenerateContent.mockResolvedValueOnce({
-        text: '{"thought":"t","reply":"hello"}',
-      });
-      await expect(gemini.generateStructuredTimelinePostWithIllustration('sys', 'prompt')).rejects.toThrow(
-        'malformed response schema',
-      );
+      mockGenerateContent
+        .mockResolvedValueOnce({
+          functionCalls: [{ name: 'find_illustration', args: { sceneQuery: 'cafe' } }],
+          candidates: [
+            {
+              content: {
+                role: 'model',
+                parts: [{ functionCall: { name: 'find_illustration', args: { sceneQuery: 'cafe' } } }],
+              },
+            },
+          ],
+        })
+        .mockResolvedValueOnce({
+          text: '{"thought":"t","reply":"hello"}',
+        });
+      await expect(
+        gemini.generateStructuredTimelinePostWithIllustration(
+          'sys',
+          'prompt',
+          jest.fn().mockResolvedValue([
+            { id: 'img_req', url: 'https://storage.googleapis.com/req.png', caption: 'cafe' },
+          ]),
+        ),
+      ).rejects.toThrow('malformed response schema');
 
       mockGenerateContent.mockResolvedValueOnce({
         text: '{"thought":"t","reply":"truncated',
@@ -417,46 +435,53 @@ describe('GeminiService Unit Tests', () => {
       ).rejects.toThrow('malformed response schema for structured timeline post with illustration');
     });
 
-    it('should fail fast on invalid news reply or missing selectedIllustrationKey and recover incomplete step-0 JSON', async () => {
+    it('should fail fast on invalid news reply or missing selectedIllustrationKey when candidates exist, and transition Phase 1 NO_TOOL cleanly to Phase 2', async () => {
       const gemini = getGeminiService();
       mockGenerateContent.mockResolvedValueOnce({
         text: JSON.stringify({
           thought: 'news thought',
           reply: '   ',
           selectedTitle: 'Real Headline',
-          selectedIllustrationKey: '',
         }),
       });
       await expect(
         gemini.generateStructuredNewsPost('sys', 'news prompt', ['Real Headline']),
       ).rejects.toThrow('empty reply');
 
-      mockGenerateContent.mockResolvedValueOnce({
-        text: JSON.stringify({
-          thought: 'news thought',
-          reply: 'Valid news text',
-          selectedTitle: 'Real Headline',
-        }),
-      });
+      const lookupWithAsset = jest.fn().mockResolvedValue([
+        { id: 'img_n1', url: 'https://storage.googleapis.com/n1.png', caption: 'news studio' },
+      ]);
+      mockGenerateContent
+        .mockResolvedValueOnce({
+          functionCalls: [{ name: 'find_illustration', args: { sceneQuery: 'news studio' } }],
+          candidates: [
+            {
+              content: {
+                role: 'model',
+                parts: [{ functionCall: { name: 'find_illustration', args: { sceneQuery: 'news studio' } } }],
+              },
+            },
+          ],
+        })
+        .mockResolvedValueOnce({
+          text: JSON.stringify({
+            thought: 'news thought',
+            reply: 'Valid news text',
+            selectedTitle: 'Real Headline',
+          }),
+        });
       await expect(
-        gemini.generateStructuredNewsPost('sys', 'news prompt', ['Real Headline']),
+        gemini.generateStructuredNewsPost('sys', 'news prompt', ['Real Headline'], lookupWithAsset),
       ).rejects.toThrow('malformed response schema for structured news post');
 
       const lookup = jest.fn().mockResolvedValue([]);
       mockGenerateContent
-        .mockResolvedValueOnce({
-          text: JSON.stringify({
-            thought: 'partial',
-            reply: 'missing key should retry final step',
-            selectedTitle: 'Real Headline',
-          }),
-        })
+        .mockResolvedValueOnce({ text: 'NO_TOOL' })
         .mockResolvedValueOnce({
           text: JSON.stringify({
             thought: 'complete',
             reply: 'Recovered news post',
             selectedTitle: 'Real Headline',
-            selectedIllustrationKey: '',
           }),
         });
       const recovered = await gemini.generateStructuredNewsPost(
@@ -466,7 +491,8 @@ describe('GeminiService Unit Tests', () => {
         lookup,
       );
       expect(recovered.reply).toBe('Recovered news post');
-      expect(mockGenerateContent).toHaveBeenCalledTimes(4);
+      expect(mockGenerateContent.mock.calls[mockGenerateContent.mock.calls.length - 2][0].config.responseSchema).toBeUndefined();
+      expect(mockGenerateContent.mock.calls[mockGenerateContent.mock.calls.length - 1][0].config.responseSchema).toBeDefined();
     });
 
     it('should sanitize untrusted captions, truncate over 260 chars, and fail fast on post-tool MAX_TOKENS', async () => {
@@ -573,6 +599,7 @@ describe('GeminiService Unit Tests', () => {
             },
           ],
         })
+        .mockResolvedValueOnce({ text: 'NO_TOOL' })
         .mockResolvedValueOnce({
           text: JSON.stringify({
             detectedLanguage: 'ja',
@@ -600,23 +627,27 @@ describe('GeminiService Unit Tests', () => {
         matchedIllustration: asset,
         imageSummary: 'ユーザーが送った夜景の写真。東京のビル群が明るく輝いている。',
       });
-      const callArgs = mockGenerateContent.mock.calls[0][0];
-      expect(callArgs.config.maxOutputTokens).toBe(8192);
-      expect(callArgs.contents[0].parts).toHaveLength(2);
-      expect(callArgs.contents[0].parts[1]).toEqual({
+      const phase1CallArgs = mockGenerateContent.mock.calls[0][0];
+      expect(phase1CallArgs.config.responseSchema).toBeUndefined();
+      expect(phase1CallArgs.config.maxOutputTokens).toBe(256);
+      const phase2CallArgs = mockGenerateContent.mock.calls[2][0];
+      expect(phase2CallArgs.config.maxOutputTokens).toBe(8192);
+      expect(phase2CallArgs.contents[0].parts).toHaveLength(2);
+      expect(phase2CallArgs.contents[0].parts[1]).toEqual({
         inlineData: { data: 'YWJj', mimeType: 'image/jpeg' },
       });
 
       // When includeImageSummary is omitted/false even with attachedImages, imageSummary is skipped cleanly
       mockGenerateContent.mockClear();
-      mockGenerateContent.mockResolvedValueOnce({
-        text: JSON.stringify({
-          detectedLanguage: 'en',
-          thought: 'Nice coffee photo',
-          reply: 'Love the vibe!',
-          selectedIllustrationKey: '',
-        }),
-      });
+      mockGenerateContent
+        .mockResolvedValueOnce({ text: 'NO_TOOL' })
+        .mockResolvedValueOnce({
+          text: JSON.stringify({
+            detectedLanguage: 'en',
+            thought: 'Nice coffee photo',
+            reply: 'Love the vibe!',
+          }),
+        });
       const withoutSummary = await gemini.generateStructuredReply({
         systemInstruction: 'System',
         history: [],
@@ -627,7 +658,7 @@ describe('GeminiService Unit Tests', () => {
       });
       expect(withoutSummary.imageSummary).toBeUndefined();
       expect(withoutSummary.matchedIllustration).toBeUndefined();
-      expect(mockGenerateContent.mock.calls[0][0].config.maxOutputTokens).toBe(8192);
+      expect(mockGenerateContent.mock.calls[1][0].config.maxOutputTokens).toBe(8192);
     });
 
     it('should allow search_web and find_illustration across two tool rounds in generateStructuredReply', async () => {
@@ -721,16 +752,21 @@ describe('GeminiService Unit Tests', () => {
       mockGenerateContent.mockClear();
       mockGenerateContent
         .mockResolvedValueOnce({
-          text: JSON.stringify({
-            detectedLanguage: 'en',
-            thought: 'missing key',
-            reply: 'Oops',
-          }),
+          functionCalls: [{ name: 'find_illustration', args: { sceneQuery: 'cafe' } }],
+          candidates: [
+            {
+              content: {
+                role: 'model',
+                parts: [{ functionCall: { name: 'find_illustration', args: { sceneQuery: 'cafe' } } }],
+              },
+            },
+          ],
         })
+        .mockResolvedValueOnce({ text: 'NO_TOOL' })
         .mockResolvedValueOnce({
           text: JSON.stringify({
             detectedLanguage: 'en',
-            thought: 'still missing key',
+            thought: 'missing key',
             reply: 'Oops',
           }),
         });
@@ -740,7 +776,9 @@ describe('GeminiService Unit Tests', () => {
           history: [],
           userInput: 'Hello',
           promptLang: 'en',
-          findIllustrationCandidates: jest.fn().mockResolvedValue([]),
+          findIllustrationCandidates: jest.fn().mockResolvedValue([
+            { id: 'img_e1', url: 'https://storage.googleapis.com/e1.png', caption: 'cafe' },
+          ]),
         }),
       ).rejects.toThrow('invalid or incomplete structured response');
     });
@@ -828,13 +866,15 @@ describe('GeminiService Unit Tests', () => {
       expect(toolResponseText).toContain('Unable to fetch live search results due to a temporary search error.');
     });
 
-    it('should fail fast on finishReason=MAX_TOKENS without firing a redundant second generateContent call', async () => {
+    it('should fail fast on finishReason=MAX_TOKENS in Phase 2 synthesis', async () => {
       const gemini = getGeminiService();
-      mockGenerateContent.mockResolvedValueOnce({
-        text: '{"detectedLanguage":"ja","thought":"truncated',
-        candidates: [{ finishReason: FinishReason.MAX_TOKENS }],
-        usageMetadata: { thoughtsTokenCount: 3930, candidatesTokenCount: 20 },
-      });
+      mockGenerateContent
+        .mockResolvedValueOnce({ text: 'NO_TOOL' })
+        .mockResolvedValueOnce({
+          text: '{"detectedLanguage":"ja","thought":"truncated',
+          candidates: [{ finishReason: FinishReason.MAX_TOKENS }],
+          usageMetadata: { thoughtsTokenCount: 3930, candidatesTokenCount: 20 },
+        });
 
       await expect(
         gemini.generateStructuredReply({
@@ -844,19 +884,21 @@ describe('GeminiService Unit Tests', () => {
           promptLang: 'ja',
         }),
       ).rejects.toThrow('finishReason=MAX_TOKENS');
-      expect(mockGenerateContent).toHaveBeenCalledTimes(1);
+      expect(mockGenerateContent).toHaveBeenCalledTimes(2);
     });
 
     it('should accept blank userInput when attachedImages are provided and synthesize placeholder prompt', async () => {
       const gemini = getGeminiService();
-      mockGenerateContent.mockResolvedValueOnce({
-        text: JSON.stringify({
-          detectedLanguage: 'ja',
-          thought: '写真へのリアクション',
-          reply: '素敵な写真ね！',
-          imageSummary: 'ユーザーが共有した風景写真。',
-        }),
-      });
+      mockGenerateContent
+        .mockResolvedValueOnce({ text: 'NO_TOOL' })
+        .mockResolvedValueOnce({
+          text: JSON.stringify({
+            detectedLanguage: 'ja',
+            thought: '写真へのリアクション',
+            reply: '素敵な写真ね！',
+            imageSummary: 'ユーザーが共有した風景写真。',
+          }),
+        });
 
       const res = await gemini.generateStructuredReply({
         systemInstruction: 'System',
@@ -872,12 +914,10 @@ describe('GeminiService Unit Tests', () => {
       expect(firstCallParts[1].inlineData).toEqual({ data: 'YWJj', mimeType: 'image/jpeg' });
     });
 
-    it('should fallback cleanly via final step if round 1 emits invalid schema without tool calls', async () => {
+    it('should transition cleanly from Phase 1 non-tool output to Phase 2 structured synthesis', async () => {
       const gemini = getGeminiService();
       mockGenerateContent
-        .mockResolvedValueOnce({
-          text: JSON.stringify({ detectedLanguage: 'unsupported', thought: 't', reply: 'bad' }),
-        })
+        .mockResolvedValueOnce({ text: 'NO_TOOL' })
         .mockResolvedValueOnce({
           text: JSON.stringify({ detectedLanguage: 'en', thought: 'fixed', reply: 'Hello there!' }),
         });
@@ -893,9 +933,11 @@ describe('GeminiService Unit Tests', () => {
       expect(mockGenerateContent).toHaveBeenCalledTimes(2);
     });
 
-    it('should throw fail-fast in 1 call on empty Step-1 response and reject missing reply or imageSummary', async () => {
+    it('should throw fail-fast on empty Phase 2 response and reject missing reply or imageSummary', async () => {
       const gemini = getGeminiService();
-      mockGenerateContent.mockResolvedValueOnce({ text: '' });
+      mockGenerateContent
+        .mockResolvedValueOnce({ text: 'NO_TOOL' })
+        .mockResolvedValueOnce({ text: '' });
       await expect(
         gemini.generateStructuredReply({
           systemInstruction: 'System',
@@ -904,10 +946,10 @@ describe('GeminiService Unit Tests', () => {
           promptLang: 'ja',
         }),
       ).rejects.toThrow('empty structured response');
-      expect(mockGenerateContent).toHaveBeenCalledTimes(1);
+      expect(mockGenerateContent).toHaveBeenCalledTimes(2);
 
       mockGenerateContent
-        .mockResolvedValueOnce({ text: '{"detectedLanguage":"ja","thought":"t","reply":"   "}' })
+        .mockResolvedValueOnce({ text: 'NO_TOOL' })
         .mockResolvedValueOnce({ text: '{"detectedLanguage":"ja","thought":"t","reply":"   "}' });
       await expect(
         gemini.generateStructuredReply({
@@ -919,7 +961,7 @@ describe('GeminiService Unit Tests', () => {
       ).rejects.toThrow('invalid or incomplete structured response');
 
       mockGenerateContent
-        .mockResolvedValueOnce({ text: '{"detectedLanguage":"ja","thought":"t","reply":"ok","imageSummary":"   "}' })
+        .mockResolvedValueOnce({ text: 'NO_TOOL' })
         .mockResolvedValueOnce({ text: '{"detectedLanguage":"ja","thought":"t","reply":"ok","imageSummary":"   "}' });
       await expect(
         gemini.generateStructuredReply({
@@ -935,9 +977,11 @@ describe('GeminiService Unit Tests', () => {
 
     it('should format history with timestamp and thought accurately for ja and en promptLang', async () => {
       const gemini = getGeminiService();
-      mockGenerateContent.mockResolvedValueOnce({
-        text: JSON.stringify({ detectedLanguage: 'ja', thought: '思考', reply: '返信' }),
-      });
+      mockGenerateContent
+        .mockResolvedValueOnce({ text: 'NO_TOOL' })
+        .mockResolvedValueOnce({
+          text: JSON.stringify({ detectedLanguage: 'ja', thought: '思考', reply: '返信' }),
+        });
 
       const history = [
         { role: 'user' as const, content: 'User message', timestamp: '2026-09-08T00:00:00Z' },
@@ -952,14 +996,16 @@ describe('GeminiService Unit Tests', () => {
         promptLang: 'ja',
       });
       expect(res.reply).toBe('返信');
-      const calledContents = mockGenerateContent.mock.calls[0][0].contents;
+      const calledContents = mockGenerateContent.mock.calls[1][0].contents;
       expect(calledContents[0].parts[0].text).toContain('User message');
       expect(calledContents[1].parts[0].text).toContain('【思考・本音】AI thought');
       expect(calledContents[2].parts[0].text).toBe('AI reply no thought');
 
-      mockGenerateContent.mockResolvedValueOnce({
-        text: JSON.stringify({ detectedLanguage: 'de', thought: 'Gedanke', reply: 'Hallo!' }),
-      });
+      mockGenerateContent
+        .mockResolvedValueOnce({ text: 'NO_TOOL' })
+        .mockResolvedValueOnce({
+          text: JSON.stringify({ detectedLanguage: 'de', thought: 'Gedanke', reply: 'Hallo!' }),
+        });
       const resEn = await gemini.generateStructuredReply({
         systemInstruction: 'System',
         history,
@@ -968,7 +1014,7 @@ describe('GeminiService Unit Tests', () => {
       });
       expect(resEn.detectedLanguage).toBe('de');
       expect(resEn.reply).toBe('Hallo!');
-      const enContents = mockGenerateContent.mock.calls[1][0].contents;
+      const enContents = mockGenerateContent.mock.calls[3][0].contents;
       expect(enContents[1].parts[0].text).toContain('[Inner Thought]AI thought');
       expect(enContents[1].parts[0].text).toContain('[Spoken Reply]AI reply');
     });

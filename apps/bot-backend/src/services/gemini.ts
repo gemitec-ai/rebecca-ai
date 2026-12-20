@@ -4,7 +4,7 @@
  * `find_illustration` tool selection, dreaming, evolution, and semantic embeddings.
  */
 
-import { FinishReason, GoogleGenAI, ThinkingLevel } from '@google/genai';
+import { FinishReason, FunctionCallingConfigMode, GoogleGenAI, ThinkingLevel } from '@google/genai';
 import {
   DEFAULT_SELF_REFLECTION_SYSTEM_INSTRUCTION,
   formatHistoryWithInnerThought,
@@ -56,9 +56,9 @@ import {
 import {
   createStructuredNewsPostSchema,
   createStructuredReplySchema,
+  createStructuredTimelinePostWithIllustrationSchema,
   STRUCTURED_POLL_POST_SCHEMA,
   STRUCTURED_SUPPORT_POST_SCHEMA,
-  STRUCTURED_TIMELINE_POST_WITH_ILLUSTRATION_SCHEMA,
 } from './geminiSchemas';
 
 /**
@@ -83,6 +83,9 @@ const EMPTY_USER_PROFILE: UserCoreProfile = {};
 const stripCrlf = (value: string): string => value.replace(/[\r\n]+/g, ' ').trim();
 
 const MAX_TOKENS_ERROR_MARKER = 'finishReason=MAX_TOKENS';
+const TOOL_DISPATCH_MAX_OUTPUT_TOKENS = 256;
+const TOOL_DISPATCH_PHASE_DIRECTIVE =
+  '[Tool Dispatch Phase] Decide whether calling any registered tool (e.g., find_illustration, search_web) improves this turn; you may call multiple tools in parallel if helpful. Do NOT write the final reply or JSON in this step—if no tool is needed, reply ONLY with "NO_TOOL".';
 
 function throwIfMaxTokensTruncated(
   response: {
@@ -113,6 +116,7 @@ const truncateCodepoints = (text: string, maxCodepoints: number): string =>
 
 interface IllustrationToolBinding {
   readonly toolRegistry: PersonaToolRegistry;
+  getExposedKeys(): readonly string[];
   resolveSelectedIllustration(rawKey: string): ImageDocWithId | undefined;
 }
 
@@ -154,9 +158,12 @@ function createIllustrationToolBinding(
 
   return {
     toolRegistry,
+    getExposedKeys(): readonly string[] {
+      return Array.from(candidateMap.keys());
+    },
     resolveSelectedIllustration(rawKey: string): ImageDocWithId | undefined {
       const trimmedKey = rawKey.trim();
-      if (!trimmedKey) {
+      if (!trimmedKey || trimmedKey === 'NONE') {
         return undefined;
       }
       const matched = candidateMap.get(trimmedKey);
@@ -481,21 +488,23 @@ export class GeminiService implements IGeminiService {
   }
 
   /**
-   * Executes a structured JSON generation request with optional ReAct `find_illustration`
-   * tool calling (`maxToolRounds: 1` when enabled, `0` otherwise), enforcing `MAX_TOKENS`
-   * fail-fast and strict JSON schema parsing.
+   * Executes a two-phase ReAct generation request:
+   * - Phase 1 (Tool Dispatch, when `findIllustrationCandidates` is provided): `MINIMAL` thinking,
+   *   no `responseSchema`, `FunctionCallingConfigMode.ANY` forcing `find_illustration` lookup.
+   * - Phase 2 (Structured Synthesis): `MEDIUM` thinking, strict `responseSchema` dynamically
+   *   including `selectedIllustrationKey` with `enum` ONLY when Phase 1 exposed candidates.
    */
   private async executeStructuredJsonWithIllustrationTool(options: {
     systemInstruction: string;
     prompt: string;
-    responseSchema: StructuredPersonaObjectSchema;
+    buildResponseSchema: (candidateKeys: readonly string[]) => StructuredPersonaObjectSchema;
     operationErrorLabel: string;
     targetLabel: string;
     model?: string;
     findIllustrationCandidates?: BotIllustrationLookup;
-    validateParsed?: (parsed: Record<string, unknown>) => boolean;
   }): Promise<{
     readonly parsed: Record<string, unknown>;
+    readonly hasCandidates: boolean;
     readonly resolveSelectedIllustration: (rawKey: string) => ImageDocWithId | undefined;
   }> {
     if (!this.ai) {
@@ -508,16 +517,7 @@ export class GeminiService implements IGeminiService {
     const aiClient = this.ai;
     const defaults = this.buildStructuredGenerationDefaults(8192);
     const binding = createIllustrationToolBinding(options.findIllustrationCandidates);
-    const baseConfig = {
-      systemInstruction: options.systemInstruction,
-      maxOutputTokens: defaults.maxOutputTokens,
-      responseMimeType: 'application/json',
-      responseSchema: toGeminiObjectSchema(options.responseSchema),
-      safetySettings: [],
-      temperature: defaults.temperature,
-      topP: defaults.topP,
-      thinkingConfig: defaults.thinkingConfig,
-    };
+    const toolDispatchInstruction = `${options.systemInstruction}\n\n${TOOL_DISPATCH_PHASE_DIRECTIVE}`;
 
     const parseJsonRecord = (rawText: string): Record<string, unknown> | undefined => {
       const trimmed = rawText.trim();
@@ -536,33 +536,46 @@ export class GeminiService implements IGeminiService {
         client: {
           generateStep: async (ctx) => {
             const genAiTools = toGeminiTools(ctx.declarations);
+            const isToolDispatchPhase = genAiTools.length > 0;
+            const config = isToolDispatchPhase
+              ? {
+                  systemInstruction: toolDispatchInstruction,
+                  maxOutputTokens: TOOL_DISPATCH_MAX_OUTPUT_TOKENS,
+                  tools: genAiTools,
+                  toolConfig: {
+                    functionCallingConfig: {
+                      mode: FunctionCallingConfigMode.ANY,
+                      allowedFunctionNames: ['find_illustration'],
+                    },
+                  },
+                  safetySettings: [],
+                  thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+                }
+              : {
+                  systemInstruction: options.systemInstruction,
+                  maxOutputTokens: defaults.maxOutputTokens,
+                  responseMimeType: 'application/json',
+                  responseSchema: toGeminiObjectSchema(
+                    options.buildResponseSchema(binding.getExposedKeys()),
+                  ),
+                  safetySettings: [],
+                  temperature: defaults.temperature,
+                  topP: defaults.topP,
+                  thinkingConfig: defaults.thinkingConfig,
+                };
+
             const response = await aiClient.models.generateContent({
               model: options.model ?? this.config.model,
               contents: toGeminiContents(ctx),
-              config: genAiTools.length > 0 ? { ...baseConfig, tools: genAiTools } : baseConfig,
+              config,
             });
-            throwIfMaxTokensTruncated(response, options.targetLabel, ctx.rounds.length > 0);
-            const mapped = mapGeminiDialogueStepResult(response);
-            if (
-              ctx.declarations.length > 0 &&
-              (!mapped.toolCalls || mapped.toolCalls.length === 0) &&
-              !mapped.text?.trim()
-            ) {
-              throw new EmptyDialogueResponseError(ctx.rounds.length > 0);
+            if (!isToolDispatchPhase) {
+              throwIfMaxTokensTruncated(response, options.targetLabel, ctx.rounds.length > 0);
             }
-            return mapped;
+            return mapGeminiDialogueStepResult(response);
           },
         },
-        tryAcceptStepOutput: (rawText) => {
-          const candidate = parseJsonRecord(rawText);
-          if (!candidate) {
-            return undefined;
-          }
-          if (options.validateParsed && !options.validateParsed(candidate)) {
-            return undefined;
-          }
-          return candidate;
-        },
+        tryAcceptStepOutput: () => undefined,
         parseOutput: (rawText) => {
           if (!rawText.trim()) {
             throw new Error(`Gemini API returned empty response for ${options.targetLabel}`);
@@ -576,6 +589,7 @@ export class GeminiService implements IGeminiService {
       });
       return {
         parsed,
+        hasCandidates: binding.getExposedKeys().length > 0,
         resolveSelectedIllustration: (rawKey) => binding.resolveSelectedIllustration(rawKey),
       };
     } catch (error) {
@@ -614,29 +628,23 @@ export class GeminiService implements IGeminiService {
       throw new Error('Candidate headlines cannot be empty for structured news post generation');
     }
 
-    const { parsed, resolveSelectedIllustration } =
+    const { parsed, hasCandidates, resolveSelectedIllustration } =
       await this.executeStructuredJsonWithIllustrationTool({
         systemInstruction,
         prompt,
-        responseSchema: createStructuredNewsPostSchema(candidateHeadlines),
+        buildResponseSchema: (candidateKeys) =>
+          createStructuredNewsPostSchema(candidateHeadlines, candidateKeys),
         operationErrorLabel: 'Error generating structured news post',
         targetLabel: 'structured news post',
         model: this.config.newsPostModel ?? this.config.model,
         findIllustrationCandidates,
-        validateParsed: (candidate) =>
-          typeof candidate['thought'] === 'string' &&
-          typeof candidate['reply'] === 'string' &&
-          candidate['reply'].trim().length > 0 &&
-          typeof candidate['selectedTitle'] === 'string' &&
-          candidateHeadlines.includes(candidate['selectedTitle'].trim()) &&
-          typeof candidate['selectedIllustrationKey'] === 'string',
       });
 
     if (
       typeof parsed['thought'] !== 'string' ||
       typeof parsed['reply'] !== 'string' ||
       typeof parsed['selectedTitle'] !== 'string' ||
-      typeof parsed['selectedIllustrationKey'] !== 'string'
+      (hasCandidates && typeof parsed['selectedIllustrationKey'] !== 'string')
     ) {
       throw new Error('Gemini API returned malformed response schema for structured news post');
     }
@@ -653,7 +661,10 @@ export class GeminiService implements IGeminiService {
       );
     }
 
-    const matchedIllustration = resolveSelectedIllustration(parsed['selectedIllustrationKey']);
+    const matchedIllustration =
+      hasCandidates && typeof parsed['selectedIllustrationKey'] === 'string'
+        ? resolveSelectedIllustration(parsed['selectedIllustrationKey'])
+        : undefined;
 
     return {
       selectedTitle,
@@ -785,25 +796,21 @@ export class GeminiService implements IGeminiService {
     prompt: string,
     findIllustrationCandidates?: BotIllustrationLookup,
   ): Promise<StructuredTimelinePostWithIllustrationResponse> {
-    const { parsed, resolveSelectedIllustration } =
+    const { parsed, hasCandidates, resolveSelectedIllustration } =
       await this.executeStructuredJsonWithIllustrationTool({
         systemInstruction,
         prompt,
-        responseSchema: STRUCTURED_TIMELINE_POST_WITH_ILLUSTRATION_SCHEMA,
+        buildResponseSchema: (candidateKeys) =>
+          createStructuredTimelinePostWithIllustrationSchema(candidateKeys),
         operationErrorLabel: 'Error generating structured timeline post with illustration',
         targetLabel: 'structured timeline post with illustration',
         findIllustrationCandidates,
-        validateParsed: (candidate) =>
-          typeof candidate['thought'] === 'string' &&
-          typeof candidate['reply'] === 'string' &&
-          candidate['reply'].trim().length > 0 &&
-          typeof candidate['selectedIllustrationKey'] === 'string',
       });
 
     if (
       typeof parsed['thought'] !== 'string' ||
       typeof parsed['reply'] !== 'string' ||
-      typeof parsed['selectedIllustrationKey'] !== 'string'
+      (hasCandidates && typeof parsed['selectedIllustrationKey'] !== 'string')
     ) {
       throw new Error(
         'Gemini API returned malformed response schema for structured timeline post with illustration',
@@ -815,7 +822,10 @@ export class GeminiService implements IGeminiService {
       throw new Error('Gemini API returned structured response with empty reply');
     }
 
-    const matchedIllustration = resolveSelectedIllustration(parsed['selectedIllustrationKey']);
+    const matchedIllustration =
+      hasCandidates && typeof parsed['selectedIllustrationKey'] === 'string'
+        ? resolveSelectedIllustration(parsed['selectedIllustrationKey'])
+        : undefined;
 
     return {
       thought: parsed['thought'].trim(),
@@ -994,25 +1004,10 @@ export class GeminiService implements IGeminiService {
     const hasImages = Boolean(attachedImages && attachedImages.length > 0);
     const includeImageSummary = Boolean(requestedImageSummary && hasImages);
     const includeIllustrationKey = Boolean(findIllustrationCandidates);
-    const replySchema = toGeminiObjectSchema(
-      createStructuredReplySchema({
-        includeIllustrationKey,
-        includeImageSummary,
-      }),
-    );
 
     const aiClient = this.ai;
     const defaults = this.buildStructuredGenerationDefaults(8192);
-    const baseConfig = {
-      systemInstruction,
-      maxOutputTokens: defaults.maxOutputTokens,
-      responseMimeType: 'application/json',
-      responseSchema: replySchema,
-      safetySettings: [],
-      temperature: defaults.temperature,
-      topP: defaults.topP,
-      thinkingConfig: defaults.thinkingConfig,
-    };
+    const toolDispatchInstruction = `${systemInstruction}\n\n${TOOL_DISPATCH_PHASE_DIRECTIVE}`;
 
     const initialTurns: DialogueTurn[] = formatHistoryWithInnerThought(
       history,
@@ -1034,30 +1029,43 @@ export class GeminiService implements IGeminiService {
     const dialogueClient: ILLMToolDialogueClient = {
       generateStep: async (ctx) => {
         const genAiTools = toGeminiTools(ctx.declarations);
+        const isToolDispatchPhase = genAiTools.length > 0;
+        const config = isToolDispatchPhase
+          ? {
+              systemInstruction: toolDispatchInstruction,
+              maxOutputTokens: TOOL_DISPATCH_MAX_OUTPUT_TOKENS,
+              tools: genAiTools,
+              safetySettings: [],
+              thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+            }
+          : {
+              systemInstruction,
+              maxOutputTokens: defaults.maxOutputTokens,
+              responseMimeType: 'application/json',
+              responseSchema: toGeminiObjectSchema(
+                createStructuredReplySchema({
+                  illustrationCandidateKeys: illustrationBinding.getExposedKeys(),
+                  includeImageSummary,
+                }),
+              ),
+              safetySettings: [],
+              temperature: defaults.temperature,
+              topP: defaults.topP,
+              thinkingConfig: defaults.thinkingConfig,
+            };
+
         const response = await aiClient.models.generateContent({
           model: this.config.model,
           contents: toGeminiContents(ctx, attachedImages),
-          config: genAiTools.length > 0 ? { ...baseConfig, tools: genAiTools } : baseConfig,
+          config,
         });
 
-        throwIfMaxTokensTruncated(response, 'structured reply', ctx.rounds.length > 0);
-
-        const mapped = mapGeminiDialogueStepResult(response);
-        // Fail fast on empty text with zero tool calls instead of firing a redundant second request
-        if (
-          ctx.declarations.length > 0 &&
-          (!mapped.toolCalls || mapped.toolCalls.length === 0) &&
-          !mapped.text?.trim()
-        ) {
-          throw new EmptyDialogueResponseError(ctx.rounds.length > 0);
+        if (!isToolDispatchPhase) {
+          throwIfMaxTokensTruncated(response, 'structured reply', ctx.rounds.length > 0);
         }
-        return mapped;
-      },
-    };
 
-    const schemaValidationFlags = {
-      requireIllustrationKey: includeIllustrationKey,
-      requireImageSummary: includeImageSummary,
+        return mapGeminiDialogueStepResult(response);
+      },
     };
 
     try {
@@ -1067,10 +1075,12 @@ export class GeminiService implements IGeminiService {
         toolRegistry: illustrationBinding.toolRegistry,
         maxToolRounds: includeIllustrationKey ? 2 : 1,
         client: dialogueClient,
-        tryAcceptStepOutput: (rawText) =>
-          parseValidatedBotReplyPayload(rawText, schemaValidationFlags),
+        tryAcceptStepOutput: () => undefined,
         parseOutput: (rawText, afterToolExecution) => {
-          const result = parseValidatedBotReplyPayload(rawText, schemaValidationFlags);
+          const result = parseValidatedBotReplyPayload(rawText, {
+            requireIllustrationKey: illustrationBinding.getExposedKeys().length > 0,
+            requireImageSummary: includeImageSummary,
+          });
           if (!result) {
             throw new Error(
               afterToolExecution

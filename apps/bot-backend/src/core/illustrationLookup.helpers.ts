@@ -17,10 +17,10 @@ const stripCrlf = (value: string): string => value.replace(/[\r\n]+/g, ' ').trim
  */
 export function buildIllustrationToolGuidance(lang: 'ja' | 'en'): string {
   if (lang === 'en') {
-    return 'When attaching a matching character illustration enhances the post, call `find_illustration(sceneQuery)` BEFORE finalizing (keep sceneQuery focused on setting, activity, pose, mood, and specific costume/cosplay/franchise/prop/location proper nouns while omitting default hair/eye color and persona name) and set `selectedIllustrationKey` to the matching returned key (e.g., "cand_1"), or "" when none fits.';
+    return 'When attaching a matching character illustration enhances the post, call `find_illustration(sceneQuery)` BEFORE finalizing (keep sceneQuery focused on setting, activity, pose, mood, and specific costume/cosplay/franchise/prop/location proper nouns while omitting default hair/eye color and persona name) and set `selectedIllustrationKey` to the matching returned key (e.g., "cand_1"), or "NONE" when none fits.';
   }
 
-  return '投稿に合うイラストを添えたい場合は、最終JSONを確定する前に `find_illustration(sceneQuery)` を呼び出して候補を確認すること（sceneQuery には場所・動作・ポーズ・雰囲気と具体的な衣装／コスプレ／作品名／小物／地名などの固有名詞を含め、デフォルトの髪色・瞳色・キャラ名は省くこと）。返却キャプションが投稿と自然に調和するときだけ `selectedIllustrationKey` に該当キー（例: "cand_1"）を設定し、該当なし（NONE）や不自然な場合は必ず "" を出力すること。';
+  return '投稿に合うイラストを添えたい場合は、最終JSONを確定する前に `find_illustration(sceneQuery)` を呼び出して候補を確認すること（sceneQuery には場所・動作・ポーズ・雰囲気と具体的な衣装／コスプレ／作品名／小物／地名などの固有名詞を含め、デフォルトの髪色・瞳色・キャラ名は省くこと）。返却キャプションが投稿と自然に調和するときだけ `selectedIllustrationKey` に該当キー（例: "cand_1"）を設定し、該当なしや不自然な場合は必ず "NONE" を出力すること。';
 }
 
 /**

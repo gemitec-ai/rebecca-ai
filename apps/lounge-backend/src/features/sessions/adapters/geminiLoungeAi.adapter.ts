@@ -297,17 +297,21 @@ function mapGeminiStepResult(response: {
   };
 }
 
+const TOOL_DISPATCH_MAX_OUTPUT_TOKENS = 256;
+const TOOL_DISPATCH_PHASE_DIRECTIVE =
+  '[Tool Dispatch Phase] Decide whether calling any registered tool (e.g., find_illustration, search_web) improves this turn; you may call multiple tools in parallel if helpful. Do NOT write the final reply or JSON in this step—if no tool is needed, reply ONLY with "NO_TOOL".';
+
 interface ParsedStructuredReplyPayload {
   readonly thought: string;
   readonly replyText: string;
   readonly emotion: LoungeEmotionState;
-  readonly selectedIllustrationKey: string;
+  readonly selectedIllustrationKey?: string;
   readonly imageSummary?: string;
 }
 
 function parseStructuredReplyPayload(
   rawText: string,
-  requireImageSummary: boolean,
+  options: { readonly requireIllustrationKey: boolean; readonly requireImageSummary: boolean },
 ): ParsedStructuredReplyPayload | undefined {
   const parsed = parsePersonaJsonObject(rawText);
   if (parsed === null) {
@@ -342,13 +346,16 @@ function parseStructuredReplyPayload(
     return undefined;
   }
 
-  const rawSelectedKey = parsed['selectedIllustrationKey'];
-  if (typeof rawSelectedKey !== 'string') {
-    return undefined;
+  let selectedIllustrationKey: string | undefined;
+  if (options.requireIllustrationKey) {
+    const rawSelectedKey = parsed['selectedIllustrationKey'];
+    if (typeof rawSelectedKey !== 'string') {
+      return undefined;
+    }
+    selectedIllustrationKey = rawSelectedKey.trim();
   }
-  const selectedIllustrationKey = rawSelectedKey.trim();
 
-  if (requireImageSummary) {
+  if (options.requireImageSummary) {
     const rawSummary = parsed['imageSummary'];
     if (typeof rawSummary !== 'string') {
       return undefined;
@@ -358,10 +365,21 @@ function parseStructuredReplyPayload(
       return undefined;
     }
     const imageSummary = normalizedSummary.slice(0, 260).trim();
-    return { thought, replyText, emotion, selectedIllustrationKey, imageSummary };
+    return {
+      thought,
+      replyText,
+      emotion,
+      ...(selectedIllustrationKey !== undefined ? { selectedIllustrationKey } : {}),
+      imageSummary,
+    };
   }
 
-  return { thought, replyText, emotion, selectedIllustrationKey };
+  return {
+    thought,
+    replyText,
+    emotion,
+    ...(selectedIllustrationKey !== undefined ? { selectedIllustrationKey } : {}),
+  };
 }
 
 /**
@@ -547,44 +565,45 @@ export class GeminiLoungeAiAdapter
     }
 
     const synthesisInstruction = `${systemInstruction}\n\n${buildLoungeSynthesisReminder(input.responseLanguage)}`;
+    const toolDispatchInstruction = `${systemInstruction}\n\n${TOOL_DISPATCH_PHASE_DIRECTIVE}`;
     const hasAttachedImage = Boolean(input.attachedImage);
     const schemaDescriptions = buildLoungeReplySchemaDescriptions(input.responseLanguage);
-    const additionalProperties: Record<string, StructuredPersonaSchemaField> = {
-      emotion: {
-        type: 'string',
-        enum: [...EMOTION_VALUES],
-        description: buildLoungeEmotionSchemaDescription(),
-      },
-      selectedIllustrationKey: {
-        type: 'string',
-        description: buildLoungeSelectedIllustrationKeySchemaDescription(),
-      },
-    };
-    const additionalRequired = ['emotion', 'selectedIllustrationKey'];
-    let maxOutputTokens = this.options.maxOutputTokens;
-    if (hasAttachedImage) {
-      additionalProperties['imageSummary'] = {
-        type: 'string',
-        description: buildLoungeImageSummarySchemaDescription(input.responseLanguage),
-      };
-      additionalRequired.push('imageSummary');
-      maxOutputTokens = Math.max(this.options.maxOutputTokens, 1050);
-    }
-    const replySchema = toGeminiObjectSchema(
-      createStructuredPersonaSchema({
-        ...schemaDescriptions,
-        additionalProperties,
-        additionalRequired,
-      }),
-    );
+    const maxOutputTokens = hasAttachedImage
+      ? Math.max(this.options.maxOutputTokens, 1050)
+      : this.options.maxOutputTokens;
     const resolvedThinkingLevel = THINKING_LEVEL_MAP[this.options.thinkingLevel ?? 'MEDIUM'];
-    const baseStepConfig = {
-      systemInstruction: synthesisInstruction,
-      maxOutputTokens,
-      responseMimeType: 'application/json',
-      responseSchema: replySchema,
-      safetySettings: [],
-      thinkingConfig: { thinkingLevel: resolvedThinkingLevel },
+
+    const buildPhase2ReplySchema = (candidateKeys: readonly string[]): Schema => {
+      const additionalProperties: Record<string, StructuredPersonaSchemaField> = {
+        emotion: {
+          type: 'string',
+          enum: [...EMOTION_VALUES],
+          description: buildLoungeEmotionSchemaDescription(),
+        },
+      };
+      const additionalRequired = ['emotion'];
+      if (candidateKeys.length > 0) {
+        additionalProperties['selectedIllustrationKey'] = {
+          type: 'string',
+          enum: ['NONE', ...candidateKeys],
+          description: buildLoungeSelectedIllustrationKeySchemaDescription(),
+        };
+        additionalRequired.push('selectedIllustrationKey');
+      }
+      if (hasAttachedImage) {
+        additionalProperties['imageSummary'] = {
+          type: 'string',
+          description: buildLoungeImageSummarySchemaDescription(input.responseLanguage),
+        };
+        additionalRequired.push('imageSummary');
+      }
+      return toGeminiObjectSchema(
+        createStructuredPersonaSchema({
+          ...schemaDescriptions,
+          additionalProperties,
+          additionalRequired,
+        }),
+      );
     };
 
     const result = await runToolDialogueLoop({
@@ -595,10 +614,23 @@ export class GeminiLoungeAiAdapter
       client: {
         generateStep: async (ctx) => {
           const genAiTools = toGeminiTools(ctx.declarations);
-          let stepConfig: Record<string, unknown> = baseStepConfig;
-          if (genAiTools.length > 0) {
-            stepConfig = { ...baseStepConfig, tools: genAiTools };
-          }
+          const isToolDispatchPhase = genAiTools.length > 0;
+          const stepConfig: Record<string, unknown> = isToolDispatchPhase
+            ? {
+                systemInstruction: toolDispatchInstruction,
+                maxOutputTokens: TOOL_DISPATCH_MAX_OUTPUT_TOKENS,
+                tools: genAiTools,
+                safetySettings: [],
+                thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+              }
+            : {
+                systemInstruction: synthesisInstruction,
+                maxOutputTokens,
+                responseMimeType: 'application/json',
+                responseSchema: buildPhase2ReplySchema(Array.from(candidateMap.keys())),
+                safetySettings: [],
+                thinkingConfig: { thinkingLevel: resolvedThinkingLevel },
+              };
 
           const response = await executeWithGeminiRetry({
             operation: 'generateReply',
@@ -611,7 +643,9 @@ export class GeminiLoungeAiAdapter
             retryDelaysMs: this.options.retryDelaysMs,
             sleep: this.options.sleep,
           });
-          throwIfMaxTokensTruncated(response, 'generateReply', ctx.rounds.length > 0);
+          if (!isToolDispatchPhase) {
+            throwIfMaxTokensTruncated(response, 'generateReply', ctx.rounds.length > 0);
+          }
           const usage = extractTokenUsage(response.usageMetadata);
           promptTokens += usage.promptTokens;
           candidatesTokens += usage.candidatesTokens;
@@ -619,9 +653,12 @@ export class GeminiLoungeAiAdapter
           return mapGeminiStepResult(response);
         },
       },
-      tryAcceptStepOutput: (rawText) => parseStructuredReplyPayload(rawText, hasAttachedImage),
+      tryAcceptStepOutput: () => undefined,
       parseOutput: (rawText) => {
-        const parsed = parseStructuredReplyPayload(rawText, hasAttachedImage);
+        const parsed = parseStructuredReplyPayload(rawText, {
+          requireIllustrationKey: candidateMap.size > 0,
+          requireImageSummary: hasAttachedImage,
+        });
         if (!parsed) {
           throw new Error('Gemini Lounge returned empty or malformed structured reply');
         }
@@ -630,13 +667,14 @@ export class GeminiLoungeAiAdapter
     });
 
     let matchedIllustration: MatchedBotImageAsset | undefined;
-    if (result.selectedIllustrationKey.length > 0) {
-      const resolved = candidateMap.get(result.selectedIllustrationKey);
+    const rawSelectedKey = result.selectedIllustrationKey ?? '';
+    if (rawSelectedKey.length > 0 && rawSelectedKey !== 'NONE') {
+      const resolved = candidateMap.get(rawSelectedKey);
       if (resolved) {
         matchedIllustration = resolved;
       } else {
         loungeLogger.warn('Ignoring unrecognized selectedIllustrationKey from model output', {
-          selectedIllustrationKey: toSingleLineLog(result.selectedIllustrationKey),
+          selectedIllustrationKey: toSingleLineLog(rawSelectedKey),
         });
       }
     }

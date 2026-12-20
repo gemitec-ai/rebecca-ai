@@ -110,5 +110,5 @@ export function buildLoungeEmotionSchemaDescription(): string {
  * from opaque keys returned by `find_illustration` during the current turn.
  */
 export function buildLoungeSelectedIllustrationKeySchemaDescription(): string {
-  return 'Opaque candidate key returned by find_illustration during this turn (e.g., "cand_1") when displaying that matching illustration fits naturally; output "" when no tool lookup occurred or no candidate fits.';
+  return 'Opaque candidate key returned by find_illustration during this turn (e.g., "cand_1") when displaying that matching illustration fits naturally; output "NONE" when no candidate fits.';
 }

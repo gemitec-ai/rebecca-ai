@@ -1160,20 +1160,26 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
       expect(reply.tokenUsage.totalTokens).toBe(101);
       expect(illustrationLookup).toHaveBeenCalledWith('晴れの屋外カフェで微笑む');
 
-      // Verify ReAct tool round combines tools with structured responseSchema including emotion + selectedIllustrationKey + MEDIUM thinking
+      // Verify Two-Phase ReAct: Phase 1 uses MINIMAL thinking without responseSchema, Phase 2 uses MEDIUM + enum-constrained selectedIllustrationKey
       const toolRoundCallConfig = generateContent.mock.calls[0][0].config;
       expect(toolRoundCallConfig.tools).toBeDefined();
-      expect(toolRoundCallConfig.responseSchema).toBeDefined();
-      expect(toolRoundCallConfig.responseMimeType).toBe('application/json');
-      expect(toolRoundCallConfig.thinkingConfig).toEqual({ thinkingLevel: ThinkingLevel.MEDIUM });
+      expect(toolRoundCallConfig.responseSchema).toBeUndefined();
+      expect(toolRoundCallConfig.responseMimeType).toBeUndefined();
+      expect(toolRoundCallConfig.thinkingConfig).toEqual({ thinkingLevel: ThinkingLevel.MINIMAL });
+      expect(toolRoundCallConfig.maxOutputTokens).toBe(256);
       const synthesisCallConfig = generateContent.mock.calls[3][0].config;
       expect(synthesisCallConfig.responseMimeType).toBe('application/json');
+      expect(synthesisCallConfig.thinkingConfig).toEqual({ thinkingLevel: ThinkingLevel.MEDIUM });
       expect(synthesisCallConfig.responseSchema.properties.emotion.description).toBe(
         buildLoungeEmotionSchemaDescription(),
       );
       expect(synthesisCallConfig.responseSchema.properties.selectedIllustrationKey.description).toBe(
         buildLoungeSelectedIllustrationKeySchemaDescription(),
       );
+      expect(synthesisCallConfig.responseSchema.properties.selectedIllustrationKey.enum).toEqual([
+        'NONE',
+        'cand_1',
+      ]);
       expect(synthesisCallConfig.responseSchema.required).toEqual([
         'thought',
         'reply',
@@ -1244,10 +1250,14 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
       const updatedUser = (await cols.loungeUsers.doc('uid_dream_1').get()).data()!;
       expect((updatedUser.coreProfile as { preferences?: string[] })?.preferences).toContain('City Pop');
 
-      // Early structured JSON return skips redundant synthesis round; Dreaming fail-fast throws on malformed JSON
+      // Phase 1 NO_TOOL transitions cleanly to Phase 2 synthesis without selectedIllustrationKey; Dreaming fail-fast throws on malformed JSON
       generateContent
         .mockResolvedValueOnce({
-          text: '{"thought":"direct answer","reply":"すぐ答えるよ！","emotion":"HAPPY","selectedIllustrationKey":""}',
+          text: 'NO_TOOL',
+          usageMetadata: { promptTokenCount: 3, candidatesTokenCount: 2, totalTokenCount: 5 },
+        })
+        .mockResolvedValueOnce({
+          text: '{"thought":"direct answer","reply":"すぐ答えるよ！","emotion":"HAPPY"}',
           usageMetadata: { promptTokenCount: 5, candidatesTokenCount: 5, totalTokenCount: 10 },
         })
         .mockResolvedValueOnce({ text: 'invalid-dreaming-json' });
@@ -1770,12 +1780,11 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
       );
       expect(thSystemPrompt).not.toMatch(/honne|tatemae/i);
 
-      // Fail-fast rejection on malformed structured reply payloads (leaked JSON, invalid emotion, missing selectedIllustrationKey)
+      // Fail-fast rejection on malformed structured reply payloads (leaked JSON, invalid emotion, non-string thought)
       const invalidStructuredCases = [
-        '{"thought":"t","reply":"{\\"thought\\":\\"leak\\",\\"reply\\":\\"oops\\"}","emotion":"NEUTRAL","selectedIllustrationKey":""}',
-        '{"thought":"t","reply":"ok","emotion":"BOGUS","selectedIllustrationKey":""}',
-        '{"thought":"t","reply":"ok","emotion":"HAPPY"}',
-        '{"thought":123,"reply":"ok","emotion":"HAPPY","selectedIllustrationKey":""}',
+        '{"thought":"t","reply":"{\\"thought\\":\\"leak\\",\\"reply\\":\\"oops\\"}","emotion":"NEUTRAL"}',
+        '{"thought":"t","reply":"ok","emotion":"BOGUS"}',
+        '{"thought":123,"reply":"ok","emotion":"HAPPY"}',
       ];
       for (const badJson of invalidStructuredCases) {
         generateContent.mockResolvedValueOnce({ text: badJson });
