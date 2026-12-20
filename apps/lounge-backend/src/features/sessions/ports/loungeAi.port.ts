@@ -7,6 +7,9 @@ import type {
   LoungeTokenUsage,
 } from '@rebecca/types';
 
+/** Allowed Gemini thinking budget levels for Private Lounge dialogue synthesis. */
+export type LoungeThinkingLevel = 'MINIMAL' | 'LOW' | 'MEDIUM' | 'HIGH';
+
 /**
  * Hexagonal port for computing dense text embedding vectors used to retrieve both
  * isolated `lounge_rag_memories` and read-only Public X `rag_memories`.
@@ -38,7 +41,7 @@ export interface IPublicXMemoryReadPort {
 }
 
 /**
- * Matched Bot illustration candidate (`images` collection) returned during 2-stage image matching.
+ * Matched Bot illustration candidate (`images` collection) returned during vector lookup.
  */
 export interface MatchedBotImageAsset {
   readonly assetId: string;
@@ -51,30 +54,12 @@ export interface MatchedBotImageAsset {
  * assets already displayed in the caller's recent turns.
  */
 export interface IBotImageAssetSearchPort {
-  /** Returns up to `limit` verified `SUCCESS` illustration candidates matching `searchQuery`. */
+  /** Returns up to `limit` verified `SUCCESS` illustration candidates matching `searchQuery` (defaults to top-3). */
   findCandidateImages(
     searchQuery: string,
     excludeAssetIds: ReadonlySet<string>,
     limit?: number,
   ): Promise<MatchedBotImageAsset[]>;
-}
-
-/**
- * Hexagonal port performing single-candidate semantic image relevance verification.
- */
-export interface ILoungeImageRelevanceVerifierPort {
-  /**
-   * Verifies semantic consistency between the top-1 candidate illustration caption and reply context.
-   *
-   * @throws LoungeUpstreamUnavailableError When the upstream AI provider is transiently unavailable or rate-limited.
-   * @throws Error When verifier output JSON is missing or malformed.
-   */
-  verifyImageRelevance(input: {
-    readonly candidateCaption: string;
-    readonly replyText: string;
-    readonly thought: string;
-    readonly onTokenUsage?: (usage: LoungeTokenUsage) => void;
-  }): Promise<boolean>;
 }
 
 /**
@@ -102,6 +87,10 @@ export interface LoungeChatPipelineInput {
   readonly responseLanguage: LoungeLanguage;
   readonly userTimezone: string;
   readonly allowWebSearch?: boolean;
+  /** Optional turn-scoped vector lookup callback backing the ReAct `find_illustration` tool. */
+  readonly findIllustrationCandidates?: (
+    sceneQuery: string,
+  ) => Promise<ReadonlyArray<MatchedBotImageAsset>>;
 }
 
 /**
@@ -113,10 +102,10 @@ export interface LoungeChatPipelineOutput {
   /** Assistant avatar expression state selected simultaneously during structured reply synthesis. */
   readonly emotion: LoungeEmotionState;
   /**
-   * Concise Japanese illustration scene query when attaching an illustration enhances the reply;
-   * empty string (`""`) when no illustration should be searched.
+   * Verified illustration asset selected by the model strictly from server-provided opaque keys
+   * returned by `find_illustration` during this turn (omitted when none selected).
    */
-  readonly imageQuery: string;
+  readonly matchedIllustration?: MatchedBotImageAsset;
   /** Optional structured visual summary (180–240 chars target) extracted only on image turns. */
   readonly imageSummary?: string;
   readonly tokenUsage: LoungeTokenUsage;
@@ -128,11 +117,11 @@ export interface LoungeChatPipelineOutput {
  */
 export interface ILoungeChatPipelinePort {
   /**
-   * Composes persona/memory prompts and generates structured `{ thought, replyText, emotion, imageQuery }`
+   * Composes persona/memory prompts and generates structured `{ thought, replyText, emotion, matchedIllustration }`
    * output plus token metering.
    *
    * @throws LoungeUpstreamUnavailableError When the upstream AI provider is transiently unavailable or rate-limited.
-   * @throws Error When the dialogue model returns empty or malformed structured output.
+   * @throws Error When the dialogue model hits `MAX_TOKENS` or returns empty/malformed structured output.
    */
   generateReply(input: LoungeChatPipelineInput): Promise<LoungeChatPipelineOutput>;
 }

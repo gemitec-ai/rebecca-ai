@@ -1,6 +1,10 @@
 import { sanitizeUntrustedPromptText } from '@rebecca/memory';
 import { formatTimeContextPeriodLabel, resolveTimeContextPeriod } from '@rebecca/prompt';
 import { AppDependencies, ProactiveBatchResult } from '../../types';
+import {
+  buildIllustrationToolGuidance,
+  createBotIllustrationLookup,
+} from '../../core/illustrationLookup.helpers';
 import { executePostPipeline } from '../../core/postPipeline';
 import { buildSystemPrompt } from '../../core/contextInjector';
 import { logUpstreamWarningOrError } from '../../utils/httpError';
@@ -110,26 +114,27 @@ ${formattedPastSoliloquies.length > 0 ? formattedPastSoliloquies.map((p, i) => `
 - 【対話の喚起】:
   一方的なつぶやきで完結させず、その日の話題に合わせた具体的で親しみやすい問いかけを末尾に添えること（直近の投稿と同じパターンの質問は避ける）。
 - 直近のタイムライン要約や拡張ペルソナの雰囲気を自然に反映させること。
-- 【イラスト検索クエリ（imageQuery）】: 本投稿に添える${personaName}のイラスト情景を「場所・動作/衣装・表情/雰囲気」を含めて20〜40文字の具体的な日本語で出力すること（事務連絡などでイラスト添付が不自然な場合は "" を出力）。
+- 【イラスト選定（find_illustration / selectedIllustrationKey）】: ${buildIllustrationToolGuidance('ja')}
 ${defaultHashtag ? `- ハッシュタグ（${defaultHashtag} 等）はシステムが自動付与するため、本文中には絶対に含めないでください。` : ''}`;
 
-      const structuredPost = await this.deps.gemini.generateStructuredTimelinePostWithImageQuery(
+      const structuredPost = await this.deps.gemini.generateStructuredTimelinePostWithIllustration(
         systemInstruction,
         soliloquyPrompt,
+        createBotIllustrationLookup(this.deps),
       );
       const postText = appendDefaultHashtagWithinLimit(structuredPost.reply, defaultHashtag);
       const thought = structuredPost.thought;
 
       logger.info('[SoliloquyUseCase] Generated Soliloquy Post', {
         postText,
-        imageQuery: structuredPost.imageQuery,
+        matchedAssetId: structuredPost.matchedIllustration?.id,
       });
 
       const pipelineResult = await executePostPipeline(this.deps, {
         postType: 'soliloquy',
         text: postText,
         thought,
-        imageQuery: structuredPost.imageQuery,
+        matchedIllustration: structuredPost.matchedIllustration,
       });
 
       return {

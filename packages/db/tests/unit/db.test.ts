@@ -1015,6 +1015,7 @@ describe('@rebecca/db Unit Tests', () => {
       expect('attachmentId' in rawMinimalMsg).toBe(false);
       expect('attachmentMimeType' in rawMinimalMsg).toBe(false);
       expect('attachmentSummary' in rawMinimalMsg).toBe(false);
+      expect('imageCaption' in rawMinimalMsg).toBe(false);
       expect(
         loungeMessageConverter.fromFirestore({ id: 'msg_002', data: () => rawMinimalMsg } as any),
       ).toEqual(minimalMsg);
@@ -1041,6 +1042,30 @@ describe('@rebecca/db Unit Tests', () => {
       expect(publicAttachedMsg.attachmentId).toBe('att_001');
       expect(publicAttachedMsg.attachmentMimeType).toBe('image/webp');
       expect('attachmentSummary' in publicAttachedMsg).toBe(false);
+
+      const illustratedAssistantMsg: LoungeMessageDoc = {
+        id: 'msg_004',
+        sessionId: 'sess_001',
+        uid: 'uid_lounge_001',
+        role: 'ASSISTANT',
+        content: 'ほら、これよ！',
+        emotion: 'HAPPY',
+        imageAssetId: 'img_004',
+        imageUrl: 'gs://example-bucket/images/img_004.png',
+        imageCaption: '屋外コートでシュートを打つスポーティなシーン。',
+        createdAt: '2026-11-22T12:03:00.000Z',
+      };
+      const rawIllustratedMsg = loungeMessageConverter.toFirestore(illustratedAssistantMsg);
+      expect(rawIllustratedMsg['imageCaption']).toBe(illustratedAssistantMsg.imageCaption);
+      const illustratedSnap = {
+        id: 'msg_004',
+        data: () => rawIllustratedMsg,
+      } as unknown as Parameters<typeof loungeMessageConverter.fromFirestore>[0];
+      const roundTripIllustrated = loungeMessageConverter.fromFirestore(illustratedSnap);
+      expect(roundTripIllustrated).toEqual(illustratedAssistantMsg);
+      const publicIllustratedMsg = toPublicLoungeMessage(roundTripIllustrated);
+      expect(publicIllustratedMsg.imageAssetId).toBe('img_004');
+      expect('imageCaption' in publicIllustratedMsg).toBe(false);
 
       const attachmentDoc: LoungeAttachmentDoc = {
         id: 'att_001',

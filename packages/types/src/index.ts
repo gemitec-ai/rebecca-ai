@@ -1446,6 +1446,8 @@ export interface LoungeMessageDoc extends LoungeMessage {
   thought?: string;
   /** Internal structured visual summary of the user's attached image stored for multi-turn text continuity (stripped from public DTOs). */
   attachmentSummary?: string;
+  /** Internal caption of the displayed assistant illustration stored for multi-turn continuity (stripped from public DTOs). */
+  imageCaption?: string;
 }
 
 /**

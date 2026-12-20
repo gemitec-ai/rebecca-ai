@@ -2,6 +2,7 @@
  * @fileoverview Type definitions and abstract interface contracts for News Providers.
  */
 
+import type { ImageDocWithId } from '@rebecca/types';
 import type { StructuredPersonaResponse } from '@rebecca/persona';
 import type { ProactiveBatchResult } from '../../types';
 
@@ -90,6 +91,6 @@ export interface NewsResult extends ProactiveBatchResult {}
 export interface StructuredNewsPostResponse extends StructuredPersonaResponse {
   /** The exact headline title selected from candidates, constrained by enum. */
   readonly selectedTitle: string;
-  /** Concise Japanese visual scene description for illustration vector search, or `""` when omitted. */
-  readonly imageQuery: string;
+  /** Verified illustration selected strictly from server-provided opaque keys returned by `find_illustration`. */
+  readonly matchedIllustration?: ImageDocWithId;
 }

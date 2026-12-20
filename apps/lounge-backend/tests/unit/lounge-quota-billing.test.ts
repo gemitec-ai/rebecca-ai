@@ -688,13 +688,30 @@ describe('Private Lounge Config, Hybrid Quota Engine & Stripe Billing Lifecycle'
       expect(() =>
         loadLoungeRuntimeConfig({ ...validProdEnv, LOUNGE_IMAGE_SIMILARITY_THRESHOLD: '1.5' }),
       ).toThrow(/Invalid number/);
+      expect(() =>
+        loadLoungeRuntimeConfig({ ...validProdEnv, LOUNGE_GEMINI_THINKING_LEVEL: 'ULTRA' }),
+      ).toThrow(/Invalid thinking level/);
       expect(() => loadLoungeRuntimeConfig({ ...validProdEnv, GEMINI_API_KEY: undefined })).toThrow(
         /GEMINI_API_KEY is required/,
       );
 
+      const defaultCfg = loadLoungeRuntimeConfig({ ...validProdEnv, LOUNGE_GEMINI_THINKING_LEVEL: '   ' });
+      expect(defaultCfg.geminiThinkingLevel).toBe('MEDIUM');
+      expect(defaultCfg.geminiMaxOutputTokens).toBe(2048);
+      expect(defaultCfg.imageSimilarityThreshold).toBe(0.35);
+      expect(
+        loadLoungeRuntimeConfig({ ...validProdEnv, LOUNGE_GEMINI_THINKING_LEVEL: 'MINIMAL' })
+          .geminiThinkingLevel,
+      ).toBe('MINIMAL');
+      expect(
+        loadLoungeRuntimeConfig({ ...validProdEnv, LOUNGE_GEMINI_THINKING_LEVEL: 'HIGH' })
+          .geminiThinkingLevel,
+      ).toBe('HIGH');
+
       const cfg = loadLoungeRuntimeConfig({
         ...validProdEnv,
-        LOUNGE_MAX_OUTPUT_TOKENS: '999',
+        LOUNGE_GEMINI_THINKING_LEVEL: 'low',
+        LOUNGE_MAX_OUTPUT_TOKENS: '9999',
         NO_AUTH: 'true',
         BATCH_SECRET_KEY: 'ignored-in-prod',
         LOUNGE_DISCLAIMER_VERSION: '2',
@@ -705,7 +722,8 @@ describe('Private Lounge Config, Hybrid Quota Engine & Stripe Billing Lifecycle'
       expect(cfg.geminiChatModel).toBe('gemini-3.5-flash-lite');
       expect(cfg.geminiSearchModel).toBe('gemini-3.5-flash-lite');
       expect(cfg.geminiEmbeddingModel).toBe('gemini-embedding-2');
-      expect(cfg.geminiMaxOutputTokens).toBe(800);
+      expect(cfg.geminiThinkingLevel).toBe('LOW');
+      expect(cfg.geminiMaxOutputTokens).toBe(4096);
       expect(cfg.disclaimerVersion).toBe(2);
       expect(cfg.imageSimilarityThreshold).toBe(0.75);
       expect(cfg.noAuth).toBe(false);

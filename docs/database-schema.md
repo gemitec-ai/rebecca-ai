@@ -705,6 +705,7 @@ Document ID = Message UUID. Composite index: `uid ASC, createdAt DESC`.
 | `emotion` | `LoungeEmotionState` | Emotion tag active for this turn. |
 | `imageAssetId` | `string \| undefined` | Optional Bot illustration asset ID matched to the assistant reply. |
 | `imageUrl` | `string \| undefined` | Optional Bot illustration URL or asset path displayed in the chat turn. |
+| `imageCaption` | `string \| undefined` | Optional internal caption snapshot of the displayed assistant illustration for multi-turn working-memory continuity (stripped from public DTOs). |
 | `tokenUsage` | `LoungeTokenUsage \| undefined` | Optional Gemini token usage breakdown (`promptTokens`, `candidatesTokens`, `totalTokens`). |
 | `createdAt` | `Timestamp` (ISO 8601) | Turn creation timestamp. |
 

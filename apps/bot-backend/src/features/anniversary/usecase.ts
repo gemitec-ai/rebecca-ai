@@ -1,5 +1,9 @@
 import { sanitizeUntrustedPromptText } from '@rebecca/memory';
 import { AppDependencies } from '../../types';
+import {
+  buildIllustrationToolGuidance,
+  createBotIllustrationLookup,
+} from '../../core/illustrationLookup.helpers';
 import { executePostPipeline } from '../../core/postPipeline';
 import { buildSystemPrompt } from '../../core/contextInjector';
 import { logUpstreamWarningOrError } from '../../utils/httpError';
@@ -95,19 +99,20 @@ ${safeExtendedPrompt ? `\n【拡張ペルソナ・近況】\n${safeExtendedPromp
 - 読み手が自分の予定や体験を一言リプライしたくなるような、具体的で答えやすい問いかけを末尾に必ず含めること。
 - 特定の個人への返信ではなく、タイムライン全体のフォロワーに向けたオープンな語りかけとすること。
 - 「今日は◯◯の日なんだって！」「◯◯の日だし〜」のように、選んだ記念日名を自然に会話に盛り込んでください。
-- imageQuery には記念日に合わせた${personaName}のイラスト情景（「場所・動作/衣装・表情/雰囲気」を含む20〜40文字の日本語、不要時は ""）を出力すること。
+- ${buildIllustrationToolGuidance('ja')}
 ${defaultHashtag ? `- ハッシュタグ（${defaultHashtag} 等）はシステムが自動付与するため、本文中には絶対に含めないでください。` : ''}`;
 
-      const structuredPost = await this.deps.gemini.generateStructuredTimelinePostWithImageQuery(
+      const structuredPost = await this.deps.gemini.generateStructuredTimelinePostWithIllustration(
         systemInstruction,
         anniversaryPrompt,
+        createBotIllustrationLookup(this.deps),
       );
       const postText = appendDefaultHashtagWithinLimit(structuredPost.reply, defaultHashtag);
       const thought = structuredPost.thought;
 
       logger.info('[ProactiveAnniversaryUseCase] Generated Post', {
         postText,
-        imageQuery: structuredPost.imageQuery,
+        matchedAssetId: structuredPost.matchedIllustration?.id,
       });
 
       // Identify which anniversary name was referenced
@@ -118,7 +123,7 @@ ${defaultHashtag ? `- ハッシュタグ（${defaultHashtag} 等）はシステ�
         postType: 'anniversary',
         text: postText,
         thought,
-        imageQuery: structuredPost.imageQuery,
+        matchedIllustration: structuredPost.matchedIllustration,
         metadata: {
           anniversaryTitle,
         },

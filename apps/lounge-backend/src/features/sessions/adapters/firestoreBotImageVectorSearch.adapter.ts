@@ -11,22 +11,22 @@ import { computeCosineSimilarity } from '../repositories/loungeSession.repositor
 
 /**
  * Vector candidate searcher querying `collections.images` (excluding recent session illustrations)
- * for Stage 1 of the 2-stage top-1 autonomous image-matching pipeline.
+ * backing the ReAct `find_illustration` tool (defaults to threshold `0.35`, top-3 candidates).
  */
 export class FirestoreBotImageVectorSearchAdapter implements IBotImageAssetSearchPort {
   constructor(
     private readonly firestore: Firestore,
     private readonly collections: Pick<DbCollections, 'images'>,
     private readonly embeddingPort: ILoungeEmbeddingPort,
-    private readonly similarityThreshold: number = 0.55,
+    private readonly similarityThreshold: number = 0.35,
     private readonly isEmulator: boolean = false,
   ) {}
 
-  /** Returns top semantic illustration candidates above `similarityThreshold` not in `excludeAssetIds` (defaults to top-1). */
+  /** Returns top semantic illustration candidates above `similarityThreshold` not in `excludeAssetIds` (defaults to top-3). */
   public async findCandidateImages(
     searchQuery: string,
     excludeAssetIds: ReadonlySet<string>,
-    limit = 1,
+    limit = 3,
   ): Promise<MatchedBotImageAsset[]> {
     const queryVector = await this.embeddingPort.embedQuery(searchQuery.trim().slice(0, 300));
     if (queryVector.length === 0) {
@@ -39,7 +39,7 @@ export class FirestoreBotImageVectorSearchAdapter implements IBotImageAssetSearc
         .findNearest({
           vectorField: 'embedding',
           queryVector: FieldValue.vector(queryVector),
-          limit: Math.min(100, Math.max(6, limit + excludeAssetIds.size)),
+          limit: Math.min(100, Math.max(30, limit + excludeAssetIds.size)),
           distanceMeasure: 'COSINE',
           distanceResultField: 'vectorDistance',
         })

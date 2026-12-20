@@ -1,5 +1,9 @@
 import { sanitizeUntrustedPromptText } from '@rebecca/memory';
 import { AppDependencies } from '../../types';
+import {
+  buildIllustrationToolGuidance,
+  createBotIllustrationLookup,
+} from '../../core/illustrationLookup.helpers';
 import { executePostPipeline } from '../../core/postPipeline';
 import { buildSystemPrompt } from '../../core/contextInjector';
 import { logUpstreamWarningOrError } from '../../utils/httpError';
@@ -142,7 +146,7 @@ ${safeExtendedPrompt ? `\n【拡張ペルソナ・近況】\n${safeExtendedPromp
 - ニュースの単なる要約や事実紹介だけで完結させないこと。話題に対する独自の着眼点や意見を簡潔に述べた上で、読み手が思わずリプライしたくなる具体的な問いかけ（2択の提示や具体的な選択への問いなど）を末尾に必ず含めること。
 - 曖昧な質問（例: 「どう思いますか？」）は避け、読み手が即座に答えやすい具体的な問いかけとすること。
 - selectedTitle には選定したニュースの【見出しタイトル】を出力すること。
-- imageQuery には本投稿に添える${personaName}のイラスト情景（「場所・動作/衣装・表情/雰囲気」を含む20〜40文字の日本語、不要時は ""）を出力すること。
+- ${buildIllustrationToolGuidance('ja')}
 ${defaultHashtag ? `- ハッシュタグ（${defaultHashtag} 等）はシステムが自動付与するため、本文中には絶対に含めないでください。` : ''}`;
 
       const candidateHeadlines = candidateNews.map((c) => c.headline);
@@ -150,6 +154,7 @@ ${defaultHashtag ? `- ハッシュタグ（${defaultHashtag} 等）はシステ�
         systemInstruction,
         newsPrompt,
         candidateHeadlines,
+        createBotIllustrationLookup(this.deps),
       );
       const postText = appendDefaultHashtagWithinLimit(structuredPost.reply, defaultHashtag);
       const thought = structuredPost.thought;
@@ -190,7 +195,7 @@ ${defaultHashtag ? `- ハッシュタグ（${defaultHashtag} 等）はシステ�
         postType: 'news',
         text: postText,
         thought,
-        imageQuery: structuredPost.imageQuery,
+        matchedIllustration: structuredPost.matchedIllustration,
         metadata: {
           newsTitle,
           newsEmbedding: chosenEmbedding,

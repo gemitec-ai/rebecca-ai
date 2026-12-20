@@ -57,19 +57,16 @@ jest.mock('../../src/services/gemini', () => {
             thought: '内省モック',
             reply: 'Mock AI Reply',
         }),
-        selectRelevantImageCandidate: jest.fn().mockResolvedValue(0),
         generateEmbedding: jest.fn().mockResolvedValue([0.1, 0.2, 0.3]),
         generateStructuredNewsPost: jest.fn().mockResolvedValue({
             selectedTitle: 'Test News Headline',
             thought: 'ニュース思考',
             reply: 'Mock News Post',
-            imageQuery: 'Mock Query',
         }),
         generateStructuredTimelinePost: jest.fn().mockResolvedValue({ thought: '独り言思考', reply: 'Mock Soliloquy Post' }),
-        generateStructuredTimelinePostWithImageQuery: jest.fn().mockResolvedValue({
+        generateStructuredTimelinePostWithIllustration: jest.fn().mockResolvedValue({
             thought: '独り言思考',
             reply: 'Mock Soliloquy Post',
-            imageQuery: 'Mock Query',
         }),
         analyzeUserProfile: jest.fn().mockResolvedValue({ attributes: ['test'] }),
         generateEvolutionPrompt: jest.fn().mockResolvedValue('Mock Prompt'),
@@ -461,7 +458,6 @@ describe('Integration Tests', () => {
                 selectedTitle: 'Test News Headline',
                 thought: 'ニュース思考',
                 reply: 'Mock News Post',
-                imageQuery: 'ニュースを見る姿',
             });
             (xApi.tweet as jest.Mock).mockResolvedValueOnce({ data: { id: 'mock_tweet_id' } });
             
@@ -474,17 +470,16 @@ describe('Integration Tests', () => {
 
         it('should execute alternate soliloquy post and return 200 when news is skipped (no headlines)', async () => {
             mockGetNews.mockResolvedValueOnce([]);
-            (gemini.generateStructuredTimelinePostWithImageQuery as jest.Mock).mockResolvedValueOnce({
+            (gemini.generateStructuredTimelinePostWithIllustration as jest.Mock).mockResolvedValueOnce({
                 thought: 'ニュースないから独り言',
                 reply: 'Mock Soliloquy Alternate Post',
-                imageQuery: '',
             });
             (xApi.tweet as jest.Mock).mockResolvedValueOnce({ data: { id: 'mock_tweet_id' } });
 
             const response = await request(app).get('/batch/news-post').set('x-batch-secret', 'test_secret');
 
             expect(response.status).toBe(200);
-            expect(gemini.generateStructuredTimelinePostWithImageQuery).toHaveBeenCalled();
+            expect(gemini.generateStructuredTimelinePostWithIllustration).toHaveBeenCalled();
             expect(xApi.tweet).toHaveBeenCalledWith(expect.stringContaining('Mock Soliloquy Alternate Post'), expect.any(Object));
         }, 15000);
 
@@ -497,7 +492,7 @@ describe('Integration Tests', () => {
             expect(response.body).toEqual({
                 error: 'Internal Server Error',
             });
-            expect(gemini.generateStructuredTimelinePostWithImageQuery).not.toHaveBeenCalled();
+            expect(gemini.generateStructuredTimelinePostWithIllustration).not.toHaveBeenCalled();
         }, 15000);
     });
 
@@ -506,22 +501,21 @@ describe('Integration Tests', () => {
             require('../../src/config').default.batchSecret = 'test_secret';
         });
         it('should process soliloquy-post successfully', async () => {
-            (gemini.generateStructuredTimelinePostWithImageQuery as jest.Mock).mockResolvedValueOnce({
+            (gemini.generateStructuredTimelinePostWithIllustration as jest.Mock).mockResolvedValueOnce({
                 thought: '独り言思考',
                 reply: 'Mock Soliloquy Post',
-                imageQuery: '',
             });
             (xApi.tweet as jest.Mock).mockResolvedValueOnce({ data: { id: 'mock_tweet_soliloquy' } });
 
             const response = await request(app).get('/batch/soliloquy-post').set('x-batch-secret', 'test_secret');
 
             expect(response.status).toBe(200);
-            expect(gemini.generateStructuredTimelinePostWithImageQuery).toHaveBeenCalled();
+            expect(gemini.generateStructuredTimelinePostWithIllustration).toHaveBeenCalled();
             expect(xApi.tweet).toHaveBeenCalledWith(expect.stringContaining('Mock Soliloquy Post'), expect.any(Object));
         }, 15000);
 
         it('should return 500 Internal Server Error when soliloquy generation fails', async () => {
-            (gemini.generateStructuredTimelinePostWithImageQuery as jest.Mock).mockRejectedValueOnce(
+            (gemini.generateStructuredTimelinePostWithIllustration as jest.Mock).mockRejectedValueOnce(
                 new Error('Gemini API returned empty structured response or content was filtered'),
             );
 
@@ -565,7 +559,6 @@ describe('Integration Tests', () => {
                 detectedLanguage: 'en',
                 thought: '内省モック',
                 reply: 'Mock Engagement Reply',
-                imageQuery: '',
             });
 
             const response = await request(app).get('/batch/random-engagement').set('x-batch-secret', 'test_secret');
