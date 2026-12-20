@@ -760,7 +760,8 @@ describe('Private Lounge User Image Attachment Architecture', () => {
       {
         apiKey: 'test-key',
         chatModel: 'gemini-3.5-flash-lite',
-        searchModel: 'gemini-3.5-flash-lite',
+        searchModel: 'gemini-3.1-flash-lite',
+        dreamingModel: 'gemini-3.1-flash-lite',
         embeddingModel: 'gemini-embedding-2',
         maxOutputTokens: 800,
         activePersonaId: 'rebecca',

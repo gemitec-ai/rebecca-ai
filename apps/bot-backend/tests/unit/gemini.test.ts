@@ -28,6 +28,7 @@ describe('GeminiService Unit Tests', () => {
       judgeModel: 'test-judge-model',
       visionModel: 'test-vision-model',
       searchModel: 'test-search-model',
+      backgroundModel: 'test-background-model',
       appTimezone: 'Asia/Tokyo',
     };
   });
@@ -51,10 +52,13 @@ describe('GeminiService Unit Tests', () => {
         .mockResolvedValueOnce({ text: '{"preferences":["coffee"]}' })
         .mockResolvedValueOnce({ text: 'Recent timeline summary' });
 
-      await gemini.generateDreaming('sys', [{ role: 'user', content: 'hi' }], {});
-      await gemini.analyzeUserProfile('bio prompt');
-      await gemini.generateTimelineSummary('timeline prompt');
+      const dreaming = await gemini.generateDreaming('sys', [{ role: 'user', content: 'hi' }], {});
+      const profile = await gemini.analyzeUserProfile('bio prompt');
+      const summary = await gemini.generateTimelineSummary('timeline prompt');
 
+      expect(dreaming).toEqual({ attributes: ['night-owl'] });
+      expect(profile).toEqual({ preferences: ['coffee'] });
+      expect(summary).toBe('Recent timeline summary');
       expect(mockGenerateContent).toHaveBeenNthCalledWith(
         1,
         expect.objectContaining({ model: 'gemini-3.1-flash-lite' }),
@@ -248,6 +252,9 @@ describe('GeminiService Unit Tests', () => {
       const gemini = getGeminiService();
       mockGenerateContent.mockResolvedValueOnce({ text: 'A nice view' });
       expect(await gemini.analyzeImageCaption(Buffer.from('test'), 'image/jpeg')).toBe('A nice view');
+      expect(mockGenerateContent).toHaveBeenLastCalledWith(
+        expect.objectContaining({ model: 'test-vision-model' }),
+      );
 
       mockGenerateContent.mockRejectedValueOnce(new Error('Error'));
       expect(await gemini.analyzeImageCaption(Buffer.from('test'), 'image/jpeg')).toBe('');
@@ -1072,7 +1079,13 @@ describe('GeminiService Unit Tests', () => {
     });
 
     it('should throw explicit error for core generation operations when API key is missing', async () => {
-      const gemini = new GeminiService({ model: 'm', embeddingModel: 'e' });
+      const gemini = new GeminiService({
+        model: 'm',
+        embeddingModel: 'e',
+        visionModel: 'v',
+        searchModel: 's',
+        backgroundModel: 'b',
+      });
 
       await expect(
         gemini.generateStructuredReply({

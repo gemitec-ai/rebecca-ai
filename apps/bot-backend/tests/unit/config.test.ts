@@ -152,4 +152,23 @@ describe('Config', () => {
         expect(cfg2.gemini.temperature).toBe(2);
         expect(cfg2.gemini.topP).toBe(0.95);
     });
+
+    it('should trim utility model env vars and default to gemini-3.1-flash-lite when whitespace-only', () => {
+        process.env.GEMINI_VISION_MODEL = '   ';
+        process.env.GEMINI_SEARCH_MODEL = '\t ';
+        process.env.GEMINI_BACKGROUND_MODEL = '';
+        let cfg = require('../../src/config/index').default;
+        expect(cfg.gemini.visionModel).toBe('gemini-3.1-flash-lite');
+        expect(cfg.gemini.searchModel).toBe('gemini-3.1-flash-lite');
+        expect(cfg.gemini.backgroundModel).toBe('gemini-3.1-flash-lite');
+
+        jest.resetModules();
+        process.env.GEMINI_VISION_MODEL = '  vision-override  ';
+        process.env.GEMINI_SEARCH_MODEL = '  search-override  ';
+        process.env.GEMINI_BACKGROUND_MODEL = '  bg-override  ';
+        cfg = require('../../src/config/index').default;
+        expect(cfg.gemini.visionModel).toBe('vision-override');
+        expect(cfg.gemini.searchModel).toBe('search-override');
+        expect(cfg.gemini.backgroundModel).toBe('bg-override');
+    });
 });

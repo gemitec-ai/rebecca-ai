@@ -1163,6 +1163,8 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
 
       // Verify Two-Phase ReAct: Phase 1 uses MINIMAL thinking without responseSchema, Phase 2 uses MEDIUM + enum-constrained selectedIllustrationKey
       const toolRoundCallConfig = generateContent.mock.calls[0][0].config;
+      expect(generateContent.mock.calls[0][0].model).toBe('gemini-3.5-flash-lite');
+      expect(generateContent.mock.calls[1][0].model).toBe('gemini-3.1-flash-lite');
       expect(toolRoundCallConfig.tools).toBeDefined();
       expect(toolRoundCallConfig.responseSchema).toBeUndefined();
       expect(toolRoundCallConfig.responseMimeType).toBeUndefined();
@@ -1250,6 +1252,7 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
       expect(batchRes.body.processedUsers).toBe(1);
       const updatedUser = (await cols.loungeUsers.doc('uid_dream_1').get()).data()!;
       expect((updatedUser.coreProfile as { preferences?: string[] })?.preferences).toContain('City Pop');
+      expect(generateContent.mock.calls[4][0].model).toBe('gemini-3.1-flash-lite');
 
       // Phase 1 NO_TOOL transitions cleanly to Phase 2 synthesis without selectedIllustrationKey; Dreaming fail-fast throws on malformed JSON
       generateContent
@@ -2114,6 +2117,7 @@ describe('Private Lounge Repositories, Auth Verifier, Batch Auth, AI Adapters & 
           apiKey: 'k',
           chatModel: 'm',
           searchModel: 'm',
+          dreamingModel: 'd',
           embeddingModel: 'e',
           maxOutputTokens: 450,
           activePersonaId: 'rebecca',

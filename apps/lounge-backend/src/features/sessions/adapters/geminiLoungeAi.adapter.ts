@@ -400,7 +400,7 @@ export class GeminiLoungeAiAdapter
       readonly apiKey: string;
       readonly chatModel: string;
       readonly searchModel: string;
-      readonly dreamingModel?: string;
+      readonly dreamingModel: string;
       readonly embeddingModel: string;
       readonly maxOutputTokens: number;
       readonly activePersonaId: string;
@@ -728,7 +728,7 @@ export class GeminiLoungeAiAdapter
       operation: 'generateDreaming',
       run: () =>
         this.ai.models.generateContent({
-          model: this.options.dreamingModel ?? this.options.chatModel,
+          model: this.options.dreamingModel,
           contents: prompt,
           config: {
             systemInstruction: systemPrompt,

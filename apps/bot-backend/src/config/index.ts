@@ -38,6 +38,11 @@ export const getValidatedTimezone = (tz?: string): string => {
   }
 };
 
+const readTrimmedEnv = (raw: string | undefined): string | undefined => {
+  const trimmed = raw?.trim();
+  return trimmed ? trimmed : undefined;
+};
+
 const parseBoundedNumber = (
   raw: string | undefined,
   defaultValue: number,
@@ -149,9 +154,9 @@ export default {
     model: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
     embeddingModel: process.env.GEMINI_EMBEDDING_MODEL || 'gemini-embedding-2',
     judgeModel: process.env.GEMINI_JUDGE_MODEL || process.env.JUDGE_MODEL || 'gemini-3.1-flash-lite',
-    visionModel: process.env.GEMINI_VISION_MODEL || 'gemini-3.1-flash-lite',
-    searchModel: process.env.GEMINI_SEARCH_MODEL || 'gemini-3.1-flash-lite',
-    backgroundModel: process.env.GEMINI_BACKGROUND_MODEL || 'gemini-3.1-flash-lite',
+    visionModel: readTrimmedEnv(process.env.GEMINI_VISION_MODEL) ?? 'gemini-3.1-flash-lite',
+    searchModel: readTrimmedEnv(process.env.GEMINI_SEARCH_MODEL) ?? 'gemini-3.1-flash-lite',
+    backgroundModel: readTrimmedEnv(process.env.GEMINI_BACKGROUND_MODEL) ?? 'gemini-3.1-flash-lite',
     newsPostModel: process.env.GEMINI_NEWS_POST_MODEL || 'gemini-3.5-flash-lite',
     temperature: parseBoundedFloat(process.env.GEMINI_TEMPERATURE, 1.2, 0, 2),
     topP: parseBoundedFloat(process.env.GEMINI_TOP_P, 0.95, 0, 1),
