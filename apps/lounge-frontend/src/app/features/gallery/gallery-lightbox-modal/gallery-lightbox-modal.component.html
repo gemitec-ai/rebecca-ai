@@ -29,12 +29,9 @@
           <img class="lightbox-img" [src]="lightboxImg.src" [alt]="facade.personaDisplayName()" />
         }
         @case ('loading') {
-          <div
-            class="lightbox-status"
-            role="status"
-            [attr.aria-label]="facade.t('attachmentLoadingLabel')"
-          >
-            <span class="material-icons spin-icon" aria-hidden="true">autorenew</span>
+          <div class="lightbox-status" role="status" aria-busy="true">
+            <progress class="lounge-image-spinner lightbox-spinner" aria-hidden="true"></progress>
+            <span class="sr-only">{{ facade.t('attachmentLoadingLabel') }}</span>
           </div>
         }
         @default {

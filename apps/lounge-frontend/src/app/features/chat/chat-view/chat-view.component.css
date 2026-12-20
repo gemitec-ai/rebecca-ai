@@ -385,7 +385,7 @@
   margin-top: 0.25rem;
   padding: 0;
   width: fit-content;
-  max-width: 280px;
+  max-width: min(280px, 100%);
   border-radius: 0.85rem;
   border: 1px solid var(--border-purple);
   background: #07080c;
@@ -401,6 +401,13 @@
   object-fit: cover;
   object-position: center 12%;
   transition: transform 0.22s ease;
+}
+
+.chat-inline-image-loading {
+  width: min(192px, 100%);
+  aspect-ratio: 4 / 5;
+  display: grid;
+  place-items: center;
 }
 
 .chat-inline-image-btn:hover .chat-inline-image {
