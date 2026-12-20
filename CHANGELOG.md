@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.48.0](https://github.com/gemitec-ai/rebecca-ai/compare/v1.47.1...v1.48.0) (2026-12-20)
+
+
+### Features
+
+* **lounge,tools:** compact single-round parallel tool dispatch and selective illustration pacing ([7cb02bb](https://github.com/gemitec-ai/rebecca-ai/commit/7cb02bbaec567fce90bec7b41e0080454de30890))
+* **lounge:** adopt single-round compact tool dispatch and selective illustration pacing ([272f17c](https://github.com/gemitec-ai/rebecca-ai/commit/272f17c0374043b6f3b4b7f45746b13cb21ea4a1))
+* **tools:** add opt-in parallelToolExecution with Promise.allSettled and concurrency-safe find_illustration ([29834eb](https://github.com/gemitec-ai/rebecca-ai/commit/29834eb7ba02c43676084d29205d4fd1a064f3e5))
+
+
+### Bug Fixes
+
+* **lounge:** include resolved user local time in search_web tool-dispatch prompt ([033b342](https://github.com/gemitec-ai/rebecca-ai/commit/033b342571336a2c33c1d1b771cd5658ab001ea7))
+
 ## [1.47.1](https://github.com/gemitec-ai/rebecca-ai/compare/v1.47.0...v1.47.1) (2026-12-20)
 
 
