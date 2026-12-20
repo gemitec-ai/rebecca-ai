@@ -229,6 +229,7 @@ export function createProductionLoungeDependencies(
       apiKey: config.geminiApiKey,
       chatModel: config.geminiChatModel,
       searchModel: config.geminiSearchModel,
+      dreamingModel: config.geminiDreamingModel,
       embeddingModel: config.geminiEmbeddingModel,
       thinkingLevel: config.geminiThinkingLevel,
       maxOutputTokens: config.geminiMaxOutputTokens,

@@ -17,10 +17,11 @@
 - **画像ストレージ**: Cloud Storage (GCS)
 - **定期バッチ処理**: Cloud Scheduler
 - **LLMエンジン**: 
-  - メイン会話・記憶統合・ReAct `find_illustration` 選定・インライン画像認識: Gemini 3.5 Flash Lite（Thinking Level: `MEDIUM`, Temperature: `1.20`, Top-P: `0.95`, 構造化出力 `maxOutputTokens: 8192`）
-  - Web検索グラウンディング (Google Search Grounding): Gemini 3.5 Flash-Lite (`GEMINI_SEARCH_MODEL`)
+  - メイン会話・ReAct `find_illustration` 選定・インライン画像認識: Gemini 3.5 Flash Lite（Thinking Level: `MEDIUM`, Temperature: `1.20`, Top-P: `0.95`, 構造化出力 `maxOutputTokens: 8192`）
+  - Web検索グラウンディング (Google Search Grounding): Gemini 3.1 Flash-Lite (`GEMINI_SEARCH_MODEL`)
   - ニュース投稿構造化: Gemini 3.5 Flash Lite
-  - 画像認識フォールバック（アセット一括登録・親投稿キャッシュ遅延補完）: Gemini 3.5 Flash Lite
+  - 画像認識フォールバック（アセット一括登録・親投稿キャッシュ遅延補完）: Gemini 3.1 Flash Lite (`GEMINI_VISION_MODEL`)
+  - バックグラウンド補助処理（Dreaming 記憶統合・タイムライン要約・プロフィール解析）: Gemini 3.1 Flash Lite (`GEMINI_BACKGROUND_MODEL`)
   - 安全性監査 (LLM-as-a-Judge): Gemini 3.1 Flash Lite
   - ベクトル化処理: gemini-embedding-2
 - **連携API**: X (Twitter) API v2 (ライブラリ: `@xdevplatform/xdk`)
@@ -88,7 +89,7 @@ Bot実行基盤 (`bot-backend`) は、Cloud SchedulerやBFFトリガーから呼
   - X（Twitter）の公開SNS制約（130文字制限、過度な防衛バリア等）を課さず、親愛と包容力に満ちた1対1の対話を行うためのコンテキスト。
   - 対話履歴（Contents）の往復ペア単位での認識と、RAGエピソード記憶の自然な統合、テンポの良い返答目安（100〜180文字）を規定。
 - **汎用Web検索グラウンディング（`search_web`）**:
-  - ユーザーから質問や調査を依頼された場合、または最新時事・天気・価格・客観的事実の確認が必要な場合のみ自動でGoogle Search Groundingツール（`search_web`）を呼び出し、日常の挨拶・雑談・翻訳・内部メタデータ生成では呼び出さず直接応答します（また検索クォータ超過・一時エラー時は障害分離して返信処理を継続）。検索には設定モデル（`GEMINI_SEARCH_MODEL` / `gemini-3.5-flash-lite`）を使用します。
+  - ユーザーから質問や調査を依頼された場合、または最新時事・天気・価格・客観的事実の確認が必要な場合のみ自動でGoogle Search Groundingツール（`search_web`）を呼び出し、日常の挨拶・雑談・翻訳・内部メタデータ生成では呼び出さず直接応答します（また検索クォータ超過・一時エラー時は障害分離して返信処理を継続）。検索には設定モデル（`GEMINI_SEARCH_MODEL` / `gemini-3.1-flash-lite`）を使用します。
 
 ## 3. 機能一覧 (Feature List)
 1. **自動リプライ機能 (Mention Polling & Reply Worker)**
@@ -396,9 +397,9 @@ Private Lounge の永続化データはすべて専用の `lounge_*` 11コレク
 - **Webhook ＆ 購入前確認**: `/api/v1/lounge/webhooks/stripe` は生リクエストボディに対して `stripe-signature` を検証する。フロントエンドはネイティブ `<dialog>` による `PreCheckoutModalComponent` にて `/api/v1/lounge/config` が返す動的 `legalUrls`（`/tos`・`/privacy`・`/legal`）の事前確認を必須化する。
 
 ### 8.4 Gemini 3 Flash-Lite・自律ツール呼び出し・ドリーミング・退会処理
-- 応答生成には `gemini-3.5-flash-lite`（既定 `LOUNGE_GEMINI_THINKING_LEVEL=MEDIUM`、`LOUNGE_MAX_OUTPUT_TOKENS=2048` / ハード上限 `4096`、入力 `1500` 文字制限、履歴ウィンドウ `3800` 文字、`finishReason=MAX_TOKENS` fail-fast ガード付き）を使用し、2 フェーズ ReAct を実行する：Phase 1（`MINIMAL` 思考・`maxOutputTokens: 256`・`responseSchema` なし）で `search_web`（`LOUNGE_GEMINI_SEARCH_MODEL` 既定 `gemini-3.5-flash-lite`、日次上限 `FREE: 2` 回 / `PAID_OR_STANDARD: 3` 回）および `find_illustration` を並列・逐次判断し、Phase 2（`MEDIUM` 思考・厳格 JSON `responseSchema`）で `{ thought, reply, emotion, selectedIllustrationKey? }` を生成する（`selectedIllustrationKey` は Phase 1 で候補が返却された時のみ動的 `enum: ['NONE', ...candidateKeys]` で付与し、未検索・0件時はスキーマから除外してキー捏造を構造的に防止）。ReAct `find_illustration(sceneQuery)` ツール（`@rebecca/tools`、1 ターン最大 1 回）はベクトル検索（`LOUNGE_IMAGE_SIMILARITY_THRESHOLD=0.35`、直近表示除外の上位 3 件、`findNearest` 下限 `30` 件スキャン）結果を不透明キー（`cand_1..cand_3`）とサニタイズ済みキャプションで返却し、サーバー側 Map から採用アセットを復元する。表示したイラストの説明文は `lounge_messages.imageCaption`（公開 DTO からは除外）へ保存し、次ターン以降の履歴に `[表示したイラスト: ...]` / `[Displayed Illustration: ...]` として注入する。一時的上流障害（`503` 短期指数バックオフリトライ超過または `429` 即時変換の `LoungeUpstreamUnavailableError`）に対しては、チャット本体は HTTP `503 AI_TEMPORARILY_UNAVAILABLE`、イラスト検索は `WARNING` ログのうえスキップして応答本体を保全する。決定論的合成テキスト（`LocalEmulatorLoungeAiAdapter`）は `isLocalEmulatorMode` のみに制限する。
+- 応答生成には `gemini-3.5-flash-lite`（既定 `LOUNGE_GEMINI_THINKING_LEVEL=MEDIUM`、`LOUNGE_MAX_OUTPUT_TOKENS=2048` / ハード上限 `4096`、入力 `1500` 文字制限、履歴ウィンドウ `3800` 文字、`finishReason=MAX_TOKENS` fail-fast ガード付き）を使用し、2 フェーズ ReAct を実行する：Phase 1（`MINIMAL` 思考・`maxOutputTokens: 256`・`responseSchema` なし）で `search_web`（`LOUNGE_GEMINI_SEARCH_MODEL` 既定 `gemini-3.1-flash-lite`、日次上限 `FREE: 2` 回 / `PAID_OR_STANDARD: 3` 回）および `find_illustration` を並列・逐次判断し、Phase 2（`MEDIUM` 思考・厳格 JSON `responseSchema`）で `{ thought, reply, emotion, selectedIllustrationKey? }` を生成する（`selectedIllustrationKey` は Phase 1 で候補が返却された時のみ動的 `enum: ['NONE', ...candidateKeys]` で付与し、未検索・0件時はスキーマから除外してキー捏造を構造的に防止）。ReAct `find_illustration(sceneQuery)` ツール（`@rebecca/tools`、1 ターン最大 1 回）はベクトル検索（`LOUNGE_IMAGE_SIMILARITY_THRESHOLD=0.35`、直近表示除外の上位 3 件、`findNearest` 下限 `30` 件スキャン）結果を不透明キー（`cand_1..cand_3`）とサニタイズ済みキャプションで返却し、サーバー側 Map から採用アセットを復元する。表示したイラストの説明文は `lounge_messages.imageCaption`（公開 DTO からは除外）へ保存し、次ターン以降の履歴に `[表示したイラスト: ...]` / `[Displayed Illustration: ...]` として注入する。一時的上流障害（`503` 短期指数バックオフリトライ超過または `429` 即時変換の `LoungeUpstreamUnavailableError`）に対しては、チャット本体は HTTP `503 AI_TEMPORARILY_UNAVAILABLE`、イラスト検索は `WARNING` ログのうえスキップして応答本体を保全する。決定論的合成テキスト（`LocalEmulatorLoungeAiAdapter`）は `isLocalEmulatorMode` のみに制限する。
 - **ユーザー画像添付パイプラインと 5層BFF分離**: `POST /api/v1/lounge/session/messages` は `application/json` と `multipart/form-data`（1ターン最大1枚、5MB以下、JPEG/PNG/WebP マジックバイト検証、デコード前 `6000×6000` ピクセル DoS 防御、EXIF/GPS完全除去＋長辺最大 800px WebP 圧縮）を受け付ける。当ターンに限り `PartMediaResolutionLevel.MEDIA_RESOLUTION_MEDIUM` で画像を直接 Gemini へ渡し、構造化出力へ動的追加する `imageSummary`（180〜240字目安）を `lounge_messages` および Private RAG にテキスト保存することで `@rebecca/persona` 等のコアパッケージを一切変更せず次ターン以降の文脈を保持する。サムネイル実体は非公開 GCS（`lounge-attachments/{uid}/{attachmentId}.webp`）へ保存し、`GET /api/v1/lounge/attachments/:attachmentId/image`（所有者一致検証・他ユーザー/存在しない ID は一律 `404`・`${uid}:${attachmentId}` LRU キャッシュ・非キャッシュセキュリティヘッダ）経由でのみ配信し、退会時は Firestore・GCS 双方を完全削除する。
 - グローバル日次サーキットブレーカーは既定で `LOUNGE_GLOBAL_DAILY_SIGNUP_CAP=2000`、`LOUNGE_GLOBAL_DAILY_TURN_CAP=50000`。
-- コンテクスト圧縮（ドリーミング）は対話中の世界観維持のため非同期の夜間バッチ（`/api/v1/lounge/batch`）で実行する。
+- コンテクスト圧縮（ドリーミング）は対話中の世界観維持のため非同期の夜間バッチ（`/api/v1/lounge/batch`、`LOUNGE_GEMINI_DREAMING_MODEL` 既定 `gemini-3.1-flash-lite`）で実行する。
 - **イラストアセット削除時のカスケード浄化**: 管理ダッシュボードでのアセット削除は Firestore `images/{assetId}` を GCS 実体より先に削除し、Cloud Functions トリガー `onImageAssetDeleted`（`onDocumentDeleted('images/{assetId}')`）が該当 `lounge_gallery` ドキュメントをチャンク単位で物理削除するとともに、`lounge_messages` からはアシスタントの発言テキスト・ターン数・クォータ履歴を保持したまま `imageAssetId` / `imageUrl` のみを `FieldValue.delete()` で冪等除去する。ギャラリー件数・解放集計は動的 `count()` クエリにより自動整合し、返信・解放トランザクション内の `images/{assetId}`（`status === 'SUCCESS'`）生存確認による TOCTOU 防御およびフロントエンドの破損画像非表示フォールバックを備える。
 - 2段階退会ではローカルデータ消去前に Stripe サブスク解約・Customer 削除および Firebase Auth ユーザー削除を実行し、Stripe 側削除失敗時は `502 STRIPE_CANCELLATION_FAILED` を返却してローカルデータの不整合削除を防止する。

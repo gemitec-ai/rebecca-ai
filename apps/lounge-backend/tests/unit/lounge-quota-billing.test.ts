@@ -720,7 +720,8 @@ describe('Private Lounge Config, Hybrid Quota Engine & Stripe Billing Lifecycle'
       });
       expect(cfg.port).toBe(8083);
       expect(cfg.geminiChatModel).toBe('gemini-3.5-flash-lite');
-      expect(cfg.geminiSearchModel).toBe('gemini-3.5-flash-lite');
+      expect(cfg.geminiSearchModel).toBe('gemini-3.1-flash-lite');
+      expect(cfg.geminiDreamingModel).toBe('gemini-3.1-flash-lite');
       expect(cfg.geminiEmbeddingModel).toBe('gemini-embedding-2');
       expect(cfg.geminiThinkingLevel).toBe('LOW');
       expect(cfg.geminiMaxOutputTokens).toBe(4096);
@@ -738,8 +739,20 @@ describe('Private Lounge Config, Hybrid Quota Engine & Stripe Billing Lifecycle'
       const alphaCfg = loadLoungeRuntimeConfig({
         ...validProdEnv,
         LOUNGE_ALLOWED_X_USER_IDS: ' 1000000001 , 1000000002 ',
+        LOUNGE_GEMINI_SEARCH_MODEL: ' custom-search-model ',
+        LOUNGE_GEMINI_DREAMING_MODEL: ' custom-dreaming-model ',
       });
       expect(Array.from(alphaCfg.allowedXUserIds ?? [])).toEqual(['1000000001', '1000000002']);
+      expect(alphaCfg.geminiSearchModel).toBe('custom-search-model');
+      expect(alphaCfg.geminiDreamingModel).toBe('custom-dreaming-model');
+
+      const blankModelCfg = loadLoungeRuntimeConfig({
+        ...validProdEnv,
+        LOUNGE_GEMINI_SEARCH_MODEL: '   ',
+        LOUNGE_GEMINI_DREAMING_MODEL: '   ',
+      });
+      expect(blankModelCfg.geminiSearchModel).toBe('gemini-3.1-flash-lite');
+      expect(blankModelCfg.geminiDreamingModel).toBe('gemini-3.1-flash-lite');
 
       expect(() =>
         loadLoungeRuntimeConfig({ ...validProdEnv, LOUNGE_ALLOWED_X_USER_IDS: '@handle_not_allowed' }),

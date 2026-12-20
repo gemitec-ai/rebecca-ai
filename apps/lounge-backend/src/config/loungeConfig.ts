@@ -356,6 +356,7 @@ export interface LoungeRuntimeEnvironmentConfig {
   readonly geminiApiKey?: string;
   readonly geminiChatModel: string;
   readonly geminiSearchModel: string;
+  readonly geminiDreamingModel: string;
   readonly geminiEmbeddingModel: string;
   readonly geminiThinkingLevel: LoungeThinkingLevel;
   readonly geminiMaxOutputTokens: number;
@@ -691,7 +692,9 @@ export function loadLoungeRuntimeConfig(
     contactEmail,
     ...(geminiApiKey ? { geminiApiKey } : {}),
     geminiChatModel: readOptionalEnv(env, 'LOUNGE_GEMINI_CHAT_MODEL') ?? 'gemini-3.5-flash-lite',
-    geminiSearchModel: readOptionalEnv(env, 'LOUNGE_GEMINI_SEARCH_MODEL') ?? 'gemini-3.5-flash-lite',
+    geminiSearchModel: readOptionalEnv(env, 'LOUNGE_GEMINI_SEARCH_MODEL') ?? 'gemini-3.1-flash-lite',
+    geminiDreamingModel:
+      readOptionalEnv(env, 'LOUNGE_GEMINI_DREAMING_MODEL') ?? 'gemini-3.1-flash-lite',
     geminiEmbeddingModel: readOptionalEnv(env, 'LOUNGE_GEMINI_EMBEDDING_MODEL') ?? 'gemini-embedding-2',
     geminiThinkingLevel: parseThinkingLevelEnv(env, 'LOUNGE_GEMINI_THINKING_LEVEL', 'MEDIUM'),
     geminiMaxOutputTokens: parsePositiveIntEnv(env, 'LOUNGE_MAX_OUTPUT_TOKENS', 2048, 4096),
