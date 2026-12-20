@@ -1,6 +1,9 @@
 import { sanitizeUntrustedPromptText } from '@rebecca/memory';
+import { formatZonedDateTime } from '@rebecca/prompt';
 import type { DialogueTurn } from '@rebecca/tools';
 import type { LoungeMessageDoc } from '@rebecca/types';
+import { normalizeIanaTimezoneOrDefault } from '../../../utils/locale';
+import { DEFAULT_LOUNGE_TIMEZONE } from '../../billing/domain/loungeCatalog.constants';
 
 /** Minimum number of text-only assistant turns required after an illustration before spontaneous sharing resumes. */
 export const SPONTANEOUS_ILLUSTRATION_COOLDOWN_TURNS = 2;
@@ -99,16 +102,25 @@ export function buildLoungeToolDispatchInstruction(params: {
   readonly allowWebSearch: boolean;
   readonly allowIllustrationLookup: boolean;
   readonly pacing: LoungeIllustrationPacingState;
+  readonly userTimezone: string;
+  readonly now?: Date;
 }): string {
-  const { allowWebSearch, allowIllustrationLookup, pacing } = params;
+  const { allowWebSearch, allowIllustrationLookup, pacing, userTimezone, now } = params;
   const sections: string[] = [
     '[Tool Dispatch Phase]',
     'Decide ONLY which registered tool(s) to call for the user\'s latest message. You may invoke multiple tools in parallel in this single round if both are genuinely needed. Do NOT write the final reply, explanation, or JSON. If no tool is needed, reply ONLY with "NO_TOOL".',
   ];
 
   if (allowWebSearch) {
+    const safeTimezone = normalizeIanaTimezoneOrDefault(userTimezone, DEFAULT_LOUNGE_TIMEZONE);
+    const currentLocalTime = formatZonedDateTime(
+      (now ?? new Date()).toISOString(),
+      safeTimezone,
+      'en',
+    );
     sections.push(
       '[search_web]',
+      `Current user local time (${safeTimezone}): ${currentLocalTime}. Resolve relative dates ("today", "tomorrow", "this weekend") against this clock.`,
       'Call search_web(query) ONLY when up-to-date news, weather, schedules, prices, or external factual verification is needed. Do NOT call for greetings, casual banter, opinions, or personal chat.',
     );
   }

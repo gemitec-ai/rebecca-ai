@@ -147,6 +147,8 @@ describe('loungeIllustrationPacing.helpers', () => {
       const userImagePrompt = buildLoungeToolDispatchInstruction({
         allowWebSearch: true,
         allowIllustrationLookup: true,
+        userTimezone: 'Asia/Tokyo',
+        now: new Date('2026-12-20T16:30:00.000Z'),
         pacing: {
           turnsSinceLastIllustration: 5,
           isSpontaneousCooldownActive: false,
@@ -154,6 +156,8 @@ describe('loungeIllustrationPacing.helpers', () => {
         },
       });
       expect(userImagePrompt).toContain('[search_web]');
+      expect(userImagePrompt).toContain('Current user local time (Asia/Tokyo): 2026-12-21 01:30 JST (Monday)');
+      expect(userImagePrompt).toContain('Resolve relative dates');
       expect(userImagePrompt).toContain('[find_illustration]');
       expect(userImagePrompt).toContain('SUPPRESSED this turn because the user shared an image');
       expect(userImagePrompt).toContain('ALWAYS call find_illustration(sceneQuery)');
@@ -161,6 +165,7 @@ describe('loungeIllustrationPacing.helpers', () => {
       const cooldown0Prompt = buildLoungeToolDispatchInstruction({
         allowWebSearch: false,
         allowIllustrationLookup: true,
+        userTimezone: 'Asia/Tokyo',
         pacing: {
           turnsSinceLastIllustration: 0,
           isSpontaneousCooldownActive: true,
@@ -168,11 +173,13 @@ describe('loungeIllustrationPacing.helpers', () => {
         },
       });
       expect(cooldown0Prompt).not.toContain('[search_web]');
+      expect(cooldown0Prompt).not.toContain('Current user local time');
       expect(cooldown0Prompt).toContain('COOLDOWN ACTIVE (an illustration was already shown on the immediately previous turn)');
 
       const cooldown1Prompt = buildLoungeToolDispatchInstruction({
         allowWebSearch: false,
         allowIllustrationLookup: true,
+        userTimezone: 'Asia/Tokyo',
         pacing: {
           turnsSinceLastIllustration: 1,
           isSpontaneousCooldownActive: true,
@@ -184,6 +191,7 @@ describe('loungeIllustrationPacing.helpers', () => {
       const selectivePrompt = buildLoungeToolDispatchInstruction({
         allowWebSearch: false,
         allowIllustrationLookup: true,
+        userTimezone: 'Asia/Tokyo',
         pacing: {
           turnsSinceLastIllustration: 2,
           isSpontaneousCooldownActive: false,
@@ -196,6 +204,8 @@ describe('loungeIllustrationPacing.helpers', () => {
       const searchOnlyPrompt = buildLoungeToolDispatchInstruction({
         allowWebSearch: true,
         allowIllustrationLookup: false,
+        userTimezone: 'Invalid/Zone_Fallback',
+        now: new Date('2026-12-20T16:30:00.000Z'),
         pacing: {
           turnsSinceLastIllustration: null,
           isSpontaneousCooldownActive: false,
@@ -203,6 +213,7 @@ describe('loungeIllustrationPacing.helpers', () => {
         },
       });
       expect(searchOnlyPrompt).toContain('[search_web]');
+      expect(searchOnlyPrompt).toContain('Current user local time (Asia/Tokyo):');
       expect(searchOnlyPrompt).not.toContain('[find_illustration]');
     });
   });

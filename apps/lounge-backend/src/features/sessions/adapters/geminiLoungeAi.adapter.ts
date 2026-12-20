@@ -585,6 +585,7 @@ export class GeminiLoungeAiAdapter
         allowWebSearch: Boolean(input.allowWebSearch),
         allowIllustrationLookup: Boolean(illustrationLookup),
         pacing,
+        userTimezone: input.userTimezone,
       });
       toolDispatchTurns = buildToolDispatchTurns(input.privateMemory.recentRawMessages);
     }
