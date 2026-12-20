@@ -26,6 +26,8 @@ export interface ConversationLogEntry {
   content: string;
   /** Inner thought of the persona during reply generation */
   thought?: string;
+  /** Optional archival caption of an illustration displayed alongside a model turn */
+  displayedIllustrationCaption?: string;
   /** ISO 8601 datetime string */
   timestamp?: string;
 }
