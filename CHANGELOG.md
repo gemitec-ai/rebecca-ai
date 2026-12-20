@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.47.1](https://github.com/gemitec-ai/rebecca-ai/compare/v1.47.0...v1.47.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **lounge:** separate displayed illustration metadata from spoken reply history ([#568](https://github.com/gemitec-ai/rebecca-ai/issues/568)) ([0dbb31b](https://github.com/gemitec-ai/rebecca-ai/commit/0dbb31b4906e903a7aedaee3ff4e2f83bd77a30a))
+
 ## [1.47.0](https://github.com/gemitec-ai/rebecca-ai/compare/v1.46.3...v1.47.0) (2026-12-20)
 
 
