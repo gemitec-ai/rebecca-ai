@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.48.1](https://github.com/gemitec-ai/rebecca-ai/compare/v1.48.0...v1.48.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **lounge-frontend:** add unified image loading skeletons and spinners ([#574](https://github.com/gemitec-ai/rebecca-ai/issues/574)) ([681aba2](https://github.com/gemitec-ai/rebecca-ai/commit/681aba2d133f28114530878e89c55629ee17e221))
+
 ## [1.48.0](https://github.com/gemitec-ai/rebecca-ai/compare/v1.47.1...v1.48.0) (2026-12-20)
 
 
