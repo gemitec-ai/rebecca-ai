@@ -1,7 +1,11 @@
 export * from './types';
 export * from './basePersona';
 export * from './structuredResponse';
-export { precomputedPersonaPatternEmbeddings, PersonaPatternWithVector } from './personaPatternVectors';
+export {
+  precomputedPersonaPatternEmbeddings,
+  parsePersonaPatternVectors,
+  type PersonaPatternWithVector,
+} from './personaPatternVectors';
 export {
   rebeccaPersona,
   RebeccaPersona,

@@ -1,6 +1,7 @@
 import {
   personaPatterns,
   precomputedPersonaPatternEmbeddings,
+  parsePersonaPatternVectors,
   REBECCA_METADATA,
   rebeccaPersona,
   parsePersonaPatterns,
@@ -537,6 +538,41 @@ describe('persona package exports verification', () => {
       expect(() =>
         parsePersonaPatterns([{ id: 1, category: ' ', trigger: 't', internal_thought: 'i', behavior: 'b', sample_response: 's' }]),
       ).toThrow(/category must be a non-empty string/);
+    });
+
+    test('precomputedPersonaPatternEmbeddings loads 120 validated 768-dim vectors matching personaPatterns', () => {
+      expect(precomputedPersonaPatternEmbeddings).toHaveLength(120);
+      expect(precomputedPersonaPatternEmbeddings.map((entry) => entry.id)).toEqual(
+        personaPatterns.map((entry) => entry.id),
+      );
+      for (const entry of precomputedPersonaPatternEmbeddings) {
+        expect(entry.vector).toHaveLength(768);
+        expect(entry.vector.every((value) => Number.isFinite(value))).toBe(true);
+        expect(entry.vector.some((value) => value !== 0)).toBe(true);
+      }
+    });
+
+    test('parsePersonaPatternVectors rejects corrupted datasets fail-fast', () => {
+      const validVector = new Array<number>(768).fill(0.1);
+      expect(() => parsePersonaPatternVectors([])).toThrow(/non-empty array/);
+      expect(() => parsePersonaPatternVectors([null])).toThrow(/must be an object/);
+      expect(() => parsePersonaPatternVectors([{ id: 0 }])).toThrow(/invalid integer id/);
+      expect(() =>
+        parsePersonaPatternVectors([
+          { id: 1, category: 'c', trigger: 't', internal_thought: 'i', behavior: 'b', sample_response: 's', vector: validVector },
+          { id: 1, category: 'c', trigger: 't', internal_thought: 'i', behavior: 'b', sample_response: 's', vector: validVector },
+        ]),
+      ).toThrow(/duplicate entry id=1/);
+      expect(() =>
+        parsePersonaPatternVectors([
+          { id: 1, category: ' ', trigger: 't', internal_thought: 'i', behavior: 'b', sample_response: 's', vector: validVector },
+        ]),
+      ).toThrow(/missing required string fields/);
+      expect(() =>
+        parsePersonaPatternVectors([
+          { id: 1, category: 'c', trigger: 't', internal_thought: 'i', behavior: 'b', sample_response: 's', vector: [0.1, 0.2] },
+        ]),
+      ).toThrow(/invalid 768-dim finite non-zero vector/);
     });
   });
 });
