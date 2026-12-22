@@ -1,5 +1,4 @@
 import { ApiError, FinishReason, ThinkingLevel, type GoogleGenAI } from '@google/genai';
-import { Timestamp } from '@google-cloud/firestore';
 import express from 'express';
 import request from 'supertest';
 import { COLLECTIONS, getCollections } from '@rebecca/db';
