@@ -6,6 +6,7 @@ import { CopilotService } from '../../core/services/copilot.service';
 import { CopilotContextService } from '../../core/services/copilot-context.service';
 import { ConfigService } from '../../core/services/config.service';
 import { TranslationService } from '../../core/services/translation.service';
+import { FrontendLoggerService } from '../../core/services/frontend-logger.service';
 import { Router } from '@angular/router';
 import { TranslatePipe } from '../../shared/pipes/translate.pipe';
 import { AuthUrlPipe } from '../../shared/pipes/auth-url.pipe';
@@ -31,6 +32,7 @@ export class AiDrawerComponent implements OnInit, AfterViewChecked {
   private readonly configService = inject(ConfigService);
   private readonly translationService = inject(TranslationService);
   private readonly router = inject(Router);
+  private readonly logger = inject(FrontendLoggerService);
 
   readonly isLightboxOpen = signal<boolean>(false);
   readonly lightboxImageUrl = signal<string>('');
@@ -53,7 +55,7 @@ export class AiDrawerComponent implements OnInit, AfterViewChecked {
           this.shouldScrollToBottom = true;
         }
       },
-      error: (err: unknown) => console.error('AiDrawer drawerService error:', err)
+      error: (err: unknown) => this.logger.error('AiDrawer', 'drawerService error', err)
     });
   }
 
@@ -117,7 +119,7 @@ export class AiDrawerComponent implements OnInit, AfterViewChecked {
         this.chatScrollContainer.nativeElement.scrollTop = this.chatScrollContainer.nativeElement.scrollHeight;
       }
     } catch (err) {
-      console.warn('Scroll to bottom failed:', err);
+      this.logger.warn('AiDrawer', 'Scroll to bottom failed', err);
     }
   }
 }

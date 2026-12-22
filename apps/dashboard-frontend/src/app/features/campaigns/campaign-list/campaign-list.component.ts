@@ -8,6 +8,7 @@ import { ToastService } from '../../../shared/services/toast.service';
 import { PaginationComponent } from '../../../shared/components/molecules/pagination/pagination.component';
 import { TranslatePipe } from '../../../shared/pipes/translate.pipe';
 import { TranslationService } from '../../../core/services/translation.service';
+import { FrontendLoggerService } from '../../../core/services/frontend-logger.service';
 
 /**
  * CampaignsListComponent
@@ -27,6 +28,7 @@ export class CampaignListComponent implements OnInit {
   private readonly router = inject(Router);
   private readonly toastService = inject(ToastService);
   private readonly translationService = inject(TranslationService);
+  private readonly logger = inject(FrontendLoggerService);
 
   readonly campaigns = signal<CampaignDocWithId[]>([]);
   readonly isLoading = signal<boolean>(false);
@@ -78,7 +80,7 @@ export class CampaignListComponent implements OnInit {
           this.isLoading.set(false);
         },
         error: (err) => {
-          console.error('[CampaignList] Failed to load campaigns:', err);
+          this.logger.error('CampaignList', 'Failed to load campaigns', err);
           this.toastService.show(this.translationService.t('toast.campaigns_load_failed'), 'error');
           this.isLoading.set(false);
         },
@@ -130,7 +132,7 @@ export class CampaignListComponent implements OnInit {
         this.toastService.show(this.translationService.translate(msgKey), 'info');
       },
       error: (err) => {
-        console.error('[CampaignList] Toggle pause failed:', err);
+        this.logger.error('CampaignList', 'Toggle pause failed', err);
         this.toastService.show(this.translationService.t('toast.campaign_toggle_pause_failed'), 'error');
       },
     });
@@ -173,7 +175,7 @@ export class CampaignListComponent implements OnInit {
         this.router.navigate(['/campaigns', cloned.id]);
       },
       error: (err) => {
-        console.error('[CampaignList] Clone failed:', err);
+        this.logger.error('CampaignList', 'Clone failed', err);
         const msg = typeof err.error?.error === 'string'
           ? err.error.error
           : this.translationService.t('toast.campaign_clone_failed');
@@ -215,7 +217,7 @@ export class CampaignListComponent implements OnInit {
         this.loadCampaigns(this.currentPage);
       },
       error: (err) => {
-        console.error('[CampaignList] Delete failed:', err);
+        this.logger.error('CampaignList', 'Delete failed', err);
         this.toastService.show(this.translationService.t('toast.campaign_delete_failed'), 'error');
         this.isDeleting.set(false);
       },

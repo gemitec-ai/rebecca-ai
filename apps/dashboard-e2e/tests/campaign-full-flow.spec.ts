@@ -100,8 +100,7 @@ test.describe('Campaign Full End-to-End User Flow Verification', () => {
     await expect(thumbPreview).toBeVisible({ timeout: 15000 });
     const thumbImg = thumbPreview.locator('img.media-thumb');
     await expect(thumbImg).toBeVisible();
-    const src = await thumbImg.getAttribute('src');
-    expect(src).toMatch(/^(blob:|.*size=thumbnail)/);
+    await expect(thumbImg).toHaveAttribute('src', /^(blob:|.*size=thumbnail)/, { timeout: 15000 });
     await firstCard.scrollIntoViewIfNeeded();
     await page.screenshot({ path: path.join(ARTIFACTS_DIR, 'e2e_05_campaign_image_uploaded.png') });
 
