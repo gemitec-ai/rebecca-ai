@@ -55,6 +55,13 @@ module.exports = defineConfig([
     },
   },
   {
+    files: ["src/app/**/*.ts"],
+    ignores: ["**/*.spec.ts", "src/app/core/services/frontend-logger.service.ts"],
+    rules: {
+      "no-console": "error",
+    },
+  },
+  {
     files: ["**/*.spec.ts"],
     rules: {
       "@typescript-eslint/no-explicit-any": "off",

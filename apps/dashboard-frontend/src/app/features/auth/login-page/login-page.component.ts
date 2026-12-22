@@ -2,6 +2,7 @@ import { Component, inject, OnInit } from '@angular/core';
 import { Router } from '@angular/router';
 import { AuthService } from '../../../core/services/auth.service';
 import { ConfigService } from '../../../core/services/config.service';
+import { FrontendLoggerService } from '../../../core/services/frontend-logger.service';
 
 /**
  * Controller component for the administration console login page.
@@ -21,6 +22,7 @@ export class LoginPageComponent implements OnInit {
   readonly configService = inject(ConfigService);
   private readonly authService = inject(AuthService);
   private readonly router = inject(Router);
+  private readonly logger = inject(FrontendLoggerService);
 
   async ngOnInit(): Promise<void> {
     // Check if an authenticated user session is already active in local storage/IndexedDB.
@@ -31,7 +33,7 @@ export class LoginPageComponent implements OnInit {
         await this.router.navigate(['/dashboard']);
       }
     } catch (err) {
-      console.warn('Initial auth state check warning:', err);
+      this.logger.warn('LoginPage', 'Initial auth state check warning', err);
     }
   }
 
@@ -52,7 +54,7 @@ export class LoginPageComponent implements OnInit {
         return;
       }
       this.error = err instanceof Error ? err.message : 'Authentication failed. Please try again.';
-      console.error('Authentication error:', err);
+      this.logger.error('LoginPage', 'Authentication error', err);
     } finally {
       this.isLoading = false;
     }

@@ -13,6 +13,7 @@ import {
   Auth 
 } from 'firebase/auth';
 import { ConfigService } from './config.service';
+import { FrontendLoggerService } from './frontend-logger.service';
 import { Observable } from 'rxjs';
 
 /**
@@ -24,6 +25,7 @@ import { Observable } from 'rxjs';
 })
 export class AuthService {
   private readonly configService = inject(ConfigService);
+  private readonly logger = inject(FrontendLoggerService);
   private auth: Auth | null = null;
   private app: FirebaseApp | null = null;
   private authReadyPromise: Promise<void> | null = null;
@@ -121,7 +123,7 @@ export class AuthService {
 
       return await Promise.race([loginPromise, timeoutPromise]);
     } catch (error) {
-      console.error('Google login error', error);
+      this.logger.error('AuthService', 'Google login error', error);
       throw error;
     }
   }

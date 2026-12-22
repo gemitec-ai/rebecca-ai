@@ -14,6 +14,7 @@ import { ToastService } from '../../../shared/services/toast.service';
 import { TranslatePipe } from '../../../shared/pipes/translate.pipe';
 import { TzDatePipe } from '../../../shared/pipes/tz-date.pipe';
 import { TranslationService } from '../../../core/services/translation.service';
+import { FrontendLoggerService } from '../../../core/services/frontend-logger.service';
 import { RightDrawerComponent } from '../../../shared/components/organisms/right-drawer/right-drawer.component';
 import { PaginationComponent } from '../../../shared/components/molecules/pagination/pagination.component';
 import { CopilotContextService } from '../../../core/services/copilot-context.service';
@@ -31,6 +32,7 @@ export class SupportersPageComponent implements OnInit, OnDestroy {
   private readonly toast = inject(ToastService);
   readonly translationService = inject(TranslationService);
   private readonly contextService = inject(CopilotContextService);
+  private readonly logger = inject(FrontendLoggerService);
 
   readonly transactions = signal<SupportTransactionDoc[]>([]);
   readonly summary = signal({
@@ -138,7 +140,7 @@ export class SupportersPageComponent implements OnInit, OnDestroy {
         }
       },
       error: (err) => {
-        console.error('Failed to load support plans', err);
+        this.logger.error('SupportersPage', 'Failed to load support plans', err);
       },
     });
   }
@@ -202,7 +204,7 @@ export class SupportersPageComponent implements OnInit, OnDestroy {
         this.fetchThumbnails(res.rewards);
       },
       error: (err) => {
-        console.error('[SupportersPage] Failed to load rewards catalog:', err);
+        this.logger.error('SupportersPage', 'Failed to load rewards catalog', err);
         this.toast.show(this.translationService.t('supporters.toast_fetch_error'), 'error');
       },
     });
@@ -221,7 +223,7 @@ export class SupportersPageComponent implements OnInit, OnDestroy {
           this.rewardThumbnailUrls.update((prev) => ({ ...prev, [reward.id]: objectUrl }));
         },
         error: (err) => {
-          console.error(`Failed to load thumbnail for reward ${reward.id}:`, err);
+          this.logger.error('SupportersPage', `Failed to load thumbnail for reward ${reward.id}`, err);
         },
       });
     }
@@ -567,7 +569,7 @@ export class SupportersPageComponent implements OnInit, OnDestroy {
         this.lightboxImageUrl.set(url);
       },
       error: (err) => {
-        console.warn('Failed to load master reward image, retaining preview/placeholder:', err);
+        this.logger.warn('SupportersPage', 'Failed to load master reward image, retaining preview/placeholder', err);
         // Do NOT close the modal on error! Keep open and let Lightbox display placeholder/thumbnail
         if (!this.lightboxImageUrl()) {
           this.toast.show(this.translationService.t('supporters.toast_fetch_error'), 'error');
@@ -621,7 +623,7 @@ export class SupportersPageComponent implements OnInit, OnDestroy {
       },
       error: (err) => {
         this.isDeletingTransaction.set(false);
-        console.error('Failed to delete transaction:', err);
+        this.logger.error('SupportersPage', 'Failed to delete transaction', err);
         this.toast.show(this.translationService.t('supporters.toast_tx_delete_error'), 'error');
       },
     });
