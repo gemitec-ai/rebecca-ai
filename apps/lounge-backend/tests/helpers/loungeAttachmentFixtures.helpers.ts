@@ -28,6 +28,10 @@ function cloneFirestoreValue(val: unknown): unknown {
   return out;
 }
 
+/**
+ * Creates a minimal in-memory Firestore double tailored for attachment metadata persistence
+ * and batch deletion unit tests.
+ */
 export function createAttachmentInMemoryFirestore(): { firestore: Firestore; collectionsMap: DocMap } {
   const collectionsMap: DocMap = new Map();
   const getCollectionStore = (name: string): Map<string, Record<string, unknown>> => {
@@ -218,6 +222,9 @@ export function createAttachmentInMemoryFirestore(): { firestore: Firestore; col
   return { firestore, collectionsMap };
 }
 
+/**
+ * Generates a solid-color raster image buffer encoded as PNG, JPEG, or WebP via Photon WASM.
+ */
 export function makeSolidImageBuffer(
   width: number,
   height: number,
@@ -244,6 +251,9 @@ export function makeSolidImageBuffer(
   }
 }
 
+/**
+ * Builds a minimal PNG IHDR header buffer declaring the given pixel dimensions for parser tests.
+ */
 export function makeFakePngHeader(width: number, height: number): Buffer {
   const buf = Buffer.alloc(28);
   Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(buf, 0);
@@ -254,6 +264,9 @@ export function makeFakePngHeader(width: number, height: number): Buffer {
   return buf;
 }
 
+/**
+ * Builds a minimal WebP VP8X header buffer declaring the given pixel dimensions for parser tests.
+ */
 export function makeFakeWebpVp8xHeader(width: number, height: number): Buffer {
   const buf = Buffer.alloc(32);
   buf.write('RIFF', 0, 'ascii');
@@ -270,6 +283,9 @@ export function makeFakeWebpVp8xHeader(width: number, height: number): Buffer {
   return buf;
 }
 
+/**
+ * Builds a minimal JPEG SOF0 header buffer declaring the given pixel dimensions for parser tests.
+ */
 export function makeFakeJpegSofHeader(width: number, height: number): Buffer {
   return Buffer.from([
     0xff,
@@ -298,6 +314,9 @@ export function makeFakeJpegSofHeader(width: number, height: number): Buffer {
   ]);
 }
 
+/**
+ * Builds a synthetic valid v1 Private Lounge disclaimer consent fixture for attachment tests.
+ */
 export function makeValidConsent(): LoungeUserDisclaimerConsent {
   return {
     disclaimerVersion: 1,
