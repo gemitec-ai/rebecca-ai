@@ -1201,13 +1201,20 @@ describe('Gemini Domain Services Unit Tests', () => {
     });
 
     it('should pin apiVersion v1beta when constructing the default GoogleGenAI client', () => {
-      const core = new GeminiCoreClient(defaultConfig);
-      const client = core.requireClient() as unknown as {
-        apiVersion?: string;
-        apiClient: { getApiVersion(): string };
-      };
-      expect(client.apiVersion).toBe('v1beta');
-      expect(client.apiClient.getApiVersion()).toBe('v1beta');
+      const genaiModule = jest.requireActual('@google/genai') as typeof import('@google/genai');
+      const ctorSpy = jest
+        .spyOn(genaiModule, 'GoogleGenAI')
+        .mockImplementation(() => mockAiClient);
+      try {
+        const core = new GeminiCoreClient(defaultConfig);
+        expect(core.requireClient()).toBe(mockAiClient);
+        expect(ctorSpy).toHaveBeenCalledWith({
+          apiKey: defaultConfig.apiKey,
+          apiVersion: 'v1beta',
+        });
+      } finally {
+        ctorSpy.mockRestore();
+      }
     });
   });
 });
