@@ -1,7 +1,9 @@
 import {
+  DEFAULT_EMBEDDING_DIMENSION,
   IMAGE_EMBEDDING_DIMENSION,
   detectRasterImageMimeType,
   isMultimodalEmbeddingImageMimeType,
+  isValidEmbeddingVector,
   isValidImageEmbeddingVector,
 } from '@rebecca/types';
 import { AssetEmbeddingsUseCase } from '../../src/features/assets/usecase';
@@ -48,6 +50,18 @@ describe('isMultimodalEmbeddingImageMimeType', () => {
     expect(isMultimodalEmbeddingImageMimeType('image/webp')).toBe(true);
     expect(isMultimodalEmbeddingImageMimeType('image/gif')).toBe(false);
     expect(isMultimodalEmbeddingImageMimeType(null)).toBe(false);
+  });
+});
+
+describe('isValidEmbeddingVector', () => {
+  it('validates default 768-dim and custom-dimension finite non-zero vectors', () => {
+    const valid768 = Array.from({ length: DEFAULT_EMBEDDING_DIMENSION }, (_, i) => 0.01 + i * 0.0001);
+    expect(isValidEmbeddingVector(valid768)).toBe(true);
+    expect(isValidEmbeddingVector([0.1, 0, -0.2], 3)).toBe(true);
+    expect(isValidEmbeddingVector([0, 0, 0], 3)).toBe(false);
+    expect(isValidEmbeddingVector([0.1, 0.2], 3)).toBe(false);
+    expect(isValidEmbeddingVector([0.1, Number.NaN, 0.2], 3)).toBe(false);
+    expect(isValidEmbeddingVector('not-an-array', 3)).toBe(false);
   });
 });
 
