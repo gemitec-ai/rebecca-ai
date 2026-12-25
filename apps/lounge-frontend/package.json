@@ -17,10 +17,10 @@
   },
   "dependencies": {
     "@angular/common": "^22.3.4",
-    "@angular/compiler": "^22.3.0",
-    "@angular/core": "^22.3.0",
+    "@angular/compiler": "^22.3.4",
+    "@angular/core": "^22.3.4",
     "@angular/forms": "^22.3.4",
-    "@angular/platform-browser": "^22.3.0",
+    "@angular/platform-browser": "^22.3.4",
     "@rebecca/types": "*",
     "firebase": "^13.5.1",
     "rxjs": "~7.8.0",
