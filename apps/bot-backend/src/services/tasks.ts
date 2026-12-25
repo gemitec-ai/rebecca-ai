@@ -4,6 +4,7 @@
  */
 
 import { CloudTasksClient, type protos } from '@google-cloud/tasks';
+import { sanitizeTransactionIdForLog } from '@rebecca/types';
 import type { ITasksService } from '../types';
 import { logger } from '../utils/logger';
 
@@ -119,7 +120,7 @@ export class CloudTasksService implements ITasksService {
       payload,
       delaySeconds,
       'Created support post task',
-      { transactionId: payload.transactionId },
+      { transactionId: sanitizeTransactionIdForLog(payload.transactionId) },
     );
   }
 }

@@ -7,11 +7,16 @@ export interface ServerAuthMiddlewareConfig {
   readonly workerUrl?: string;
   readonly batchSecret?: string;
   readonly serviceAccountEmail?: string;
+  /**
+   * Whether the process runs in a deployed cloud environment.
+   * When `true`, pre-shared secret fallback is unconditionally disabled (fail-closed).
+   */
+  readonly isDeployedCloudRuntime: boolean;
 }
 
 /**
  * Creates Express middleware authenticating requests to batch processing endpoints
- * via verified Google OIDC token (or local-only shared secret outside production).
+ * via verified Google OIDC token (or local-only shared secret outside deployed cloud runtimes).
  */
 export const createBatchAuthMiddleware = (
   authConfig: ServerAuthMiddlewareConfig,
@@ -24,6 +29,7 @@ export const createBatchAuthMiddleware = (
         authConfig.batchSecret,
         'x-batch-secret',
         authConfig.serviceAccountEmail,
+        authConfig.isDeployedCloudRuntime,
       );
 
       if (isAuthenticated) {

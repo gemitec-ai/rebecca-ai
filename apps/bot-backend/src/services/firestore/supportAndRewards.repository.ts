@@ -5,6 +5,7 @@
 
 import { FieldValue } from '@google-cloud/firestore';
 import type { DbCollections } from '@rebecca/db';
+import { sanitizeTransactionIdForLog } from '@rebecca/types';
 import type {
   ISupportAndRewardsRepository,
   PublicSupporterCredit,
@@ -54,7 +55,10 @@ export class SupportAndRewardsRepository implements ISupportAndRewardsRepository
       ) {
         return false;
       }
-      throw new Error(`Failed to create support transaction ${doc.id}`, { cause: err });
+      throw new Error(
+        `Failed to create support transaction ${sanitizeTransactionIdForLog(doc.id)}`,
+        { cause: err },
+      );
     }
   }
 

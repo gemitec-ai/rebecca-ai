@@ -215,4 +215,60 @@ describe('Dashboard Backend Zero-Trust Auth & API Security Gate Integration Test
       expect(res.body).toHaveProperty('data');
     });
   });
+
+  describe('NO_AUTH Local Bypass Cloud Runtime Guard', () => {
+    const savedEnv = {
+      NODE_ENV: process.env.NODE_ENV,
+      NO_AUTH: process.env.NO_AUTH,
+      FIREBASE_AUTH_EMULATOR_HOST: process.env.FIREBASE_AUTH_EMULATOR_HOST,
+      K_SERVICE: process.env.K_SERVICE,
+      FUNCTION_TARGET: process.env.FUNCTION_TARGET,
+      FUNCTIONS_EMULATOR: process.env.FUNCTIONS_EMULATOR,
+    };
+
+    const restoreEnvKey = (key: keyof typeof savedEnv, value: string | undefined): void => {
+      if (value === undefined) {
+        Reflect.deleteProperty(process.env, key);
+      } else {
+        process.env[key] = value;
+      }
+    };
+
+    afterEach(() => {
+      restoreEnvKey('NODE_ENV', savedEnv.NODE_ENV);
+      restoreEnvKey('NO_AUTH', savedEnv.NO_AUTH);
+      restoreEnvKey('FIREBASE_AUTH_EMULATOR_HOST', savedEnv.FIREBASE_AUTH_EMULATOR_HOST);
+      restoreEnvKey('K_SERVICE', savedEnv.K_SERVICE);
+      restoreEnvKey('FUNCTION_TARGET', savedEnv.FUNCTION_TARGET);
+      restoreEnvKey('FUNCTIONS_EMULATOR', savedEnv.FUNCTIONS_EMULATOR);
+    });
+
+    it.each([
+      { label: 'Cloud Run (K_SERVICE set)', env: { NODE_ENV: 'development', K_SERVICE: 'rebecca-dashboard-bff' } },
+      { label: 'staging NODE_ENV', env: { NODE_ENV: 'staging' } },
+      { label: 'Cloud Functions without emulator flag', env: { NODE_ENV: 'development', FUNCTION_TARGET: 'api', FUNCTIONS_EMULATOR: '' } },
+    ])('rejects NO_AUTH=true with 401 on $label even when emulator host is set', async ({ env }) => {
+      delete process.env.K_SERVICE;
+      delete process.env.FUNCTION_TARGET;
+      delete process.env.FUNCTIONS_EMULATOR;
+      process.env.NO_AUTH = 'true';
+      process.env.FIREBASE_AUTH_EMULATOR_HOST = '127.0.0.1:9099';
+      Object.assign(process.env, env);
+
+      const res = await request(app).get('/api/v1/settings');
+      expect(res.status).toBe(401);
+    });
+
+    it('allows NO_AUTH=true only in non-cloud local emulator mode', async () => {
+      delete process.env.K_SERVICE;
+      delete process.env.FUNCTION_TARGET;
+      delete process.env.FUNCTIONS_EMULATOR;
+      process.env.NODE_ENV = 'test';
+      process.env.NO_AUTH = 'true';
+      process.env.FIREBASE_AUTH_EMULATOR_HOST = '127.0.0.1:9099';
+
+      const res = await request(app).get('/api/v1/settings');
+      expect(res.status).toBe(200);
+    });
+  });
 });

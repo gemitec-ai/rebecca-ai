@@ -9,7 +9,11 @@ import {
   ManualEntrySupportDto,
 } from './types';
 import { SupportersRepository } from './repository';
-import { resolveSupportTierFromAmount, UpstreamApiError } from '@rebecca/types';
+import {
+  resolveSupportTierFromAmount,
+  sanitizeTransactionIdForLog,
+  UpstreamApiError,
+} from '@rebecca/types';
 import { config } from '../../config';
 import { getBotServiceHeaders } from '../../core/botServiceClient';
 import { logger } from '../../utils/logger';
@@ -50,7 +54,10 @@ export class SupportersUseCase {
   async deleteTransaction(id: string): Promise<void> {
     const existing = await this.repo.getTransactionById(id);
     if (!existing) {
-      throw new UpstreamApiError(`Support transaction with ID "${id}" not found`, 404);
+      throw new UpstreamApiError(
+        `Support transaction with ID "${sanitizeTransactionIdForLog(id)}" not found`,
+        404,
+      );
     }
     await this.repo.deleteTransaction(id);
   }
@@ -58,7 +65,10 @@ export class SupportersUseCase {
   async updateTransaction(id: string, dto: UpdateSupportTransactionDto): Promise<SupportTransactionDoc> {
     const existing = await this.repo.getTransactionById(id);
     if (!existing) {
-      throw new UpstreamApiError(`Transaction with ID "${id}" not found`, 404);
+      throw new UpstreamApiError(
+        `Transaction with ID "${sanitizeTransactionIdForLog(id)}" not found`,
+        404,
+      );
     }
 
     const updates: Partial<SupportTransactionDoc> = {
@@ -90,7 +100,10 @@ export class SupportersUseCase {
   async retryTransaction(id: string): Promise<{ success: boolean; message: string; transaction: SupportTransactionDoc }> {
     const existing = await this.repo.getTransactionById(id);
     if (!existing) {
-      throw new UpstreamApiError(`Transaction with ID "${id}" not found`, 404);
+      throw new UpstreamApiError(
+        `Transaction with ID "${sanitizeTransactionIdForLog(id)}" not found`,
+        404,
+      );
     }
 
     if (existing.status === 'completed') {
@@ -122,7 +135,10 @@ export class SupportersUseCase {
   async manualResolve(id: string, dto: ManualResolveSupportDto): Promise<SupportTransactionDoc> {
     const existing = await this.repo.getTransactionById(id);
     if (!existing) {
-      throw new UpstreamApiError(`Transaction with ID "${id}" not found`, 404);
+      throw new UpstreamApiError(
+        `Transaction with ID "${sanitizeTransactionIdForLog(id)}" not found`,
+        404,
+      );
     }
 
     await this.repo.updateTransaction(id, {
@@ -350,9 +366,10 @@ export class SupportersUseCase {
    * Dispatches an asynchronous support post processing task to bot-backend worker.
    */
   async dispatchSupportWorker(transactionId: string): Promise<void> {
+    const logTransactionId = sanitizeTransactionIdForLog(transactionId);
     if (!config.services.botBackendUrl) {
       logger.warn('[SupportersUseCase] botBackendUrl is not configured; skipping worker dispatch', {
-        transactionId,
+        transactionId: logTransactionId,
       });
       return;
     }
@@ -362,7 +379,7 @@ export class SupportersUseCase {
       const workerUrl = `${botUrl}/worker/support-post`;
       const headers = await getBotServiceHeaders(botUrl);
       logger.info('[SupportersUseCase] Dispatching support post to bot-backend worker', {
-        transactionId,
+        transactionId: logTransactionId,
         workerUrl,
       });
 
@@ -373,13 +390,13 @@ export class SupportersUseCase {
         body: JSON.stringify({ transactionId }),
       }).catch((fetchErr) => {
         logger.warn('[SupportersUseCase] Failed to dispatch directly to worker (task will remain pending for worker pick-up)', {
-          transactionId,
+          transactionId: logTransactionId,
           error: fetchErr instanceof Error ? fetchErr.message : String(fetchErr),
         });
       });
     } catch (dispatchErr) {
       logger.warn('[SupportersUseCase] Worker dispatch error', {
-        transactionId,
+        transactionId: logTransactionId,
         error: dispatchErr instanceof Error ? dispatchErr.message : String(dispatchErr),
       });
     }

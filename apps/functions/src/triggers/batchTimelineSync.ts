@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import { onRequest } from 'firebase-functions/v2/https';
 import * as logger from 'firebase-functions/logger';
 import { OAuth2Client } from 'google-auth-library';
-import { getConfig, FUNCTION_SECRET_KEYS } from '../config';
+import { getConfig, isDeployedCloudRuntime, FUNCTION_SECRET_KEYS } from '../config';
 import { toXApiError, XApiService } from '../services/xApi';
 import { SyncTimelineUseCase } from '../usecases/syncTimelineUseCase';
 
@@ -112,7 +112,10 @@ export const batchTimelineSync = onRequest(
       currentConfig.functionsUrl,
       currentConfig.serviceAccountEmail
     );
-    const isSecretValid = !isOidcValid && validateAuth(secretHeader, currentConfig.batchSecretKey);
+    const isSecretValid =
+      !isOidcValid &&
+      !isDeployedCloudRuntime(process.env) &&
+      validateAuth(secretHeader, currentConfig.batchSecretKey);
 
     if (!isOidcValid && !isSecretValid) {
       logger.warn('[Security Alert] Unauthorized attempt to invoke batchTimelineSync');

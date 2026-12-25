@@ -783,8 +783,20 @@ describe('Firestore Repositories Unit Tests', () => {
 
       mockDocCreate.mockRejectedValueOnce(new Error('UNAVAILABLE'));
       await expect(repos.supportRepo.createSupportTransaction(dummyTx)).rejects.toThrow(
-        'Failed to create support transaction tx_new',
+        'Failed to create support transaction tx_***',
       );
+
+      const legacyTxId = 'tx_live_example_legacy_session_0001';
+      mockDocCreate.mockRejectedValueOnce(new Error('UNAVAILABLE'));
+      await expect(
+        repos.supportRepo.createSupportTransaction({ id: legacyTxId, amount: 500 } as never),
+      ).rejects.toThrow('Failed to create support transaction tx_live_...0001');
+
+      const hashedTxId = `tx_${'a'.repeat(32)}`;
+      mockDocCreate.mockRejectedValueOnce(new Error('UNAVAILABLE'));
+      await expect(
+        repos.supportRepo.createSupportTransaction({ id: hashedTxId, amount: 500 } as never),
+      ).rejects.toThrow(`Failed to create support transaction ${hashedTxId}`);
     });
 
     it('getSupportTransactionBySessionId should return doc if found, null if empty', async () => {
