@@ -9,16 +9,20 @@ import {
   type LoungeBillingUseCaseConfig,
 } from '../domain/loungeBilling.helpers';
 import type { ILoungeStripeGatewayPort } from '../ports/loungeStripe.port';
-import type { ILoungeBillingRepository } from '../repositories/loungeBilling.repository';
+import type {
+  ILoungeBillingQueryRepository,
+  ILoungeBillingWebhookRepository,
+} from '../repositories/loungeBillingRepository.types';
 import type { LoungeBillingCheckoutUseCase } from './loungeBillingCheckout.usecase';
 
 /**
  * Use case verifying `stripe-signature` headers and dispatching all 7 Stripe billing webhook
- * event types idempotently via `ILoungeBillingRepository`.
+ * event types idempotently via narrow query and webhook repository ports.
  */
 export class LoungeBillingWebhookUseCase {
   constructor(
-    private readonly billingRepository: ILoungeBillingRepository,
+    private readonly queryRepository: ILoungeBillingQueryRepository,
+    private readonly webhookRepository: ILoungeBillingWebhookRepository,
     private readonly stripeGateway: ILoungeStripeGatewayPort,
     private readonly checkoutUseCase: Pick<LoungeBillingCheckoutUseCase, 'fulfillCheckoutSession'>,
     private readonly config: LoungeBillingUseCaseConfig,
@@ -38,7 +42,7 @@ export class LoungeBillingWebhookUseCase {
     const event = this.stripeGateway.constructWebhookEvent(rawBody, signatureHeader, secret);
     const now = new Date();
 
-    if (await this.billingRepository.hasProcessedEvent(event.id)) {
+    if (await this.queryRepository.hasProcessedEvent(event.id)) {
       loungeLogger.info(
         'Ignored duplicate Stripe webhook event',
         { eventId: event.id, eventType: event.type },
@@ -74,17 +78,17 @@ export class LoungeBillingWebhookUseCase {
       if (stripeSub.status !== 'active' && stripeSub.status !== 'trialing') {
         return { received: true, ignored: true };
       }
-      const uid = await this.billingRepository.findUidByStripeCustomerOrSubscription(
+      const uid = await this.queryRepository.findUidByStripeCustomerOrSubscription(
         stripeSub.customerId,
         stripeSub.id,
       );
       if (!uid) {
-        await this.billingRepository.recordProcessedEvent(
+        await this.queryRepository.recordProcessedEvent(
           buildProcessedEventDoc(event.id, event.type, undefined, invoiceId, now),
         );
         return { received: true };
       }
-      const applied = await this.billingRepository.applyInvoicePaidWebhookTx({
+      const applied = await this.webhookRepository.applyInvoicePaidWebhookTx({
         uid,
         eventId: event.id,
         eventType: event.type,
@@ -176,18 +180,18 @@ export class LoungeBillingWebhookUseCase {
     now: Date,
     traceHeader?: string,
   ): Promise<void> {
-    const uid = await this.billingRepository.findUidByStripeCustomerOrSubscription(
+    const uid = await this.queryRepository.findUidByStripeCustomerOrSubscription(
       stripeSub.customerId,
       stripeSub.id,
     );
     if (!uid) {
-      await this.billingRepository.recordProcessedEvent(
+      await this.queryRepository.recordProcessedEvent(
         buildProcessedEventDoc(eventId, eventType, undefined, stripeSub.id, now),
       );
       return;
     }
 
-    const outcome = await this.billingRepository.applySubscriptionLifecycleWebhookTx({
+    const outcome = await this.webhookRepository.applySubscriptionLifecycleWebhookTx({
       uid,
       eventId,
       eventType,
@@ -234,16 +238,16 @@ export class LoungeBillingWebhookUseCase {
         { eventId, amountRefunded, amountCaptured },
         traceHeader,
       );
-      await this.billingRepository.recordProcessedEvent(
+      await this.queryRepository.recordProcessedEvent(
         buildProcessedEventDoc(eventId, eventType, undefined, paymentIntentId, now),
       );
       return;
     }
 
     if (paymentIntentId) {
-      const targetLot = await this.billingRepository.findCreditLotByPaymentIntent(paymentIntentId);
+      const targetLot = await this.queryRepository.findCreditLotByPaymentIntent(paymentIntentId);
       if (targetLot) {
-        await this.billingRepository.applyRefundOrDisputeClawbackTx({
+        await this.webhookRepository.applyRefundOrDisputeClawbackTx({
           eventId,
           eventType,
           uid: targetLot.uid,
@@ -262,19 +266,19 @@ export class LoungeBillingWebhookUseCase {
       }
 
       const resolvedInv = await this.stripeGateway.resolveInvoiceByPaymentIntent(paymentIntentId);
-      const uid = await this.billingRepository.findUidByStripeCustomerOrSubscription(
+      const uid = await this.queryRepository.findUidByStripeCustomerOrSubscription(
         customerId,
         resolvedInv?.subscriptionId,
       );
       if (uid && resolvedInv?.subscriptionId) {
-        const currentSub = await this.billingRepository.getSubscriptionByUid(uid);
+        const currentSub = await this.queryRepository.getSubscriptionByUid(uid);
         if (
           currentSub &&
           currentSub.lastProcessedInvoiceId === resolvedInv.id &&
           currentSub.stripeSubscriptionId === resolvedInv.subscriptionId
         ) {
           await this.stripeGateway.cancelSubscriptionImmediately(resolvedInv.subscriptionId);
-          await this.billingRepository.applySubscriptionRefundDowngradeTx({
+          await this.webhookRepository.applySubscriptionRefundDowngradeTx({
             eventId,
             eventType,
             uid,
@@ -291,7 +295,7 @@ export class LoungeBillingWebhookUseCase {
       }
     }
 
-    await this.billingRepository.recordProcessedEvent(
+    await this.queryRepository.recordProcessedEvent(
       buildProcessedEventDoc(eventId, eventType, undefined, paymentIntentId ?? customerId, now),
     );
   }
@@ -308,13 +312,13 @@ export class LoungeBillingWebhookUseCase {
     let targetLotId: string | undefined;
 
     if (paymentIntentId) {
-      const lot = await this.billingRepository.findCreditLotByPaymentIntent(paymentIntentId);
+      const lot = await this.queryRepository.findCreditLotByPaymentIntent(paymentIntentId);
       if (lot) {
         targetUid = lot.uid;
         targetLotId = lot.id;
       } else {
         const inv = await this.stripeGateway.resolveInvoiceByPaymentIntent(paymentIntentId);
-        targetUid = await this.billingRepository.findUidByStripeCustomerOrSubscription(
+        targetUid = await this.queryRepository.findUidByStripeCustomerOrSubscription(
           undefined,
           inv?.subscriptionId,
         );
@@ -322,19 +326,19 @@ export class LoungeBillingWebhookUseCase {
     }
 
     if (!targetUid) {
-      await this.billingRepository.recordProcessedEvent(
+      await this.queryRepository.recordProcessedEvent(
         buildProcessedEventDoc(eventId, eventType, undefined, paymentIntentId, now),
       );
       return;
     }
 
-    const sub = await this.billingRepository.getSubscriptionByUid(targetUid);
+    const sub = await this.queryRepository.getSubscriptionByUid(targetUid);
     if (sub?.stripeSubscriptionId) {
       await this.stripeGateway.cancelSubscriptionImmediately(sub.stripeSubscriptionId);
     }
 
     const referenceId = paymentIntentId ?? eventId;
-    await this.billingRepository.applyRefundOrDisputeClawbackTx({
+    await this.webhookRepository.applyRefundOrDisputeClawbackTx({
       eventId,
       eventType,
       uid: targetUid,

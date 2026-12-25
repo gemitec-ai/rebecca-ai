@@ -14,18 +14,25 @@ import type { ResolvedClientGeo } from '../../../utils/clientGeo';
 import { LoungeForbiddenError, LoungeNotFoundError } from '../../../utils/errors';
 import { computeAllTrialGrantHashes, type TrialHmacKeyring } from '../../../utils/trialGrantHmac';
 import type { LoungeStripeChargeRecord, LoungeStripeSubscriptionSnapshot } from '../ports/loungeStripe.port';
-import type { ILoungeBillingRepository } from '../repositories/loungeBilling.repository';
+import type { ILoungeBillingQueryRepository } from '../repositories/loungeBillingRepository.types';
 import {
   DEFAULT_LOUNGE_TIMEZONE,
   LOUNGE_PROCESSED_EVENT_TTL_DAYS,
 } from './loungeCatalog.constants';
 
+/** Validation pattern matching Stripe Checkout Session identifiers (`cs_...`). */
 export const SESSION_ID_PATTERN = /^cs_[A-Za-z0-9_]{1,250}$/;
+/** Validation pattern matching Stripe Charge identifiers (`ch_...`). */
 export const CHARGE_ID_PATTERN = /^ch_[A-Za-z0-9_]{1,250}$/;
+/** Allowlist pattern validating Stripe-hosted receipt URLs before returning them to clients. */
 export const STRIPE_RECEIPT_URL_PATTERN = /^https:\/\/(?:[a-z0-9-]+\.)*stripe\.com(?:\/|$)/i;
+/** Milliseconds in a standard 24-hour day. */
 export const DAY_MS = 24 * 60 * 60 * 1000;
+/** Statutory Phase 2 EEA withdrawal cooling-off window in days. */
 export const EU_WITHDRAWAL_WINDOW_DAYS = 14;
+/** Sentinel lot ID used by the withdrawal endpoint to target the user's active subscription. */
 export const ACTIVE_SUBSCRIPTION_WITHDRAWAL_ALIAS = 'ACTIVE_SUBSCRIPTION';
+/** Catalog product IDs eligible for paid Stripe Checkout sessions. */
 export const PURCHASABLE_PRODUCT_IDS: readonly Exclude<LoungeProductId, 'WELCOME_BONUS_20'>[] = [
   'TRIAL_TICKET_50',
   'CHARGE_TICKET_100',
@@ -87,7 +94,7 @@ export function assertTrustedBillingGeo(
  * @throws LoungeNotFoundError When `lounge_subscriptions/{uid}` does not exist.
  */
 export async function requireActiveUserAndSubscription(
-  billingRepository: Pick<ILoungeBillingRepository, 'getUserAndSubscription'>,
+  billingRepository: Pick<ILoungeBillingQueryRepository, 'getUserAndSubscription'>,
   uid: string,
 ): Promise<{ readonly user: LoungeUserDoc; readonly sub: LoungeSubscriptionDoc }> {
   const { user: rawUser, subscription } = await billingRepository.getUserAndSubscription(uid);
@@ -102,7 +109,7 @@ export async function requireActiveUserAndSubscription(
 
 /** Evaluates one-time trial ticket eligibility & dispute blocks across active HMAC grant hashes. */
 export async function evaluateTrialEligibility(
-  billingRepository: Pick<ILoungeBillingRepository, 'findActiveTrialGrants'>,
+  billingRepository: Pick<ILoungeBillingQueryRepository, 'findActiveTrialGrants'>,
   keyring: TrialHmacKeyring,
   xUserId: string,
   sub: Pick<LoungeSubscriptionDoc, 'trialTicketUsed'>,

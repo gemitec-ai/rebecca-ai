@@ -110,7 +110,9 @@ import { LocalTestStripeGatewayAdapter } from './features/billing/adapters/local
 import type { ILoungeStripeGatewayPort } from './features/billing/ports/loungeStripe.port';
 import { StripeSdkGatewayAdapter } from './features/billing/adapters/stripeSdkGateway.adapter';
 import { LoungeBillingController } from './features/billing/controllers/loungeBilling.controller';
-import { FirestoreLoungeBillingRepository } from './features/billing/repositories/loungeBilling.repository';
+import { LoungeBillingCheckoutRepository } from './features/billing/repositories/loungeBillingCheckout.repository';
+import { LoungeBillingQueryRepository } from './features/billing/repositories/loungeBillingQuery.repository';
+import { LoungeBillingWebhookRepository } from './features/billing/repositories/loungeBillingWebhook.repository';
 import { createLoungeBillingRouter } from './features/billing/routers/loungeBilling.router';
 import {
   LoungeBillingUseCase,
@@ -290,9 +292,12 @@ export function createProductionLoungeDependencies(
     collections,
   );
 
-  const billingRepository = new FirestoreLoungeBillingRepository(firestore, collections);
   const billingUseCase = new LoungeBillingUseCase(
-    billingRepository,
+    {
+      queries: new LoungeBillingQueryRepository(firestore, collections),
+      checkout: new LoungeBillingCheckoutRepository(firestore, collections),
+      webhooks: new LoungeBillingWebhookRepository(firestore, collections),
+    },
     stripeGateway,
     config,
   );

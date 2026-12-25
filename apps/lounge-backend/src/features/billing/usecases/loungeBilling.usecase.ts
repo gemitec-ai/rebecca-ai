@@ -18,7 +18,7 @@ import {
   type LoungeBillingUseCaseConfig,
 } from '../domain/loungeBilling.helpers';
 import type { ILoungeStripeGatewayPort } from '../ports/loungeStripe.port';
-import type { ILoungeBillingRepository } from '../repositories/loungeBilling.repository';
+import type { LoungeBillingRepositories } from '../repositories/loungeBillingRepository.types';
 import { LoungeBillingCatalogUseCase } from './loungeBillingCatalog.usecase';
 import { LoungeBillingCheckoutUseCase } from './loungeBillingCheckout.usecase';
 import { LoungeBillingEuWithdrawalUseCase } from './loungeBillingEuWithdrawal.usecase';
@@ -143,23 +143,30 @@ export class LoungeBillingUseCase implements ILoungeBillingUseCase {
   private readonly webhookUseCase: LoungeBillingWebhookUseCase;
 
   constructor(
-    billingRepository: ILoungeBillingRepository,
+    repositories: LoungeBillingRepositories,
     stripeGateway: ILoungeStripeGatewayPort,
     config: LoungeBillingUseCaseConfig,
   ) {
-    this.catalogUseCase = new LoungeBillingCatalogUseCase(billingRepository, stripeGateway, config);
+    this.catalogUseCase = new LoungeBillingCatalogUseCase(
+      repositories.queries,
+      stripeGateway,
+      config,
+    );
     this.checkoutUseCase = new LoungeBillingCheckoutUseCase(
-      billingRepository,
+      repositories.queries,
+      repositories.checkout,
       stripeGateway,
       config,
     );
     this.euWithdrawalUseCase = new LoungeBillingEuWithdrawalUseCase(
-      billingRepository,
+      repositories.queries,
+      repositories.checkout,
       stripeGateway,
       config,
     );
     this.webhookUseCase = new LoungeBillingWebhookUseCase(
-      billingRepository,
+      repositories.queries,
+      repositories.webhooks,
       stripeGateway,
       this.checkoutUseCase,
       config,
