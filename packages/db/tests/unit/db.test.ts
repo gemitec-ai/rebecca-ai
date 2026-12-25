@@ -22,6 +22,7 @@ import {
   adminUserConverter,
   loungeUserConverter,
   loungeSubscriptionConverter,
+  loungeSystemCounterConverter,
   loungeSessionConverter,
   loungeMessageConverter,
   loungeRagMemoryConverter,
@@ -44,6 +45,7 @@ import {
   LoungeAttachmentDoc,
   LoungeUserDoc,
   LoungeSubscriptionDoc,
+  LoungeSystemCounterDoc,
   LoungeSessionDoc,
   LoungeMessageDoc,
   LoungeProcessedEventDoc,
@@ -1416,6 +1418,76 @@ describe('@rebecca/db Unit Tests', () => {
           data: () => ({ ...rawGrant, stripeSessionId: 'cs_leak' }),
         } as any),
       ).toThrow(/Forbidden PII field "stripeSessionId"/);
+    });
+
+    it('validates loungeSystemCounterConverter round-trips, zero boundary, and malformed inputs', () => {
+      const counter: LoungeSystemCounterDoc = {
+        id: 'daily_signups_2026-12-26',
+        dateUtc: '2026-12-26',
+        count: 0,
+        updatedAt: '2026-12-26T00:00:00.000Z',
+        expireAt: '2027-01-25T00:00:00.000Z',
+      };
+      const rawCounter = loungeSystemCounterConverter.toFirestore(counter);
+      expect(rawCounter['dateUtc']).toBe('2026-12-26');
+      expect(rawCounter['count']).toBe(0);
+      expect(rawCounter['updatedAt']).toBeInstanceOf(Timestamp);
+      expect(rawCounter['expireAt']).toBeInstanceOf(Timestamp);
+
+      const parsed = loungeSystemCounterConverter.fromFirestore({
+        id: 'daily_signups_2026-12-26',
+        data: () => rawCounter,
+      } as any);
+      expect(parsed).toEqual(counter);
+
+      expect(() =>
+        loungeSystemCounterConverter.toFirestore({
+          ...counter,
+          dateUtc: '2026/12/26',
+        }),
+      ).toThrow(/Invalid or missing "dateUtc"/);
+
+      expect(() =>
+        loungeSystemCounterConverter.toFirestore({
+          ...counter,
+          count: -1,
+        }),
+      ).toThrow(/Invalid non-negative integer field "count"/);
+
+      expect(() =>
+        loungeSystemCounterConverter.fromFirestore({
+          id: 'daily_signups_bad',
+          data: () => ({ ...rawCounter, count: 1.5 }),
+        } as any),
+      ).toThrow(/Invalid non-negative integer field "count"/);
+
+      expect(() =>
+        loungeSystemCounterConverter.fromFirestore({
+          id: 'daily_signups_bad_date',
+          data: () => ({ ...rawCounter, dateUtc: 'not-a-date' }),
+        } as any),
+      ).toThrow(/Invalid or missing "dateUtc"/);
+
+      expect(() =>
+        loungeSystemCounterConverter.fromFirestore({
+          id: 'daily_signups_impossible_date',
+          data: () => ({ ...rawCounter, dateUtc: '2026-02-31' }),
+        } as any),
+      ).toThrow(/Invalid or missing "dateUtc"/);
+
+      expect(() =>
+        loungeSystemCounterConverter.fromFirestore({
+          id: 'daily_signups_no_updated',
+          data: () => ({ ...rawCounter, updatedAt: undefined }),
+        } as any),
+      ).toThrow(/Invalid or missing datetime field "updatedAt"/);
+
+      expect(() =>
+        loungeSystemCounterConverter.fromFirestore({
+          id: 'daily_signups_no_expire',
+          data: () => ({ ...rawCounter, expireAt: undefined }),
+        } as any),
+      ).toThrow(/Invalid or missing datetime field "expireAt"/);
     });
 
     it('enforces multi-tenant uid isolation via createUserScopedLoungeDb and assertLoungeRecordOwnedByUid', () => {

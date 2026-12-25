@@ -1090,6 +1090,7 @@ describe('Private Lounge AI Adapters & Nightly Dreaming Batch', () => {
         avatarUrl: 'assets/gemitec_icon.svg',
         disclaimerConsent: createConsent(1),
         onboardingCompleted: true,
+        globalDailySignupCap: 100,
       });
       await authRepo.updateUserStatus('uid_b_1', 'SUSPENDED');
       await expect(
