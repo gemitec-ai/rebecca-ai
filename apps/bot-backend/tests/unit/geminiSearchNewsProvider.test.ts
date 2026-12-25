@@ -1,5 +1,7 @@
 import { GoogleGenAI } from '@google/genai';
+import { createProactiveNewsModule } from '../../src/features/news';
 import { GeminiSearchNewsProvider } from '../../src/features/news/providers/geminiSearch';
+import type { AppDependencies } from '../../src/types';
 
 jest.mock('@google/genai', () => ({
   GoogleGenAI: jest.fn(),
@@ -91,5 +93,20 @@ describe('GeminiSearchNewsProvider', () => {
     const news = await provider.getNews('最新テクノロジー・IT');
 
     expect(news).toEqual([]);
+  });
+
+  it('should pin apiVersion v1beta when createProactiveNewsModule constructs GoogleGenAI', () => {
+    createProactiveNewsModule({ socialRepo: {} } as AppDependencies, {
+      geminiApiKey: 'test-key',
+      searchModel: 'gemini-3.1-flash-lite',
+      dedupLookbackDays: 7,
+      dedupSimilarityThreshold: 0.85,
+      timezone: 'Asia/Tokyo',
+    });
+
+    expect(GoogleGenAI).toHaveBeenCalledWith({
+      apiKey: 'test-key',
+      apiVersion: 'v1beta',
+    });
   });
 });

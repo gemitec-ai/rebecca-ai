@@ -16,7 +16,8 @@ import config from '../../src/config';
 import type { FirestoreUser } from '../../src/types';
 
 const hasApiKey = Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'mock_api_key' && process.env.GEMINI_API_KEY !== 'test-key');
-const ai = hasApiKey ? new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY! }) : null;
+// `@google/genai` v3 defaults to `v1`; pin `v1beta` to preserve v2 `generateContent` parity.
+const ai = hasApiKey ? new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY!, apiVersion: 'v1beta' }) : null;
 const JUDGE_MODEL = process.env.JUDGE_MODEL || config.gemini.judgeModel || 'gemini-3.1-flash-lite';
 const persona = getActivePersona(config.persona.activeId);
 const { geminiDialogue, geminiEmbedding } = createGeminiServices({

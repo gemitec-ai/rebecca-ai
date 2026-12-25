@@ -415,7 +415,8 @@ export class GeminiLoungeAiAdapter
     },
     client?: GoogleGenAI,
   ) {
-    this.ai = client ?? new GoogleGenAI({ apiKey: options.apiKey });
+    // `@google/genai` v3 defaults to `v1`; pin `v1beta` to preserve v2 `generateContent` parity.
+    this.ai = client ?? new GoogleGenAI({ apiKey: options.apiKey, apiVersion: 'v1beta' });
   }
 
   /** Computes 768-dim semantic embedding via `gemini-embedding-2`. */

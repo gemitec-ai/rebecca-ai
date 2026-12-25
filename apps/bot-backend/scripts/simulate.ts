@@ -9,7 +9,8 @@ import { buildBotReplyPlatformGuidelines } from '../src/core/channelPrompts';
 import { buildSystemPrompt } from '../src/core/contextInjector';
 
 // Initialize GenAI for Persona Generation
-const ai = new GoogleGenAI({ apiKey: config.gemini.apiKey });
+// `@google/genai` v3 defaults to `v1`; pin `v1beta` to preserve v2 `generateContent` parity.
+const ai = new GoogleGenAI({ apiKey: config.gemini.apiKey, apiVersion: 'v1beta' });
 
 // Import active persona generation logic
 import { createGeminiServices } from '../src/services/gemini';
