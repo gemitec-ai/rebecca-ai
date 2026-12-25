@@ -139,7 +139,7 @@ Every change affecting external or cross-module contracts **MUST** update its au
   3. Format commit headers and PR titles per **Conventional Commits** (`release-please` SemVer governance): `feat:` (minor), `fix:` / `perf:` (patch), `<type>!:` or `BREAKING CHANGE:` footer (major), and `docs:` / `refactor:` / `test:` / `build:` / `ci:` / `chore:` (non-releasing maintenance).
   4. Open a Pull Request targeting `develop` and verify all CI checks pass.
   5. **MANDATORY HUMAN REVIEW GATE**: **STOP** after opening the PR and verifying CI. **Never** self-approve or merge any PR (`develop`, `main`, or Release Please) without explicit human review and approval in the current session.
-  6. Upon human approval: merge to `develop` -> promote `develop` to `main` via Release PR (triggers CI + LLM Evaluation; merging to `main` triggers Cloud Build production deployment and opens/updates the Release Please PR) -> merge the Release Please PR (`chore(main): release x.y.z`) upon approval -> fast-forward sync `main` back into `develop`.
+  6. Upon human approval: merge to `develop` -> promote `develop` to `main` via Release PR (triggers CI + LLM Evaluation; merging to `main` opens/updates the Release Please PR without deploying yet) -> merge the Release Please PR (`chore(main): release x.y.z`, which skips redundant `LLM Evaluation`) upon approval to cut the `vX.Y.Z` Git tag that triggers Cloud Build production deployment once -> fast-forward sync `main` back into `develop`.
 
 ## 9. Scoped Instructions & Procedural Skills
 

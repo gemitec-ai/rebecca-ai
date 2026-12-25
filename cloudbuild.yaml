@@ -1,6 +1,7 @@
 # ==============================================================================
 # Google Cloud Build: Monorepo CI/CD Pipeline for Rebecca AI
 # ==============================================================================
+# Trigger: SemVer release tag push (^v[0-9]+\.[0-9]+\.[0-9]+$) cut by Release Please
 # Builds and deploys:
 #  1. Shared packages & workspaces (Turbo build)
 #  2. apps/bot-backend -> Cloud Run (rebecca-ai-gal)
