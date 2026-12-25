@@ -36,7 +36,10 @@ export function sanitizeTransactionIdForLog(transactionId: string): string {
     return clean;
   }
   if (clean.length > 14) {
-    return `${clean.slice(0, 8)}...${clean.slice(-4)}`;
+    if (clean.startsWith('tx_live_') || clean.startsWith('tx_test_')) {
+      return `${clean.slice(0, 8)}...${clean.slice(-4)}`;
+    }
+    return `tx_***...${clean.slice(-4)}`;
   }
   return 'tx_***';
 }

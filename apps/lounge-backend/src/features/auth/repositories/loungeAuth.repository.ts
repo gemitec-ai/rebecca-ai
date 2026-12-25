@@ -130,7 +130,8 @@ export interface ILoungeAuthRepository {
 
 /**
  * Firestore repository operating against `lounge_users`, `lounge_subscriptions`,
- * `lounge_credit_lots`, `lounge_quota_ledger`, and non-PII `lounge_trial_grants`.
+ * `lounge_credit_lots`, `lounge_quota_ledger`, `lounge_trial_grants`, and
+ * `lounge_system_counters`.
  */
 export class LoungeAuthRepository implements ILoungeAuthRepository {
   constructor(
@@ -190,8 +191,8 @@ export class LoungeAuthRepository implements ILoungeAuthRepository {
     input: CreateLoungeUserWithConsentInput,
   ): Promise<LoungeUserDoc> {
     assertLoungeRecordOwnedByUid({ uid: input.uid }, input.uid, COLLECTIONS.LOUNGE_USERS);
-    if (!Number.isInteger(input.globalDailySignupCap) || input.globalDailySignupCap < 0) {
-      throw new Error('globalDailySignupCap must be a non-negative integer');
+    if (!Number.isSafeInteger(input.globalDailySignupCap) || input.globalDailySignupCap < 0) {
+      throw new Error('globalDailySignupCap must be a non-negative safe integer');
     }
     const now = new Date();
     const nowMs = now.getTime();
@@ -247,6 +248,11 @@ export class LoungeAuthRepository implements ILoungeAuthRepository {
       }
 
       const counterData = counterSnap.exists ? counterSnap.data() : undefined;
+      if (counterSnap.exists && !counterData) {
+        throw new Error(
+          `Missing data payload in ${COLLECTIONS.LOUNGE_SYSTEM_COUNTERS} doc "${counterDocId}"`,
+        );
+      }
       const currentDailySignups = counterData ? counterData.count : 0;
       if (currentDailySignups >= input.globalDailySignupCap) {
         throw new LoungeQuotaExhaustedError(

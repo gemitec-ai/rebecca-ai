@@ -68,7 +68,7 @@ describe('transactionId.utils', () => {
     it('returns tx_*** for short legacy or malformed IDs and strips CR/LF', () => {
       expect(sanitizeTransactionIdForLog('tx_short')).toBe('tx_***');
       expect(sanitizeTransactionIdForLog('tx_12345678901')).toBe('tx_***');
-      expect(sanitizeTransactionIdForLog('tx_123456789012')).toBe('tx_12345...9012');
+      expect(sanitizeTransactionIdForLog('tx_123456789012')).toBe('tx_***...9012');
       expect(sanitizeTransactionIdForLog('tx_test_' + 'a'.repeat(32))).toBe('tx_test_...aaaa');
       expect(sanitizeTransactionIdForLog('tx_live_\r\nSecretSuffix1234')).toBe('tx_live_...1234');
     });

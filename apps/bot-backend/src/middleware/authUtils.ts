@@ -87,7 +87,7 @@ export const verifyOidcToken = async (
  * @param expectedAudience - The expected audience claim for the OIDC token (typically the service URL).
  * @param fallbackSecret - The pre-shared secret key used for shared-secret authentication.
  * @param secretHeaderName - The name of the custom HTTP header that carries the fallback secret.
- * @param expectedServiceAccountEmail - Required expected service account email(s) to prevent impersonation.
+ * @param expectedServiceAccountEmail - Expected service account email allowlist (comma-separated); optional in signature, but fails closed when omitted.
  * @param isDeployedRuntime - Whether the service runs in a deployed cloud environment; defaults to
  *   `true` (fail-closed) so callers must opt in explicitly for local shared-secret authentication.
  * @returns A promise that resolves to `true` if the request is successfully authenticated; otherwise `false`.

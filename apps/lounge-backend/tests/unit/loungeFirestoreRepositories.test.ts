@@ -344,11 +344,14 @@ describe('Private Lounge Firestore Repositories & Chunked Batch Deletion', () =>
 
         // Fail-fast on invalid cap values before touching Firestore
         await expect(repoA.createUserWithConsent(buildInput(0, -1))).rejects.toThrow(
-          'globalDailySignupCap must be a non-negative integer',
+          'globalDailySignupCap must be a non-negative safe integer',
         );
         await expect(repoA.createUserWithConsent(buildInput(0, 1.5))).rejects.toThrow(
-          'globalDailySignupCap must be a non-negative integer',
+          'globalDailySignupCap must be a non-negative safe integer',
         );
+        await expect(
+          repoA.createUserWithConsent(buildInput(0, Number.MAX_SAFE_INTEGER + 1)),
+        ).rejects.toThrow('globalDailySignupCap must be a non-negative safe integer');
         expect((await cols.loungeSystemCounters.doc('daily_signups_2026-12-26').get()).exists).toBe(
           false,
         );
@@ -358,6 +361,9 @@ describe('Private Lounge Firestore Repositories & Chunked Batch Deletion', () =>
           statusCode: 429,
         });
         expect(await repoA.findUserByUid('uid_cap_0')).toBeNull();
+        expect((await cols.loungeSystemCounters.doc('daily_signups_2026-12-26').get()).exists).toBe(
+          false,
+        );
 
         // Cross-instance cap=2: Repo A takes slot 1, Repo B takes slot 2
         await repoA.createUserWithConsent(buildInput(1, 2));

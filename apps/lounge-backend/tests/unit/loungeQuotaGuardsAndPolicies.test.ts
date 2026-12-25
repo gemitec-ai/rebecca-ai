@@ -315,7 +315,7 @@ describe('Private Lounge Quota Guards, Boundary Helpers & Access Policies', () =
       .filter((filePath) => fs.readFileSync(filePath, 'utf8').includes('config/loungeConfig'))
       .map((filePath) => path.relative(srcRoot, filePath).replace(/\\/g, '/'))
       .sort();
-    expect(configImporters).toEqual(['app.ts', 'index.ts']);
+    expect(configImporters).toEqual(['index.ts', 'loungeDependencies.helpers.ts']);
 
     const processEnvUsers = srcFiles
       .filter((filePath) => /\bprocess\.env\b/.test(fs.readFileSync(filePath, 'utf8')))
