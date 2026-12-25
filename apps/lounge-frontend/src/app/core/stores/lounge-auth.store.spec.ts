@@ -1,0 +1,326 @@
+import { provideZonelessChangeDetection } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { LoungeClientApiError } from '../errors/lounge-client.errors';
+import { LoungeAccountPort } from '../ports/lounge-account.port';
+import { LoungeAuthPort } from '../ports/lounge-auth.port';
+import { LoungeConfigPort } from '../ports/lounge-config.port';
+import { LoungeAuthService } from '../services/lounge-auth.service';
+import {
+  InMemoryLoungeBffFake,
+  createSyntheticAccountSummary,
+  createSyntheticUser,
+} from '../../testing/lounge-test-fixtures.helpers';
+import { LoungeAccountOptionsStore } from './lounge-account-options.store';
+import { LoungeAuthStore } from './lounge-auth.store';
+import { LoungeShellStore } from './lounge-shell.store';
+
+describe('LoungeAuthStore', () => {
+  let fakeBff: InMemoryLoungeBffFake;
+  let store: LoungeAuthStore;
+  let shell: LoungeShellStore;
+  let accountStore: LoungeAccountOptionsStore;
+  let authServiceStub: {
+    configured: boolean;
+    isConfigured: jest.Mock<boolean, []>;
+    configure: jest.Mock;
+    hasPersistedSessionHint: jest.Mock<Promise<boolean>, []>;
+    waitForInit: jest.Mock<Promise<void>, []>;
+    getToken: jest.Mock<Promise<string | null>, []>;
+    isXOAuth2Configured: jest.Mock<boolean, []>;
+    buildXOAuth2AuthorizePayload: jest.Mock;
+    navigateToAuthorizeUrl: jest.Mock;
+    signInWithCustomToken: jest.Mock;
+    signOutFirebase: jest.Mock<Promise<void>, []>;
+    prefetchSdk: jest.Mock;
+  };
+
+  beforeEach(() => {
+    window.sessionStorage.clear();
+    window.history.replaceState({}, '', '/');
+    fakeBff = new InMemoryLoungeBffFake();
+    authServiceStub = {
+      configured: true,
+      isConfigured: jest.fn(() => authServiceStub.configured),
+      configure: jest.fn(),
+      hasPersistedSessionHint: jest.fn(async () => true),
+      waitForInit: jest.fn(async () => undefined),
+      getToken: jest.fn(async () => 'fb-token-1'),
+      isXOAuth2Configured: jest.fn(() => true),
+      buildXOAuth2AuthorizePayload: jest.fn(() => ({
+        redirectUri: 'http://localhost/auth/x/callback',
+      })),
+      navigateToAuthorizeUrl: jest.fn(),
+      signInWithCustomToken: jest.fn(async () => ({
+        idToken: 'custom-token-id-jwt',
+        uid: 'x_1000000001',
+      })),
+      signOutFirebase: jest.fn(async () => undefined),
+      prefetchSdk: jest.fn(),
+    };
+
+    TestBed.configureTestingModule({
+      providers: [
+        provideZonelessChangeDetection(),
+        { provide: LoungeConfigPort, useValue: fakeBff },
+        { provide: LoungeAuthPort, useValue: fakeBff },
+        { provide: LoungeAccountPort, useValue: fakeBff },
+        { provide: LoungeAuthService, useValue: authServiceStub },
+      ],
+    });
+    store = TestBed.inject(LoungeAuthStore);
+    shell = TestBed.inject(LoungeShellStore);
+    accountStore = TestBed.inject(LoungeAccountOptionsStore);
+    shell.isProductionRuntime.set(false);
+    shell.disclaimerVersion.set(1);
+    shell.phase2EeaEnabled.set(false);
+  });
+
+  afterEach(() => {
+    window.sessionStorage.clear();
+    window.history.replaceState({}, '', '/');
+    TestBed.resetTestingModule();
+  });
+
+  it('enforces scroll completion and Phase 1 non-EEA eligibility before enabling sign-up', () => {
+    store.setAuthMode('SIGNUP');
+    store.setDisclaimerChecked(true);
+    store.setNonEeaEligibilityChecked(true);
+    expect(store.disclaimerChecked()).toBe(false);
+    expect(store.nonEeaEligibilityChecked()).toBe(false);
+    expect(store.canSubmitSignUp()).toBe(false);
+
+    store.updateDisclaimerScroll(100, 100, 100);
+    store.setDisclaimerChecked(true);
+    expect(store.canSubmitSignUp()).toBe(false);
+
+    store.setNonEeaEligibilityChecked(true);
+    expect(store.canSubmitSignUp()).toBe(true);
+  });
+
+  it('resets disclaimer scroll and checkbox states when switching authMode', () => {
+    store.setAuthMode('SIGNUP');
+    store.updateDisclaimerScroll(100, 100, 100);
+    store.setDisclaimerChecked(true);
+    store.setAuthMode('LOGIN');
+    expect(store.disclaimerScrolledToBottom()).toBe(false);
+    expect(store.disclaimerChecked()).toBe(false);
+  });
+
+  it('restores session via persisted hint and signs out stale Firebase state on 401/403', async () => {
+    authServiceStub.hasPersistedSessionHint.mockResolvedValueOnce(false);
+    expect(await store.restoreSession()).toBeNull();
+
+    jest
+      .spyOn(fakeBff, 'loginWithX')
+      .mockRejectedValueOnce(new LoungeClientApiError(401, 'Expired'));
+    expect(await store.restoreSession()).toBeNull();
+    expect(authServiceStub.signOutFirebase).toHaveBeenCalledTimes(1);
+
+    jest
+      .spyOn(fakeBff, 'loginWithX')
+      .mockRejectedValueOnce(new LoungeClientApiError(403, 'Geo blocked', 'GEO_BLOCKED'));
+    await expect(store.restoreSession()).rejects.toMatchObject({ statusCode: 403 });
+    expect(authServiceStub.signOutFirebase).toHaveBeenCalledTimes(2);
+  });
+
+  it('fails closed in production when Firebase Web config is missing', async () => {
+    authServiceStub.configured = false;
+    shell.isProductionRuntime.set(true);
+    const getCurSpy = jest.spyOn(fakeBff, 'getCurrentSession');
+    expect(await store.restoreSession()).toBeNull();
+    expect(getCurSpy).not.toHaveBeenCalled();
+
+    await store.submitLoginWithX('', async () => undefined);
+    expect(shell.errorMessage()).toBe(shell.t('errorGeneric'));
+  });
+
+  it('completes OAuth 2.0 PKCE login callback without storing PKCE secrets in sessionStorage', async () => {
+    const startSpy = jest.spyOn(fakeBff, 'startXOAuth2Authorize');
+    await store.submitLoginWithX('', async () => undefined);
+    expect(startSpy).toHaveBeenCalledWith({ redirectUri: 'http://localhost/auth/x/callback' });
+    const storedIntent = window.sessionStorage.getItem('lounge_pending_x_auth_intent') ?? '';
+    expect(storedIntent).not.toContain('verifier');
+    expect(storedIntent).not.toContain('pkce-state');
+
+    const exchangeSpy = jest.spyOn(fakeBff, 'exchangeXOAuth2Code');
+    const loginSpy = jest.spyOn(fakeBff, 'loginWithX');
+    window.history.replaceState({}, '', '/auth/x/callback?code=x_code_login&state=state_1');
+    const restored = await store.restoreSession();
+    expect(exchangeSpy).toHaveBeenCalledWith({ code: 'x_code_login', state: 'state_1' });
+    expect(loginSpy).toHaveBeenCalledWith({ idToken: 'custom-token-id-jwt' });
+    expect(restored?.user.uid).toBe('uid_test_001');
+    expect(window.location.pathname).toBe('/');
+    expect(window.location.search).toBe('');
+  });
+
+  it('maps unregistered callback login 401 to ACCOUNT_NOT_FOUND and clears Firebase session', async () => {
+    await store.submitLoginWithX('', async () => undefined);
+    window.history.replaceState({}, '', '/auth/x/callback?code=x_unreg&state=s1');
+    jest
+      .spyOn(fakeBff, 'loginWithX')
+      .mockRejectedValueOnce(new LoungeClientApiError(401, 'Not registered'));
+
+    await expect(store.restoreSession()).rejects.toMatchObject({ code: 'ACCOUNT_NOT_FOUND' });
+    expect(authServiceStub.signOutFirebase).toHaveBeenCalledTimes(1);
+  });
+
+  it('handles OAuth 2.0 callback cancellation (access_denied) silently and ignores unrelated routes', async () => {
+    window.history.replaceState({}, '', '/auth/x/callback?error=access_denied&state=s1');
+    expect(await store.restoreSession()).toBeNull();
+
+    const exchangeSpy = jest.spyOn(fakeBff, 'exchangeXOAuth2Code');
+    window.history.replaceState({}, '', '/?code=unrelated&state=unrelated');
+    authServiceStub.getToken.mockResolvedValueOnce(null);
+    await store.restoreSession();
+    expect(exchangeSpy).not.toHaveBeenCalled();
+    expect(window.location.search).toBe('?code=unrelated&state=unrelated');
+  });
+
+  it('preserves sign-up disclaimer consent across OAuth 2.0 PKCE round-trip', async () => {
+    store.setAuthMode('SIGNUP');
+    store.updateDisclaimerScroll(100, 100, 100);
+    store.setDisclaimerChecked(true);
+    store.setNonEeaEligibilityChecked(true);
+    await store.submitSignUpWithX('', undefined, async () => undefined);
+
+    const signUpSpy = jest.spyOn(fakeBff, 'signUpWithX');
+    window.history.replaceState({}, '', '/auth/x/callback?code=x_signup&state=s1');
+    await store.restoreSession();
+    expect(signUpSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ idToken: 'custom-token-id-jwt' }),
+    );
+  });
+
+  it('maps explicit login 404 to ACCOUNT_NOT_FOUND and triggers signOut on logout', async () => {
+    jest
+      .spyOn(fakeBff, 'loginWithX')
+      .mockRejectedValueOnce(new LoungeClientApiError(404, 'Unregistered'));
+    await store.submitLoginWithX('explicit-jwt', async () => undefined);
+    expect(shell.errorMessage()).toBe(shell.t('errorAccountNotFound'));
+    expect(authServiceStub.signOutFirebase).toHaveBeenCalledTimes(1);
+
+    const onReset = jest.fn();
+    await store.logout(onReset);
+    expect(authServiceStub.signOutFirebase).toHaveBeenCalledTimes(2);
+    expect(onReset).toHaveBeenCalledTimes(1);
+  });
+
+  it('enforces re-consent gate and mid-session version upgrade cleanly', async () => {
+    const outdated = createSyntheticUser({
+      disclaimerConsent: {
+        ...fakeBff.user.disclaimerConsent,
+        disclaimerVersion: 0,
+      },
+    });
+    accountStore.applyHydratedSummary(createSyntheticAccountSummary({ user: outdated }), 1);
+    store.resolvePostAuthView(outdated);
+    expect(store.isReconsentRequired()).toBe(true);
+    expect(shell.activeView()).toBe('CHAT');
+
+    await store.submitDisclaimerReconsent();
+    expect(shell.errorMessage()).toBe(shell.t('scrollRequiredError'));
+
+    store.triggerMidSessionReconsent(2);
+    expect(shell.disclaimerVersion()).toBe(2);
+    store.updateDisclaimerScroll(100, 100, 100);
+    store.setDisclaimerChecked(true);
+    store.setNonEeaEligibilityChecked(true);
+
+    await store.submitDisclaimerReconsent();
+    expect(store.isReconsentRequired()).toBe(false);
+    expect(accountStore.agreedDisclaimerVersion()).toBe(2);
+  });
+
+  it('fails fast when xOAuth2ClientId is missing during login or signup', async () => {
+    authServiceStub.isXOAuth2Configured.mockReturnValue(false);
+    await store.submitLoginWithX('', async () => undefined);
+    expect(shell.errorMessage()).toBe(shell.t('errorGeneric'));
+
+    shell.dismissError();
+    store.setAuthMode('SIGNUP');
+    store.updateDisclaimerScroll(100, 100, 100);
+    store.setDisclaimerChecked(true);
+    store.setNonEeaEligibilityChecked(true);
+    await store.submitSignUpWithX('', undefined, async () => undefined);
+    expect(shell.errorMessage()).toBe(shell.t('errorGeneric'));
+  });
+
+  it('cleans up Firebase on explicit signup 409 conflict and rejects CSRF state mismatch', async () => {
+    store.setAuthMode('SIGNUP');
+    store.updateDisclaimerScroll(100, 100, 100);
+    store.setDisclaimerChecked(true);
+    store.setNonEeaEligibilityChecked(true);
+    jest
+      .spyOn(fakeBff, 'signUpWithX')
+      .mockRejectedValueOnce(new LoungeClientApiError(409, 'Conflict'));
+    await store.submitSignUpWithX('explicit-jwt', 'oauth-1', async () => undefined);
+    expect(authServiceStub.signOutFirebase).toHaveBeenCalledTimes(1);
+
+    await store.submitLoginWithX('', async () => undefined);
+    jest
+      .spyOn(fakeBff, 'exchangeXOAuth2Code')
+      .mockRejectedValueOnce(new LoungeClientApiError(401, 'State mismatch'));
+    window.history.replaceState({}, '', '/auth/x/callback?code=evil&state=wrong');
+    await expect(store.restoreSession()).rejects.toMatchObject({ statusCode: 401 });
+  });
+
+  it('surfaces error and keeps re-consent overlay open when updateDisclaimerConsent fails', async () => {
+    store.triggerMidSessionReconsent(2);
+    store.updateDisclaimerScroll(100, 100, 100);
+    store.setDisclaimerChecked(true);
+    store.setNonEeaEligibilityChecked(true);
+    fakeBff.shouldFailReconsent = true;
+
+    await store.submitDisclaimerReconsent();
+    expect(store.isReconsentRequired()).toBe(true);
+    expect(shell.errorMessage()).toBe(shell.t('errorGeneric'));
+  });
+
+  it('still calls onResetLocalState and signOutFirebase when BFF logout rejects', async () => {
+    fakeBff.shouldFailLogout = true;
+    const onReset = jest.fn();
+    await store.logout(onReset);
+    expect(shell.errorMessage()).toBe(shell.t('errorGeneric'));
+    expect(authServiceStub.signOutFirebase).toHaveBeenCalledTimes(1);
+    expect(onReset).toHaveBeenCalledTimes(1);
+  });
+
+  it('tracks partial scroll progress and unlocks only within bottom threshold', () => {
+    store.updateDisclaimerScroll(100, 200, 600);
+    expect(store.disclaimerScrollProgress()).toBe(25);
+    expect(store.disclaimerScrolledToBottom()).toBe(false);
+
+    store.updateDisclaimerScroll(395, 200, 600);
+    expect(store.disclaimerScrolledToBottom()).toBe(true);
+    expect(store.disclaimerScrolledAt()).not.toBeNull();
+  });
+
+  it('rejects OAuth callback with missing state/intent, provider error, or expired intent', async () => {
+    window.history.replaceState({}, '', '/auth/x/callback?error=server_error');
+    await expect(store.restoreSession()).rejects.toMatchObject({ statusCode: 401 });
+
+    window.history.replaceState({}, '', '/auth/x/callback?code=abc&state=s1');
+    await expect(store.restoreSession()).rejects.toMatchObject({ statusCode: 401 });
+
+    window.sessionStorage.setItem(
+      'lounge_pending_x_auth_intent',
+      JSON.stringify({ mode: 'LOGIN', createdAtMs: Date.now() - 20 * 60 * 1000 }),
+    );
+    window.history.replaceState({}, '', '/auth/x/callback?code=abc&state=s1');
+    await expect(store.restoreSession()).rejects.toMatchObject({ statusCode: 401 });
+  });
+
+  it('allows sign-up without non-EEA checkbox during Phase 2 and sends disclaimerConsent', async () => {
+    shell.phase2EeaEnabled.set(true);
+    store.setAuthMode('SIGNUP');
+    store.updateDisclaimerScroll(100, 100, 100);
+    store.setDisclaimerChecked(true);
+    expect(store.canSubmitSignUp()).toBe(true);
+
+    const signUpSpy = jest.spyOn(fakeBff, 'signUpWithX');
+    await store.submitSignUpWithX('phase2-jwt', 'oauth-p2', async () => undefined);
+    expect(signUpSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ idToken: 'phase2-jwt', xOAuthCode: 'oauth-p2' }),
+    );
+  });
+});
