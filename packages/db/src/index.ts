@@ -42,6 +42,7 @@ import {
   loungeRagMemoryConverter,
   loungeSessionConverter,
   loungeSubscriptionConverter,
+  loungeSystemCounterConverter,
   loungeTrialGrantConverter,
   loungeUserConverter,
 } from './converters/lounge.converters';
@@ -226,6 +227,10 @@ export function getCollections(db: Firestore) {
     loungeAttachments: db
       .collection(COLLECTIONS.LOUNGE_ATTACHMENTS)
       .withConverter(loungeAttachmentConverter),
+    /** Typed isolated Private Lounge distributed UTC daily counters (`lounge_system_counters`). */
+    loungeSystemCounters: db
+      .collection(COLLECTIONS.LOUNGE_SYSTEM_COUNTERS)
+      .withConverter(loungeSystemCounterConverter),
   } as const;
 }
 

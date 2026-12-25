@@ -612,6 +612,42 @@ describe('Private Lounge Quota Guards, Boundary Helpers & Access Policies', () =
           .send({ idToken: 'valid-token', disclaimerConsent: createValidConsent() })
       ).status,
     ).toBe(201);
+    const secondCapFake = buildFakeDeps({
+      user: null,
+      tokenUid: 'uid_test_002',
+      tokenXUserId: '100002',
+      globalDailySignupCap: 1,
+    });
+    const secondCapApp = createLoungeApp(secondCapFake.deps);
+    expect(
+      (
+        await request(secondCapApp)
+          .post('/api/v1/lounge/auth/signup')
+          .send({ idToken: 'valid-token', disclaimerConsent: createValidConsent() })
+      ).status,
+    ).toBe(201);
+    await expect(
+      secondCapFake.deps.authUseCase.signUpWithX({
+        idToken: 'valid-token',
+        disclaimerConsent: createValidConsent(),
+      }),
+    ).rejects.toMatchObject({ statusCode: 409 });
+    // Separate zero-cap instance rejects new registration immediately with 429
+    const zeroCapApp = createLoungeApp(
+      buildFakeDeps({
+        user: null,
+        tokenUid: 'uid_test_003',
+        tokenXUserId: '100003',
+        globalDailySignupCap: 0,
+      }).deps,
+    );
+    expect(
+      (
+        await request(zeroCapApp)
+          .post('/api/v1/lounge/auth/signup')
+          .send({ idToken: 'valid-token', disclaimerConsent: createValidConsent() })
+      ).status,
+    ).toBe(429);
 
     const turnCapRollbackFake = buildFakeDeps({
       failAppendMessage: true,

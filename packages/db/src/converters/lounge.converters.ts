@@ -26,6 +26,7 @@ import {
   type LoungeSubscriptionDoc,
   type LoungeSubscriptionStatus,
   type LoungeSubscriptionTier,
+  type LoungeSystemCounterDoc,
   type LoungeTokenUsage,
   type LoungeTrialGrantDoc,
   type LoungeUserDisclaimerConsent,
@@ -1065,6 +1066,71 @@ export const loungeAttachmentConverter: FirestoreDataConverter<LoungeAttachmentD
       byteSize: toPositiveInteger(data['byteSize'], COLLECTIONS.LOUNGE_ATTACHMENTS, id, 'byteSize'),
       createdAt: toRequiredLoungeIso(data['createdAt'], COLLECTIONS.LOUNGE_ATTACHMENTS, id, 'createdAt'),
       expireAt: toRequiredLoungeIso(data['expireAt'], COLLECTIONS.LOUNGE_ATTACHMENTS, id, 'expireAt'),
+    };
+  },
+};
+
+const UTC_DATE_KEY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+function isValidUtcDateKey(value: string): boolean {
+  if (!UTC_DATE_KEY_PATTERN.test(value)) {
+    return false;
+  }
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
+function assertValidCounterFields(dateUtc: unknown, count: unknown, docId: string): {
+  readonly dateUtc: string;
+  readonly count: number;
+} {
+  if (typeof dateUtc !== 'string' || !isValidUtcDateKey(dateUtc)) {
+    throw new Error(
+      `Invalid or missing "dateUtc" (expected YYYY-MM-DD) in ${COLLECTIONS.LOUNGE_SYSTEM_COUNTERS} doc "${docId}"`,
+    );
+  }
+  const validatedCount = toNonNegativeInteger(
+    count,
+    COLLECTIONS.LOUNGE_SYSTEM_COUNTERS,
+    docId,
+    'count',
+  );
+  return { dateUtc, count: validatedCount };
+}
+
+/**
+ * Converter for distributed UTC daily counters stored in `lounge_system_counters` (30-day TTL).
+ */
+export const loungeSystemCounterConverter: FirestoreDataConverter<LoungeSystemCounterDoc> = {
+  toFirestore(counter: LoungeSystemCounterDoc): DocumentData {
+    const { dateUtc, count } = assertValidCounterFields(counter.dateUtc, counter.count, counter.id);
+    return {
+      dateUtc,
+      count,
+      updatedAt: toRequiredFirestoreTimestamp(counter.updatedAt, 'updatedAt'),
+      expireAt: toRequiredFirestoreTimestamp(counter.expireAt, 'expireAt'),
+    };
+  },
+  fromFirestore(snapshot: QueryDocumentSnapshot): LoungeSystemCounterDoc {
+    const data = snapshot.data();
+    const id = snapshot.id;
+    const { dateUtc, count } = assertValidCounterFields(data['dateUtc'], data['count'], id);
+    return {
+      id,
+      dateUtc,
+      count,
+      updatedAt: toRequiredLoungeIso(
+        data['updatedAt'],
+        COLLECTIONS.LOUNGE_SYSTEM_COUNTERS,
+        id,
+        'updatedAt',
+      ),
+      expireAt: toRequiredLoungeIso(
+        data['expireAt'],
+        COLLECTIONS.LOUNGE_SYSTEM_COUNTERS,
+        id,
+        'expireAt',
+      ),
     };
   },
 };

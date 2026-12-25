@@ -150,6 +150,10 @@ export const COLLECTIONS = {
    * Isolated Private Lounge user-uploaded WebP thumbnail ownership metadata (180-day TTL).
    */
   LOUNGE_ATTACHMENTS: 'lounge_attachments',
+  /**
+   * Isolated Private Lounge distributed UTC daily counters (e.g., `daily_signups_YYYY-MM-DD`, 30-day TTL).
+   */
+  LOUNGE_SYSTEM_COUNTERS: 'lounge_system_counters',
 } as const;
 
 /** Union type of all canonical Firestore collection names managed by `@rebecca/db`. */
@@ -304,6 +308,7 @@ export type {
   LoungeSubscriptionDoc,
   LoungeSubscriptionStatus,
   LoungeSubscriptionTier,
+  LoungeSystemCounterDoc,
   LoungeTokenUsage,
   LoungeTrialGrantDoc,
   LoungeUser,

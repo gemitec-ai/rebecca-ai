@@ -991,3 +991,20 @@ export interface LoungeBillingOrdersResponseDto {
 export interface LoungeBillingReceiptResponseDto {
   receiptUrl: string;
 }
+
+/**
+ * Distributed UTC daily counter stored in `lounge_system_counters` (e.g., `daily_signups_YYYY-MM-DD`).
+ * Enforces cross-instance capacity caps atomically inside Firestore transactions with a 30-day TTL.
+ */
+export interface LoungeSystemCounterDoc {
+  /** Document ID matching the scoped counter key (e.g., `daily_signups_2026-12-26`). */
+  id: string;
+  /** UTC calendar date in `YYYY-MM-DD` format. */
+  dateUtc: string;
+  /** Non-negative integer count recorded for `dateUtc`. */
+  count: number;
+  /** ISO 8601 timestamp of the most recent transactional increment. */
+  updatedAt: string;
+  /** ISO 8601 expiration timestamp for Firestore TTL cleanup (30 days after update). */
+  expireAt: string;
+}

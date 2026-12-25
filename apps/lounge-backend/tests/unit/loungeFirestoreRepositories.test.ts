@@ -1,6 +1,7 @@
 import { getCollections } from '@rebecca/db';
 import { AssetStatus } from '@rebecca/types';
 import { loadTrialHmacKeyring } from '../../src/config/loungeConfig';
+import { computeActiveTrialGrantHash } from '../../src/utils/trialGrantHmac';
 import { LoungeAccountRepository } from '../../src/features/account/repositories/loungeAccount.repository';
 import { LoungeAuthRepository } from '../../src/features/auth/repositories/loungeAuth.repository';
 import { LoungeGalleryRepository } from '../../src/features/gallery/repositories/loungeGallery.repository';
@@ -41,6 +42,7 @@ describe('Private Lounge Firestore Repositories & Chunked Batch Deletion', () =>
         avatarUrl: 'assets/gemitec_icon.svg',
         disclaimerConsent: createConsent(1),
         onboardingCompleted: false,
+        globalDailySignupCap: 100,
         preferredCurrency: 'JPY',
       });
       expect(created.uid).toBe('uid_repo_1');
@@ -62,6 +64,7 @@ describe('Private Lounge Firestore Repositories & Chunked Batch Deletion', () =>
           avatarUrl: 'assets/gemitec_icon.svg',
           disclaimerConsent: createConsent(1),
           onboardingCompleted: false,
+          globalDailySignupCap: 100,
         }),
       ).rejects.toMatchObject({ statusCode: 409 });
 
@@ -312,6 +315,112 @@ describe('Private Lounge Firestore Repositories & Chunked Batch Deletion', () =>
 
       await prodSessionRepo.deleteAllUserSessionData('uid_sess_1');
       expect((await prodSessionRepo.listMessages('uid_sess_1')).data).toEqual([]);
+    });
+
+    it('enforces distributed UTC daily signup cap atomically across repository instances', async () => {
+      jest.useFakeTimers();
+      try {
+        jest.setSystemTime(new Date('2026-12-26T23:59:59.000Z'));
+        const { firestore } = createVectorCapableFirestore();
+        const cols = getCollections(firestore);
+        const keyring = loadTrialHmacKeyring({ NODE_ENV: 'test' }, true);
+        const authMock = {
+          revokeRefreshTokens: jest.fn().mockResolvedValue(undefined),
+          deleteUser: jest.fn().mockResolvedValue(undefined),
+        };
+        const repoA = new LoungeAuthRepository(firestore, cols, keyring, authMock);
+        const repoB = new LoungeAuthRepository(firestore, cols, keyring, authMock);
+
+        const buildInput = (idx: number, cap: number) => ({
+          uid: `uid_cap_${idx}`,
+          xUserId: `x_cap_${idx}`,
+          xHandle: `@cap${idx}`,
+          displayName: `Cap User ${idx}`,
+          avatarUrl: 'assets/gemitec_icon.svg',
+          disclaimerConsent: createConsent(1),
+          onboardingCompleted: false,
+          globalDailySignupCap: cap,
+        });
+
+        // Fail-fast on invalid cap values before touching Firestore
+        await expect(repoA.createUserWithConsent(buildInput(0, -1))).rejects.toThrow(
+          'globalDailySignupCap must be a non-negative integer',
+        );
+        await expect(repoA.createUserWithConsent(buildInput(0, 1.5))).rejects.toThrow(
+          'globalDailySignupCap must be a non-negative integer',
+        );
+        expect((await cols.loungeSystemCounters.doc('daily_signups_2026-12-26').get()).exists).toBe(
+          false,
+        );
+
+        // Cap boundary 0 rejects immediately without creating user or counter
+        await expect(repoA.createUserWithConsent(buildInput(0, 0))).rejects.toMatchObject({
+          statusCode: 429,
+        });
+        expect(await repoA.findUserByUid('uid_cap_0')).toBeNull();
+
+        // Cross-instance cap=2: Repo A takes slot 1, Repo B takes slot 2
+        await repoA.createUserWithConsent(buildInput(1, 2));
+        expect(
+          (await cols.loungeSystemCounters.doc('daily_signups_2026-12-26').get()).data()?.count,
+        ).toBe(1);
+
+        // Rejected duplicate (409) and DISPUTE_BLOCKED (403) do NOT consume a signup slot
+        await expect(
+          repoB.createUserWithConsent({ ...buildInput(99, 2), xUserId: 'x_cap_1' }),
+        ).rejects.toMatchObject({ statusCode: 409 });
+
+        const blockedHash = computeActiveTrialGrantHash('x_cap_blocked', keyring);
+        await cols.loungeTrialGrants.doc(blockedHash.hash).set({
+          xUserIdHash: blockedHash.hash,
+          keyVersion: blockedHash.keyVersion,
+          riskStatus: 'DISPUTE_BLOCKED',
+          retainUntil: '2029-12-26T23:59:59.000Z',
+        });
+        await expect(
+          repoA.createUserWithConsent({ ...buildInput(98, 2), xUserId: 'x_cap_blocked' }),
+        ).rejects.toMatchObject({ statusCode: 403 });
+
+        expect(
+          (await cols.loungeSystemCounters.doc('daily_signups_2026-12-26').get()).data()?.count,
+        ).toBe(1);
+
+        // Repo B consumes slot 2; 3rd attempt via Repo A fails with 429 and leaves count at 2
+        await repoB.createUserWithConsent(buildInput(2, 2));
+        await expect(repoA.createUserWithConsent(buildInput(3, 2))).rejects.toMatchObject({
+          statusCode: 429,
+        });
+        expect(await repoA.findUserByUid('uid_cap_3')).toBeNull();
+
+        const day1Counter = (
+          await cols.loungeSystemCounters.doc('daily_signups_2026-12-26').get()
+        ).data();
+        expect(day1Counter).toMatchObject({
+          id: 'daily_signups_2026-12-26',
+          dateUtc: '2026-12-26',
+          count: 2,
+          updatedAt: '2026-12-26T23:59:59.000Z',
+        });
+        expect(day1Counter?.expireAt).toBe('2027-01-25T23:59:59.000Z');
+
+        // UTC midnight rollover resets counter under new day document
+        jest.setSystemTime(new Date('2026-12-27T00:00:00.000Z'));
+        await repoA.createUserWithConsent(buildInput(3, 1));
+        await expect(repoB.createUserWithConsent(buildInput(4, 1))).rejects.toMatchObject({
+          statusCode: 429,
+        });
+        const day2Counter = (
+          await cols.loungeSystemCounters.doc('daily_signups_2026-12-27').get()
+        ).data();
+        expect(day2Counter).toMatchObject({
+          id: 'daily_signups_2026-12-27',
+          dateUtc: '2026-12-27',
+          count: 1,
+          updatedAt: '2026-12-27T00:00:00.000Z',
+        });
+      } finally {
+        jest.useRealTimers();
+      }
     });
   });
 });

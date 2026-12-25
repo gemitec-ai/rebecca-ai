@@ -209,6 +209,8 @@ export function buildFakeLoungeAppDeps(overrides: FakeLoungeAppDepsOverrides = {
     },
   };
 
+  const dailySignupsByUtcDate = new Map<string, number>();
+
   const authRepository: ILoungeAuthRepository = {
     async findUserByUid(uid: string) {
       return currentUser && currentUser.uid === uid ? currentUser : null;
@@ -220,6 +222,14 @@ export function buildFakeLoungeAppDeps(overrides: FakeLoungeAppDepsOverrides = {
       if (currentUser && (currentUser.uid === input.uid || currentUser.xUserId === input.xUserId)) {
         throw new LoungeConflictError('An account linked to this X account is already registered');
       }
+      const todayUtc = new Date().toISOString().slice(0, 10);
+      const currentCount = dailySignupsByUtcDate.get(todayUtc) ?? 0;
+      if (currentCount >= input.globalDailySignupCap) {
+        throw new LoungeQuotaExhaustedError(
+          'Daily registration capacity reached; please try again later',
+        );
+      }
+      dailySignupsByUtcDate.set(todayUtc, currentCount + 1);
       currentUser = {
         uid: input.uid,
         xUserId: input.xUserId,
