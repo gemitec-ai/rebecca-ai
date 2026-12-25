@@ -16,6 +16,7 @@ import { buildSystemPrompt } from '../../core/contextInjector';
 import { logUpstreamWarningOrError } from '../../utils/httpError';
 import { logger } from '../../utils/logger';
 import { sanitizeSupporterName } from './sanitizer';
+import { sanitizeTransactionIdForLog } from './transactionId.utils';
 import { SupportTaskPayload, SupportTaskResult, SupportConfig } from './types';
 
 /** Narrow persistence contract required by {@link SupportTaskUseCase}. */
@@ -60,11 +61,16 @@ export class SupportTaskUseCase {
    */
   async execute(payload: SupportTaskPayload): Promise<SupportTaskResult> {
     const { transactionId } = payload;
-    logger.info('[SupportTaskUseCase] Processing support appreciation task', { transactionId });
+    const logTransactionId = sanitizeTransactionIdForLog(transactionId);
+    logger.info('[SupportTaskUseCase] Processing support appreciation task', {
+      transactionId: logTransactionId,
+    });
 
     const transaction = await this.repository.getSupportTransactionById(transactionId);
     if (!transaction) {
-      logger.warn('[SupportTaskUseCase] Transaction document not found', { transactionId });
+      logger.warn('[SupportTaskUseCase] Transaction document not found', {
+        transactionId: logTransactionId,
+      });
       return {
         status: 'failed',
         transactionId,
@@ -75,7 +81,7 @@ export class SupportTaskUseCase {
     // Idempotency check: Skip if already processed or manually resolved
     if (transaction.status !== 'pending') {
       logger.info('[SupportTaskUseCase] Transaction already processed. Skipping', {
-        transactionId,
+        transactionId: logTransactionId,
         currentStatus: transaction.status,
       });
       return {
@@ -187,7 +193,7 @@ ${safeTimelineSummary || '（特記事項なし）'}
       });
 
       logger.info('[SupportTaskUseCase] Successfully posted support appreciation tweet', {
-        transactionId,
+        transactionId: logTransactionId,
         tweetId: publishResult.tweetId,
         isNameSanitized,
         attachedMedia: publishResult.attachedMedia,
@@ -208,7 +214,7 @@ ${safeTimelineSummary || '（特記事項なし）'}
         error,
         '[SupportTaskUseCase] Upstream warning while posting support appreciation tweet',
         '[SupportTaskUseCase] Failed to post support appreciation tweet',
-        { transactionId },
+        { transactionId: logTransactionId },
       );
 
       await this.repository.updateSupportTransaction(transactionId, {

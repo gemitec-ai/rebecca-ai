@@ -20,6 +20,11 @@ import {
   VerifiedSupportRewardInfo,
 } from '@rebecca/types';
 import { logger } from '../../utils/logger';
+import {
+  deriveSupportTransactionId,
+  maskSessionId,
+  sanitizeTransactionIdForLog,
+} from './transactionId.utils';
 
 const REWARD_TICKET_COOKIE_NAME = '__session';
 const MAX_WINDOW_MINUTES = 30;
@@ -27,17 +32,6 @@ const MAX_WINDOW_MINUTES = 30;
 const SESSION_ID_PATTERN = /^cs_[A-Za-z0-9_]{1,250}$/;
 /** Stripe `expand` list so the paid session carries `payment_intent.created` (authoritative payment time). */
 const PAYMENT_INTENT_EXPAND: string[] = ['payment_intent'];
-
-/**
- * Redacts a Stripe Checkout Session ID before writing to application logs
- * so bearer download tokens cannot be reconstructed by log readers.
- */
-function maskSessionId(sessionId: string): string {
-  if (!sessionId || sessionId.length <= 10) {
-    return '***';
-  }
-  return `${sessionId.slice(0, 6)}...${sessionId.slice(-4)}`;
-}
 
 /**
  * Parses a specific cookie value from the HTTP `Cookie` request header.
@@ -93,7 +87,7 @@ export class PublicSupportController {
   private triggerAppreciationPost(transactionId: string): void {
     this.deps.tasks.enqueueSupportTask({ transactionId }).catch((taskErr) => {
       logger.error('[PublicSupportController] Cloud Tasks enqueue failed for support transaction', taskErr, {
-        transactionId,
+        transactionId: sanitizeTransactionIdForLog(transactionId),
       });
     });
   }
@@ -178,7 +172,7 @@ export class PublicSupportController {
     const creditVisibility = visibilityField?.dropdown?.value === 'hide' ? 'hide' : 'show';
     const amount = session.amount_total ?? 0;
     const { tier, itemLabel } = resolveSupportTierFromAmount(amount);
-    const transactionId = `tx_${session.id.replace('cs_', '').replace('test_', '')}`;
+    const transactionId = deriveSupportTransactionId(session.id);
     const paymentIntentId =
       typeof session.payment_intent === 'string' ? session.payment_intent : session.payment_intent?.id;
 
@@ -292,7 +286,7 @@ export class PublicSupportController {
           if (created) {
             transaction = transactionDoc;
             logger.info('[PublicSupportController] Auto-created support transaction on session verification', {
-              transactionId: transactionDoc.id,
+              transactionId: sanitizeTransactionIdForLog(transactionDoc.id),
             });
 
             this.triggerAppreciationPost(transactionDoc.id);
@@ -505,7 +499,7 @@ export class PublicSupportController {
         if (existingTx) {
           logger.info('[PublicSupportController] Transaction already recorded. Skipping webhook', {
             maskedSessionId: maskSessionId(session.id),
-            transactionId: existingTx.id,
+            transactionId: sanitizeTransactionIdForLog(existingTx.id),
           });
           res.status(200).json({ received: true, status: 'already_processed' });
           return;
@@ -559,7 +553,7 @@ export class PublicSupportController {
           return;
         }
         logger.info('[PublicSupportController] Created support transaction', {
-          transactionId: transactionDoc.id,
+          transactionId: sanitizeTransactionIdForLog(transactionDoc.id),
         });
 
         // Enqueue autonomous appreciation post task via Cloud Tasks

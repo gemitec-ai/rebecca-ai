@@ -30,6 +30,7 @@ jest.mock('../../src/services/xApi', () => {
 });
 
 import { batchTimelineSync, validateAuth, verifyOidcToken } from '../../src/triggers/batchTimelineSync';
+import { getConfig, isDeployedCloudRuntime } from '../../src/config';
 
 describe('validateAuth helper', () => {
   it('should return false if no configured secret is present (fail-closed security)', () => {
@@ -365,5 +366,76 @@ describe('batchTimelineSync HTTP trigger', () => {
     expect(res.status).toHaveBeenCalledWith(500);
     expect(res.jsonData.success).toBe(false);
     expect(res.jsonData.message).toBe('An unexpected error occurred during timeline synchronization.');
+  });
+
+  describe('cloud runtime fail-closed shared-secret downgrade protection', () => {
+    const savedEnv = {
+      NODE_ENV: process.env.NODE_ENV,
+      K_SERVICE: process.env.K_SERVICE,
+      FUNCTION_TARGET: process.env.FUNCTION_TARGET,
+      FUNCTIONS_EMULATOR: process.env.FUNCTIONS_EMULATOR,
+      BATCH_SECRET_KEY: process.env.BATCH_SECRET_KEY,
+    };
+
+    const restoreEnvKey = (key: keyof typeof savedEnv, value: string | undefined): void => {
+      if (value === undefined) {
+        Reflect.deleteProperty(process.env, key);
+      } else {
+        process.env[key] = value;
+      }
+    };
+
+    afterEach(() => {
+      restoreEnvKey('NODE_ENV', savedEnv.NODE_ENV);
+      restoreEnvKey('K_SERVICE', savedEnv.K_SERVICE);
+      restoreEnvKey('FUNCTION_TARGET', savedEnv.FUNCTION_TARGET);
+      restoreEnvKey('FUNCTIONS_EMULATOR', savedEnv.FUNCTIONS_EMULATOR);
+      restoreEnvKey('BATCH_SECRET_KEY', savedEnv.BATCH_SECRET_KEY);
+    });
+
+    it.each([
+      { label: 'K_SERVICE set with non-prod NODE_ENV', env: { NODE_ENV: 'development', K_SERVICE: 'batch-timeline-sync' } },
+      { label: 'staging NODE_ENV', env: { NODE_ENV: 'staging' } },
+      { label: 'FUNCTION_TARGET set without FUNCTIONS_EMULATOR=true', env: { NODE_ENV: 'development', FUNCTION_TARGET: 'batchTimelineSync', FUNCTIONS_EMULATOR: '' } },
+    ])('disables batchSecretKey and rejects x-batch-secret with 401 on $label', async ({ env }) => {
+      delete process.env.K_SERVICE;
+      delete process.env.FUNCTION_TARGET;
+      delete process.env.FUNCTIONS_EMULATOR;
+      process.env.BATCH_SECRET_KEY = 'valid_batch_secret';
+      Object.assign(process.env, env);
+
+      expect(isDeployedCloudRuntime(process.env)).toBe(true);
+      expect(getConfig().batchSecretKey).toBeUndefined();
+
+      const { req, res } = createMockReqRes({
+        method: 'POST',
+        headers: { 'x-batch-secret': 'valid_batch_secret' },
+      });
+      await requestHandler(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(401);
+      expect(mockExecute).not.toHaveBeenCalled();
+    });
+
+    it('still permits local emulator shared-secret auth when FUNCTIONS_EMULATOR=true', async () => {
+      delete process.env.K_SERVICE;
+      process.env.NODE_ENV = 'development';
+      process.env.FUNCTION_TARGET = 'batchTimelineSync';
+      process.env.FUNCTIONS_EMULATOR = 'true';
+      process.env.BATCH_SECRET_KEY = 'valid_batch_secret';
+      mockExecute.mockResolvedValueOnce({ postsSynced: 1, metricsUpdated: 0, errors: [] });
+
+      expect(isDeployedCloudRuntime(process.env)).toBe(false);
+      expect(getConfig().batchSecretKey).toBe('valid_batch_secret');
+
+      const { req, res } = createMockReqRes({
+        method: 'POST',
+        headers: { 'x-batch-secret': 'valid_batch_secret' },
+      });
+      await requestHandler(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(mockExecute).toHaveBeenCalledTimes(1);
+    });
   });
 });

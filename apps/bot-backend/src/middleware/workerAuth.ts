@@ -5,7 +5,7 @@ import { logger } from '../utils/logger';
 
 /**
  * Creates Express middleware authenticating requests to Cloud Tasks worker endpoints
- * via verified Google OIDC token (or local-only shared secret outside production).
+ * via verified Google OIDC token (or local-only shared secret outside deployed cloud runtimes).
  */
 export const createWorkerAuthMiddleware = (
   authConfig: ServerAuthMiddlewareConfig,
@@ -18,6 +18,7 @@ export const createWorkerAuthMiddleware = (
         authConfig.batchSecret,
         'x-worker-secret',
         authConfig.serviceAccountEmail,
+        authConfig.isDeployedCloudRuntime,
       );
 
       if (isAuthenticated) {

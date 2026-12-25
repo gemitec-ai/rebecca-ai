@@ -329,7 +329,7 @@ describe('Supporters Feature Unit Tests', () => {
     it('updateTransaction throws 404 if transaction is missing', async () => {
       repo.getTransactionById.mockResolvedValue(null);
       await expect(useCase.updateTransaction('missing_id', { safeName: 'New' })).rejects.toThrow(
-        'Transaction with ID "missing_id" not found',
+        'Transaction with ID "tx_***" not found',
       );
     });
 
@@ -1117,6 +1117,69 @@ describe('Supporters Feature Unit Tests', () => {
         delete: jest.fn().mockRejectedValueOnce(err),
       });
       await expect(repo.deleteRewardImage('rew_err')).rejects.toThrow('Firestore Error');
+    });
+
+    it('masks legacy reversible tx_live_ transaction IDs across repository, useCase, and controller error paths', async () => {
+      const { logger } = require('../../src/utils/logger') as {
+        logger: { error: jest.Mock; warn: jest.Mock };
+      };
+      const errorSpy = jest.spyOn(logger, 'error').mockImplementation(() => {});
+      const warnSpy = jest.spyOn(logger, 'warn').mockImplementation(() => {});
+      const legacyId = 'tx_live_example_legacy_session_0001';
+      const firestoreErr = new Error('Firestore Error');
+
+      try {
+        mockSupportTransactionsColl.doc.mockReturnValueOnce({
+          get: jest.fn().mockRejectedValueOnce(firestoreErr),
+        });
+        await expect(repo.getTransactionById(legacyId)).rejects.toThrow('Firestore Error');
+
+        mockSupportTransactionsColl.doc.mockReturnValueOnce({
+          set: jest.fn().mockRejectedValueOnce(firestoreErr),
+        });
+        await expect(repo.updateTransaction(legacyId, {})).rejects.toThrow('Firestore Error');
+
+        mockSupportTransactionsColl.doc.mockReturnValueOnce({
+          delete: jest.fn().mockRejectedValueOnce(firestoreErr),
+        });
+        await expect(repo.deleteTransaction(legacyId)).rejects.toThrow('Firestore Error');
+
+        expect(errorSpy).toHaveBeenCalledTimes(3);
+        for (const call of errorSpy.mock.calls) {
+          expect(call[2]).toEqual({ id: 'tx_live_...0001' });
+        }
+
+        const mockRepo = {
+          getTransactionById: jest.fn().mockResolvedValue(null),
+          deleteTransaction: jest.fn(),
+          updateTransaction: jest.fn(),
+        } as unknown as SupportersRepository;
+        const uc = new SupportersUseCase(mockRepo, mockStorage);
+        await expect(uc.deleteTransaction(legacyId)).rejects.toThrow('tx_live_...0001');
+        await expect(uc.updateTransaction(legacyId, {})).rejects.toThrow('tx_live_...0001');
+        await expect(uc.retryTransaction(legacyId)).rejects.toThrow('tx_live_...0001');
+        await expect(uc.manualResolve(legacyId, { tweetText: 'ok' })).rejects.toThrow(
+          'tx_live_...0001',
+        );
+
+        const controller = new SupportersController({
+          deleteTransaction: jest.fn().mockRejectedValueOnce(new HttpError('Not found', 404)),
+        } as unknown as SupportersUseCase);
+        const res = {
+          status: jest.fn().mockReturnThis(),
+          json: jest.fn(),
+        } as unknown as Response;
+        await controller.delete({ params: { id: legacyId } } as unknown as Request, res);
+        expect(res.status).toHaveBeenCalledWith(404);
+        expect(warnSpy).toHaveBeenCalledWith(
+          expect.stringContaining('Failed to delete transaction'),
+          expect.objectContaining({ id: 'tx_live_...0001' }),
+          undefined,
+        );
+      } finally {
+        errorSpy.mockRestore();
+        warnSpy.mockRestore();
+      }
     });
   });
 });
