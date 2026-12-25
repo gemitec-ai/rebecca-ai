@@ -76,7 +76,7 @@ export class SupportersController {
       const id = String(req.params.id);
       const result = await this.useCase.getTransactionById(id);
       if (!result) {
-        res.status(404).json({ error: `Transaction ${id} not found` });
+        res.status(404).json({ error: `Transaction ${sanitizeTransactionIdForLog(id)} not found` });
         return;
       }
       res.status(200).json(result);

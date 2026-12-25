@@ -727,6 +727,12 @@ describe('Supporters Feature Unit Tests', () => {
       useCase.getTransactionById.mockResolvedValueOnce(null);
       await controller.getById(req as Request, res as Response);
       expect(statusMock).toHaveBeenCalledWith(404);
+      expect(jsonMock).toHaveBeenCalledWith({ error: 'Transaction tx_*** not found' });
+
+      req.params = { id: 'tx_live_example_legacy_session_0001' };
+      useCase.getTransactionById.mockResolvedValueOnce(null);
+      await controller.getById(req as Request, res as Response);
+      expect(jsonMock).toHaveBeenCalledWith({ error: 'Transaction tx_live_...0001 not found' });
     });
 
     it('update returns 200 with updated transaction', async () => {
