@@ -1,5 +1,8 @@
-import { formatTimeContextPeriodLabel, resolveTimeContextPeriod } from '@rebecca/prompt';
-import { getZonedDateParts } from '../../../src/utils/time';
+import {
+  formatTimeContextPeriodLabel,
+  getZonedDateParts,
+  resolveTimeContextPeriod,
+} from '@rebecca/prompt';
 import { SoliloquyUseCase } from '../../../src/features/soliloquy/usecase';
 import { SoliloquyController } from '../../../src/features/soliloquy/controller';
 import { getValidatedTimezone } from '../../../src/config';
@@ -13,9 +16,9 @@ describe('Soliloquy Unit Tests', () => {
   beforeEach(() => {
     deps = createMockDeps();
     useCase = new SoliloquyUseCase(deps, { timezone: 'Asia/Tokyo' });
-    (deps.firestore.getTimelineSummary as jest.Mock).mockResolvedValue('Recent timeline events');
-    (deps.firestore.getExtendedPrompt as jest.Mock).mockResolvedValue('User loves coffee');
-    (deps.gemini.generateStructuredTimelinePostWithIllustration as jest.Mock).mockResolvedValue({
+    (deps.timelineRepo.getTimelineSummary as jest.Mock).mockResolvedValue('Recent timeline events');
+    (deps.timelineRepo.getExtendedPrompt as jest.Mock).mockResolvedValue('User loves coffee');
+    (deps.geminiDialogue.generateStructuredTimelinePostWithIllustration as jest.Mock).mockResolvedValue({
       thought: '今日も頑張るマスターを応援したいな',
       reply: '今日も無理せずファイトよ♡',
     });
@@ -53,7 +56,7 @@ describe('Soliloquy Unit Tests', () => {
 
   describe('SoliloquyUseCase', () => {
     it('should generate and publish soliloquy post successfully', async () => {
-      (deps.firestore.getRecentTimelinePosts as jest.Mock).mockResolvedValue([
+      (deps.timelineRepo.getRecentTimelinePosts as jest.Mock).mockResolvedValue([
         { text: '過去の独り言1', thought: '過去の本音1', timestamp: '2026-09-13T03:00:00Z' },
       ]);
 
@@ -62,37 +65,37 @@ describe('Soliloquy Unit Tests', () => {
       expect(result.status).toBe('success');
       expect(result.post).toContain('今日も無理せずファイトよ♡');
       expect(result.post).toContain('#全肯定AIレベッカ');
-      expect(deps.firestore.getRecentTimelinePosts).toHaveBeenCalledWith({
+      expect(deps.timelineRepo.getRecentTimelinePosts).toHaveBeenCalledWith({
         limit: 4,
         postType: 'soliloquy',
       });
-      expect(deps.gemini.generateEmbedding).toHaveBeenCalled();
-      expect(deps.gemini.generateStructuredTimelinePostWithIllustration).toHaveBeenCalledWith(
+      expect(deps.geminiEmbedding.generateEmbedding).toHaveBeenCalled();
+      expect(deps.geminiDialogue.generateStructuredTimelinePostWithIllustration).toHaveBeenCalledWith(
         expect.any(String),
         expect.stringContaining('【現在の時間帯】'),
         expect.any(Function),
       );
-      expect(deps.gemini.generateStructuredTimelinePostWithIllustration).toHaveBeenCalledWith(
+      expect(deps.geminiDialogue.generateStructuredTimelinePostWithIllustration).toHaveBeenCalledWith(
         expect.any(String),
         expect.stringContaining('【直近のタイムライン要約】'),
         expect.any(Function),
       );
-      expect(deps.gemini.generateStructuredTimelinePostWithIllustration).toHaveBeenCalledWith(
+      expect(deps.geminiDialogue.generateStructuredTimelinePostWithIllustration).toHaveBeenCalledWith(
         expect.any(String),
         expect.stringContaining('【拡張ペルソナ・近況】'),
         expect.any(Function),
       );
-      expect(deps.gemini.generateStructuredTimelinePostWithIllustration).toHaveBeenCalledWith(
+      expect(deps.geminiDialogue.generateStructuredTimelinePostWithIllustration).toHaveBeenCalledWith(
         expect.any(String),
         expect.stringContaining('過去の独り言1 (内心: 過去の本音1)'),
         expect.any(Function),
       );
-      expect(deps.gemini.generateStructuredTimelinePostWithIllustration).toHaveBeenCalledWith(
+      expect(deps.geminiDialogue.generateStructuredTimelinePostWithIllustration).toHaveBeenCalledWith(
         expect.any(String),
         expect.stringContaining('【話題の多様性と非反復】'),
         expect.any(Function),
       );
-      expect(deps.gemini.generateStructuredTimelinePostWithIllustration).toHaveBeenCalledWith(
+      expect(deps.geminiDialogue.generateStructuredTimelinePostWithIllustration).toHaveBeenCalledWith(
         expect.any(String),
         expect.stringContaining('find_illustration'),
         expect.any(Function),
@@ -101,7 +104,7 @@ describe('Soliloquy Unit Tests', () => {
         expect.stringContaining('#全肯定AIレベッカ'),
         { mediaIds: [] },
       );
-      expect(deps.firestore.saveTimelinePost).toHaveBeenCalledWith(
+      expect(deps.timelineRepo.saveTimelinePost).toHaveBeenCalledWith(
         expect.objectContaining({
           text: expect.stringContaining('#全肯定AIレベッカ'),
           postType: 'soliloquy',
@@ -112,7 +115,7 @@ describe('Soliloquy Unit Tests', () => {
     });
 
     it('should propagate error when gemini generation fails', async () => {
-      (deps.gemini.generateStructuredTimelinePostWithIllustration as jest.Mock).mockRejectedValue(
+      (deps.geminiDialogue.generateStructuredTimelinePostWithIllustration as jest.Mock).mockRejectedValue(
         new Error('Gemini API returned structured response with empty reply'),
       );
 

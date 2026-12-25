@@ -1,83 +1,158 @@
 import request from 'supertest';
-import * as firestore from '../../src/services/firestore';
-import * as geminiModule from '../../src/services/gemini';
+import config, { type BotRuntimeConfig } from '../../src/config';
 import * as xApiModule from '../../src/services/xApi';
-const gemini = geminiModule as any;
-const xApi = xApiModule as any;
-import * as tasks from '../../src/services/tasks';
+import * as tasksModule from '../../src/services/tasks';
 import { createApp } from '../../src/index';
+
+interface MockedFirestoreModule {
+    __repos: {
+        userRepo: Record<string, jest.Mock>;
+        timelineRepo: Record<string, jest.Mock>;
+        assetRepo: Record<string, jest.Mock>;
+        socialRepo: Record<string, jest.Mock>;
+        supportRepo: Record<string, jest.Mock>;
+    };
+}
+
+interface MockedGeminiModule {
+    __services: {
+        geminiDialogue: Record<string, jest.Mock>;
+        geminiMemory: Record<string, jest.Mock>;
+        geminiEmbedding: Record<string, jest.Mock>;
+    };
+}
+
+const { userRepo, timelineRepo, assetRepo, socialRepo, supportRepo } = (
+    jest.requireMock('../../src/services/firestore') as MockedFirestoreModule
+).__repos;
+const { geminiDialogue, geminiMemory, geminiEmbedding } = (
+    jest.requireMock('../../src/services/gemini') as MockedGeminiModule
+).__services;
+
+/** Flat view over the ISP repository mocks (same `jest.fn` references) so assertions stay concise. */
+const firestore = { ...userRepo, ...timelineRepo, ...assetRepo, ...socialRepo, ...supportRepo };
+/** Flat view over the ISP Gemini service mocks (same `jest.fn` references). */
+const gemini = { ...geminiDialogue, ...geminiMemory, ...geminiEmbedding };
+const xApi = xApiModule as any;
+const tasks = tasksModule as any;
+
+/**
+ * Explicit runtime configuration for the composition root, so integration tests
+ * never mutate the process-wide `config` singleton.
+ * `workerUrl` is unset to run in secret-only auth mode (Cloud Scheduler OIDC tokens are unavailable locally).
+ */
+const testRuntimeConfig: BotRuntimeConfig = {
+    ...config,
+    batchSecret: 'test_secret',
+    gcp: { ...config.gcp, workerUrl: undefined },
+    xApi: { ...config.xApi, myUserId: 'test_my_user_id', targetListId: 'test_target_list_id' },
+};
 
 let app: any;
 
-
-// Mock dependencies
-jest.mock('../../src/services/firestore', () => ({
-    getUserDoc: jest.fn().mockResolvedValue({ episodicBuffer: [], coreProfile: {} }),
-    updateUserDoc: jest.fn().mockResolvedValue(undefined),
-    updateCoreProfile: jest.fn().mockResolvedValue(undefined),
-    appendEpisodicBuffer: jest.fn().mockResolvedValue(undefined),
-    checkAndConsumeRateLimit: jest.fn().mockResolvedValue({ allowed: true }),
-    getAllUsers: jest.fn().mockResolvedValue([]),
-    getRecentTimelinePosts: jest.fn().mockResolvedValue([]),
-    getRecentConversationLogs: jest.fn().mockResolvedValue([]),
-    saveExtendedPrompt: jest.fn().mockResolvedValue(undefined),
-    saveTimelineSummary: jest.fn().mockResolvedValue(undefined),
-    hasProcessedFollower: jest.fn().mockResolvedValue(false),
-    markFollowerProcessed: jest.fn().mockResolvedValue(undefined),
-    getFailedFollowers: jest.fn().mockResolvedValue([]),
-    updateFollowerListStatus: jest.fn().mockResolvedValue(undefined),
-    getProcessedFollowersCount: jest.fn().mockResolvedValue(0),
-    updateTotalFollowers: jest.fn().mockResolvedValue(undefined),
-    getLastListInteraction: jest.fn().mockResolvedValue(null),
-    getAllListInteractions: jest.fn().mockResolvedValue(new Map()),
-    updateLastListInteraction: jest.fn().mockResolvedValue(undefined),
-    getListMembersFromCache: jest.fn().mockResolvedValue([]),
-    hasProcessedMention: jest.fn().mockResolvedValue(false),
-    markMentionProcessed: jest.fn().mockResolvedValue(undefined),
-    getExtendedPrompt: jest.fn().mockResolvedValue(''),
-    getTimelineSummary: jest.fn().mockResolvedValue(''),
-    saveRawConversationLog: jest.fn().mockResolvedValue(undefined),
-    findRagMemories: jest.fn().mockResolvedValue([]),
-    saveRagMemory: jest.fn().mockResolvedValue(undefined),
-    getLastMentionId: jest.fn().mockResolvedValue(undefined),
-    setLastMentionId: jest.fn().mockResolvedValue(undefined),
-    findImagesByVector: jest.fn().mockResolvedValue([]),
-    saveTimelinePost: jest.fn().mockResolvedValue(undefined),
-    updateImageLastUsed: jest.fn().mockResolvedValue(undefined),
-    getRecentNewsEmbeddings: jest.fn().mockResolvedValue([]),
-    getActiveCampaign: jest.fn().mockResolvedValue(null),
-    getCampaignById: jest.fn().mockResolvedValue(null),
-    updateCampaign: jest.fn().mockResolvedValue(undefined),
-}));
+jest.mock('../../src/services/firestore', () => {
+    const userRepo = {
+        getUserDoc: jest.fn().mockResolvedValue({ episodicBuffer: [], coreProfile: {} }),
+        updateUserDoc: jest.fn().mockResolvedValue(undefined),
+        updateCoreProfile: jest.fn().mockResolvedValue(undefined),
+        appendEpisodicBuffer: jest.fn().mockResolvedValue(undefined),
+        checkAndConsumeRateLimit: jest.fn().mockResolvedValue({ allowed: true }),
+        getAllUsers: jest.fn().mockResolvedValue([]),
+        getRecentConversationLogs: jest.fn().mockResolvedValue([]),
+        saveRawConversationLog: jest.fn().mockResolvedValue(undefined),
+    };
+    const timelineRepo = {
+        getRecentTimelinePosts: jest.fn().mockResolvedValue([]),
+        saveExtendedPrompt: jest.fn().mockResolvedValue(undefined),
+        saveTimelineSummary: jest.fn().mockResolvedValue(undefined),
+        getExtendedPrompt: jest.fn().mockResolvedValue(''),
+        getTimelineSummary: jest.fn().mockResolvedValue(''),
+        saveTimelinePost: jest.fn().mockResolvedValue(undefined),
+        getRecentNewsEmbeddings: jest.fn().mockResolvedValue([]),
+        getTimelinePostByTweetId: jest.fn().mockResolvedValue(null),
+        getLatestPendingPoll: jest.fn().mockResolvedValue(null),
+        updateTimelinePost: jest.fn().mockResolvedValue(undefined),
+    };
+    const assetRepo = {
+        findRagMemories: jest.fn().mockResolvedValue([]),
+        saveRagMemory: jest.fn().mockResolvedValue(undefined),
+        findImagesByVector: jest.fn().mockResolvedValue([]),
+        updateImageLastUsed: jest.fn().mockResolvedValue(undefined),
+        getImageByHash: jest.fn().mockResolvedValue(null),
+        saveImageMetadata: jest.fn().mockResolvedValue(undefined),
+    };
+    const socialRepo = {
+        hasProcessedFollower: jest.fn().mockResolvedValue(false),
+        markFollowerProcessed: jest.fn().mockResolvedValue(undefined),
+        getFailedFollowers: jest.fn().mockResolvedValue([]),
+        updateFollowerListStatus: jest.fn().mockResolvedValue(undefined),
+        getProcessedFollowersCount: jest.fn().mockResolvedValue(0),
+        updateTotalFollowers: jest.fn().mockResolvedValue(undefined),
+        getLastListInteraction: jest.fn().mockResolvedValue(null),
+        getAllListInteractions: jest.fn().mockResolvedValue(new Map()),
+        updateLastListInteraction: jest.fn().mockResolvedValue(undefined),
+        getListMembersFromCache: jest.fn().mockResolvedValue([]),
+        hasProcessedMention: jest.fn().mockResolvedValue(false),
+        markMentionProcessed: jest.fn().mockResolvedValue(undefined),
+        getLastMentionId: jest.fn().mockResolvedValue(undefined),
+        setLastMentionId: jest.fn().mockResolvedValue(undefined),
+        getActiveCampaign: jest.fn().mockResolvedValue(null),
+        getScheduledCampaignDueToday: jest.fn().mockResolvedValue(null),
+        getCampaignById: jest.fn().mockResolvedValue(null),
+        updateCampaign: jest.fn().mockResolvedValue(undefined),
+    };
+    const supportRepo = {
+        getSupportTransactionById: jest.fn().mockResolvedValue(null),
+        getSupportTransactionBySessionId: jest.fn().mockResolvedValue(null),
+        createSupportTransaction: jest.fn().mockResolvedValue(true),
+        updateSupportTransaction: jest.fn().mockResolvedValue(undefined),
+        getActiveRewardImage: jest.fn().mockResolvedValue(null),
+        getRewardImageById: jest.fn().mockResolvedValue(null),
+        incrementRewardImageDistributedCount: jest.fn().mockResolvedValue(undefined),
+        getPublicSupporters: jest.fn().mockResolvedValue({ credits: [], total: 0, page: 1, limit: 120, totalPages: 1 }),
+    };
+    const repos = { userRepo, timelineRepo, assetRepo, socialRepo, supportRepo };
+    return {
+        __repos: repos,
+        createFirestoreRepositories: jest.fn(() => ({ ...repos })),
+    };
+});
 
 jest.mock('../../src/services/gemini', () => {
-    const mock = {
+    const geminiDialogue = {
         generateStructuredReply: jest.fn().mockResolvedValue({
             detectedLanguage: 'ja',
             thought: '内省モック',
             reply: 'Mock AI Reply',
         }),
-        generateEmbedding: jest.fn().mockResolvedValue([0.1, 0.2, 0.3]),
         generateStructuredNewsPost: jest.fn().mockResolvedValue({
             selectedTitle: 'Test News Headline',
             thought: 'ニュース思考',
             reply: 'Mock News Post',
         }),
+        generateStructuredPollPost: jest.fn(),
+        generateStructuredSupportPost: jest.fn(),
         generateStructuredTimelinePost: jest.fn().mockResolvedValue({ thought: '独り言思考', reply: 'Mock Soliloquy Post' }),
         generateStructuredTimelinePostWithIllustration: jest.fn().mockResolvedValue({
             thought: '独り言思考',
             reply: 'Mock Soliloquy Post',
         }),
+    };
+    const geminiMemory = {
         analyzeUserProfile: jest.fn().mockResolvedValue({ attributes: ['test'] }),
         generateEvolutionPrompt: jest.fn().mockResolvedValue('Mock Prompt'),
         auditEvolutionPrompt: jest.fn().mockResolvedValue({ pass: true }),
         generateTimelineSummary: jest.fn().mockResolvedValue('Mock Summary'),
         generateDreaming: jest.fn().mockResolvedValue({}),
+    };
+    const geminiEmbedding = {
+        generateEmbedding: jest.fn().mockResolvedValue([0.1, 0.2, 0.3]),
+        generateMultimodalEmbedding: jest.fn().mockResolvedValue([]),
         analyzeImageCaption: jest.fn().mockResolvedValue('Mock image caption'),
     };
     return {
-        ...mock,
-        GeminiService: jest.fn().mockImplementation(() => mock),
+        __services: { geminiDialogue, geminiMemory, geminiEmbedding },
+        createGeminiServices: jest.fn(() => ({ geminiDialogue, geminiMemory, geminiEmbedding })),
     };
 });
 
@@ -100,9 +175,16 @@ jest.mock('../../src/services/xApi', () => {
     };
 });
 
-jest.mock('../../src/services/tasks', () => ({
-    enqueueReplyTask: jest.fn().mockResolvedValue({ name: 'mock_task' }),
-}));
+jest.mock('../../src/services/tasks', () => {
+    const mock = {
+        enqueueReplyTask: jest.fn().mockResolvedValue({ name: 'mock_task' }),
+        enqueueSupportTask: jest.fn().mockResolvedValue({ name: 'mock_support_task' }),
+    };
+    return {
+        ...mock,
+        CloudTasksService: jest.fn().mockImplementation(() => mock),
+    };
+});
 
 const mockGetNews = jest.fn().mockResolvedValue([
     { title: 'Test News Headline', summary: 'Test News Summary', category: '最新テクノロジー・IT' },
@@ -116,14 +198,7 @@ jest.mock('../../src/features/news/providers/geminiSearch', () => ({
 
 describe('Integration Tests', () => {
     beforeAll(() => {
-        require('../../src/config').default.batchSecret = 'test_secret';
-        // Disable workerUrl so integration tests run in secret-only auth mode.
-        // In this mode the shared secret is sufficient, which matches a local/test
-        // environment where Cloud Scheduler OIDC tokens are not available.
-        require('../../src/config').default.gcp.workerUrl = undefined;
-        require('../../src/config').default.xApi.myUserId = 'test_my_user_id';
-        require('../../src/config').default.xApi.targetListId = 'test_target_list_id';
-        app = createApp();
+        app = createApp(undefined, testRuntimeConfig);
     });
 
     beforeEach(() => {
@@ -132,9 +207,6 @@ describe('Integration Tests', () => {
     });
 
     describe('GET /batch/mentions', () => {
-        beforeEach(() => {
-            require('../../src/config').default.batchSecret = 'test_secret';
-        });
 
         it('should fetch mentions and enqueue tasks', async () => {
             (xApi.getMentions as jest.Mock).mockResolvedValueOnce({
@@ -397,9 +469,6 @@ describe('Integration Tests', () => {
     });
 
     describe('GET /batch/self-reflection', () => {
-        beforeEach(() => {
-            require('../../src/config').default.batchSecret = 'test_secret';
-        });
         it('should process self-reflection successfully', async () => {
             (firestore.getRecentTimelinePosts as jest.Mock).mockResolvedValueOnce([{ text: 'post 1' }, { text: 'post 2' }]);
             (gemini.generateTimelineSummary as jest.Mock).mockResolvedValueOnce('New Timeline Summary');
@@ -414,9 +483,6 @@ describe('Integration Tests', () => {
     });
 
     describe('GET /batch/dreaming', () => {
-        beforeEach(() => {
-            require('../../src/config').default.batchSecret = 'test_secret';
-        });
         it('should process dreaming successfully', async () => {
             (firestore.getAllUsers as jest.Mock).mockResolvedValueOnce([{ id: 'user1', episodicBuffer: ['test memory'], coreProfile: {} }]);
             (gemini.generateDreaming as jest.Mock).mockResolvedValueOnce({ preferences: ['test'] });
@@ -431,9 +497,6 @@ describe('Integration Tests', () => {
     });
 
     describe('GET /batch/evolution', () => {
-        beforeEach(() => {
-            require('../../src/config').default.batchSecret = 'test_secret';
-        });
         it('should process evolution successfully when audit passes', async () => {
             (firestore.getRecentConversationLogs as jest.Mock).mockResolvedValueOnce([{ userText: 'hello', aiText: 'hi' }]);
             (gemini.generateEvolutionPrompt as jest.Mock).mockResolvedValueOnce('New Prompt');
@@ -450,9 +513,6 @@ describe('Integration Tests', () => {
     });
 
     describe('GET /batch/news-post', () => {
-        beforeEach(() => {
-            require('../../src/config').default.batchSecret = 'test_secret';
-        });
         it('should process news-post successfully', async () => {
             (gemini.generateStructuredNewsPost as jest.Mock).mockResolvedValueOnce({
                 selectedTitle: 'Test News Headline',
@@ -497,9 +557,6 @@ describe('Integration Tests', () => {
     });
 
     describe('GET /batch/soliloquy-post', () => {
-        beforeEach(() => {
-            require('../../src/config').default.batchSecret = 'test_secret';
-        });
         it('should process soliloquy-post successfully', async () => {
             (gemini.generateStructuredTimelinePostWithIllustration as jest.Mock).mockResolvedValueOnce({
                 thought: '独り言思考',
@@ -530,11 +587,6 @@ describe('Integration Tests', () => {
     });
 
     describe('GET /batch/stealth-onboarding', () => {
-        beforeEach(() => {
-            require('../../src/config').default.batchSecret = 'test_secret';
-            require('../../src/config').default.xApi.myUserId = 'test_my_user_id';
-            require('../../src/config').default.xApi.targetListId = 'test_target_list_id';
-        });
         it('should process stealth onboarding successfully', async () => {
             (xApi.getFollowers as jest.Mock).mockResolvedValueOnce({ data: [{ id: 'follower_1', username: 'test', description: 'bio' }] });
             (firestore.hasProcessedFollower as jest.Mock).mockResolvedValueOnce(false);
@@ -549,10 +601,6 @@ describe('Integration Tests', () => {
     });
 
     describe('GET /batch/random-engagement', () => {
-        beforeEach(() => {
-            require('../../src/config').default.batchSecret = 'test_secret';
-            require('../../src/config').default.xApi.myUserId = 'test_my_user_id';
-        });
         it('should process random engagement successfully', async () => {
             (firestore.getListMembersFromCache as jest.Mock).mockResolvedValueOnce([{ id: 'target_1' }]);
             (gemini.generateStructuredReply as jest.Mock).mockResolvedValueOnce({

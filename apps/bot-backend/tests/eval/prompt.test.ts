@@ -7,7 +7,7 @@ try {
     // Ignore if already set or not applicable
 }
 import { GoogleGenAI, Type } from '@google/genai';
-import { GeminiService } from '../../src/services/gemini';
+import { createGeminiServices } from '../../src/services/gemini';
 import { buildBotReplyPlatformGuidelines } from '../../src/core/channelPrompts';
 import { buildSystemPrompt } from '../../src/core/contextInjector';
 import { getActivePersona } from '@rebecca/persona';
@@ -19,7 +19,10 @@ const hasApiKey = Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_K
 const ai = hasApiKey ? new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY! }) : null;
 const JUDGE_MODEL = process.env.JUDGE_MODEL || config.gemini.judgeModel || 'gemini-3.1-flash-lite';
 const persona = getActivePersona(config.persona.activeId);
-const gemini = new GeminiService(config.gemini);
+const { geminiDialogue, geminiEmbedding } = createGeminiServices({
+    ...config.gemini,
+    appTimezone: config.appTimezone,
+});
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -147,14 +150,15 @@ runEval('LLM as a Judge: Prompt Evaluation', () => {
             persona,
             promptContext: 'reply',
             lang: promptLang,
-            gemini,
+            gemini: geminiEmbedding,
             anchoringContext: [tc.input],
             includeTemporalContext: true,
+            timezone: config.appTimezone,
             userData,
             platformGuidelines: buildBotReplyPlatformGuidelines(promptLang),
         });
         const structured = await retryAsync(() =>
-            gemini.generateStructuredReply({
+            geminiDialogue.generateStructuredReply({
                 systemInstruction: systemPrompt,
                 history: [],
                 userInput: tc.input,

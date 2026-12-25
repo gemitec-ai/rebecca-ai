@@ -21,14 +21,14 @@ describe('createBotIllustrationLookup', () => {
       { id: 'img_1', url: 'gs://bucket/1.png', caption: '屋外カフェ', lastUsedAt: null, useCount: 0 },
       { id: 'img_2', url: 'gs://bucket/2.png', caption: 'テラス席', lastUsedAt: null, useCount: 1 },
     ];
-    (deps.gemini.generateEmbedding as jest.Mock).mockResolvedValueOnce([0.1, 0.2, 0.3]);
-    (deps.firestore.findImagesByVector as jest.Mock).mockResolvedValueOnce(candidates);
+    (deps.geminiEmbedding.generateEmbedding as jest.Mock).mockResolvedValueOnce([0.1, 0.2, 0.3]);
+    (deps.assetRepo.findImagesByVector as jest.Mock).mockResolvedValueOnce(candidates);
 
     const lookup = createBotIllustrationLookup(deps);
     const result = await lookup('  屋外カフェでリラックス  ');
 
-    expect(deps.gemini.generateEmbedding).toHaveBeenCalledWith('屋外カフェでリラックス');
-    expect(deps.firestore.findImagesByVector).toHaveBeenCalledWith(
+    expect(deps.geminiEmbedding.generateEmbedding).toHaveBeenCalledWith('屋外カフェでリラックス');
+    expect(deps.assetRepo.findImagesByVector).toHaveBeenCalledWith(
       [0.1, 0.2, 0.3],
       undefined,
       BOT_ILLUSTRATION_CANDIDATE_LIMIT,
@@ -41,17 +41,17 @@ describe('createBotIllustrationLookup', () => {
     const lookup = createBotIllustrationLookup(deps);
 
     expect(await lookup('   ')).toEqual([]);
-    expect(deps.gemini.generateEmbedding).not.toHaveBeenCalled();
-    expect(deps.firestore.findImagesByVector).not.toHaveBeenCalled();
+    expect(deps.geminiEmbedding.generateEmbedding).not.toHaveBeenCalled();
+    expect(deps.assetRepo.findImagesByVector).not.toHaveBeenCalled();
   });
 
   it('returns empty array and warns when embedding generation returns empty vector', async () => {
     const deps = createMockDeps();
-    (deps.gemini.generateEmbedding as jest.Mock).mockResolvedValueOnce([]);
+    (deps.geminiEmbedding.generateEmbedding as jest.Mock).mockResolvedValueOnce([]);
 
     const lookup = createBotIllustrationLookup(deps);
     expect(await lookup('星空の屋上')).toEqual([]);
-    expect(deps.firestore.findImagesByVector).not.toHaveBeenCalled();
+    expect(deps.assetRepo.findImagesByVector).not.toHaveBeenCalled();
     expect(logger.warn).toHaveBeenCalledWith(
       expect.stringContaining('Empty embedding for sceneQuery'),
     );
@@ -59,8 +59,8 @@ describe('createBotIllustrationLookup', () => {
 
   it('returns empty array when Firestore vector search finds no matching candidates', async () => {
     const deps = createMockDeps();
-    (deps.gemini.generateEmbedding as jest.Mock).mockResolvedValueOnce([0.2, 0.3]);
-    (deps.firestore.findImagesByVector as jest.Mock).mockResolvedValueOnce([]);
+    (deps.geminiEmbedding.generateEmbedding as jest.Mock).mockResolvedValueOnce([0.2, 0.3]);
+    (deps.assetRepo.findImagesByVector as jest.Mock).mockResolvedValueOnce([]);
 
     const lookup = createBotIllustrationLookup(deps);
     expect(await lookup('雪景色')).toEqual([]);
@@ -69,7 +69,7 @@ describe('createBotIllustrationLookup', () => {
 
   it('isolates upstream 429 warning cleanly with structured WARNING context and returns empty array', async () => {
     const deps = createMockDeps();
-    (deps.gemini.generateEmbedding as jest.Mock).mockRejectedValueOnce({
+    (deps.geminiEmbedding.generateEmbedding as jest.Mock).mockRejectedValueOnce({
       status: 429,
       message: 'Quota exceeded\nretry later',
     });
@@ -84,8 +84,8 @@ describe('createBotIllustrationLookup', () => {
 
   it('isolates upstream 5xx error cleanly as WARNING and returns empty array', async () => {
     const deps = createMockDeps();
-    (deps.gemini.generateEmbedding as jest.Mock).mockResolvedValueOnce([0.4, 0.5]);
-    (deps.firestore.findImagesByVector as jest.Mock).mockRejectedValueOnce({
+    (deps.geminiEmbedding.generateEmbedding as jest.Mock).mockResolvedValueOnce([0.4, 0.5]);
+    (deps.assetRepo.findImagesByVector as jest.Mock).mockRejectedValueOnce({
       status: 503,
       message: 'Service unavailable',
     });
@@ -100,8 +100,8 @@ describe('createBotIllustrationLookup', () => {
 
   it('isolates unexpected Firestore error cleanly as WARNING and returns empty array', async () => {
     const deps = createMockDeps();
-    (deps.gemini.generateEmbedding as jest.Mock).mockResolvedValueOnce([0.4, 0.5]);
-    (deps.firestore.findImagesByVector as jest.Mock).mockRejectedValueOnce(
+    (deps.geminiEmbedding.generateEmbedding as jest.Mock).mockResolvedValueOnce([0.4, 0.5]);
+    (deps.assetRepo.findImagesByVector as jest.Mock).mockRejectedValueOnce(
       new Error('Firestore temporarily unavailable'),
     );
 

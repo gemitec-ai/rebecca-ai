@@ -6,13 +6,13 @@ import { SoliloquyController } from '../../src/features/soliloquy/controller';
 import { ProactiveAnniversaryController } from '../../src/features/anniversary/controller';
 import { RandomEngagementController } from '../../src/features/engagement/controller';
 import { ReplyTaskUseCase } from '../../src/features/reply/usecase';
-import { createMockDeps } from './core/testUtils';
+import { createMockDeps, DEFAULT_TEST_RATE_LIMITS } from './core/testUtils';
 import { CampaignDoc } from '@rebecca/types';
 import { Request, Response } from 'express';
-import { getZonedDateParts } from '../../src/utils/time';
+import { getZonedDateParts } from '@rebecca/prompt';
 
-jest.mock('../../src/utils/time', () => {
-  const actual = jest.requireActual('../../src/utils/time');
+jest.mock('@rebecca/prompt', () => {
+  const actual = jest.requireActual('@rebecca/prompt');
   return {
     ...actual,
     getZonedDateParts: jest.fn(),
@@ -107,34 +107,34 @@ describe('Campaign Narrative Event Engine Unit Tests', () => {
 
   describe('CampaignGuard', () => {
     it('should not suppress when no campaign is active', async () => {
-      (deps.firestore.getActiveCampaign as jest.Mock).mockResolvedValue(null);
-      const guard = new CampaignGuard(deps.firestore);
+      (deps.socialRepo.getActiveCampaign as jest.Mock).mockResolvedValue(null);
+      const guard = new CampaignGuard(deps.socialRepo);
       const res = await guard.shouldSuppressRoutinePost();
       expect(res.shouldSuppress).toBe(false);
       expect(res.campaign).toBeUndefined();
     });
 
     it('should not suppress when active campaign is paused', async () => {
-      (deps.firestore.getActiveCampaign as jest.Mock).mockResolvedValue({
+      (deps.socialRepo.getActiveCampaign as jest.Mock).mockResolvedValue({
         ...mockActiveCampaign,
         isPaused: true,
       });
-      const guard = new CampaignGuard(deps.firestore);
+      const guard = new CampaignGuard(deps.socialRepo);
       const res = await guard.shouldSuppressRoutinePost();
       expect(res.shouldSuppress).toBe(false);
     });
 
     it('should suppress routine post when active campaign is unpaused', async () => {
-      (deps.firestore.getActiveCampaign as jest.Mock).mockResolvedValue(mockActiveCampaign);
-      const guard = new CampaignGuard(deps.firestore);
+      (deps.socialRepo.getActiveCampaign as jest.Mock).mockResolvedValue(mockActiveCampaign);
+      const guard = new CampaignGuard(deps.socialRepo);
       const res = await guard.shouldSuppressRoutinePost();
       expect(res.shouldSuppress).toBe(true);
       expect(res.campaign?.id).toBe('camp_hawaii_1');
     });
 
     it('Fail-Loudly: should re-raise database errors so Cloud Scheduler can retry', async () => {
-      (deps.firestore.getActiveCampaign as jest.Mock).mockRejectedValue(new Error('Firestore gRPC timeout'));
-      const guard = new CampaignGuard(deps.firestore);
+      (deps.socialRepo.getActiveCampaign as jest.Mock).mockRejectedValue(new Error('Firestore gRPC timeout'));
+      const guard = new CampaignGuard(deps.socialRepo);
       await expect(guard.shouldSuppressRoutinePost()).rejects.toThrow('Firestore gRPC timeout');
     });
   });
@@ -151,8 +151,8 @@ describe('Campaign Narrative Event Engine Unit Tests', () => {
     });
 
     it('ProactiveNewsController should return 200 suppressed_by_campaign when campaign is active', async () => {
-      (deps.firestore.getActiveCampaign as jest.Mock).mockResolvedValue(mockActiveCampaign);
-      const guard = new CampaignGuard(deps.firestore);
+      (deps.socialRepo.getActiveCampaign as jest.Mock).mockResolvedValue(mockActiveCampaign);
+      const guard = new CampaignGuard(deps.socialRepo);
       const mockNewsUseCase = { execute: jest.fn() } as any;
       const mockSoliloquyUseCase = { execute: jest.fn() } as any;
       const controller = new ProactiveNewsController(mockNewsUseCase, mockSoliloquyUseCase, guard);
@@ -169,8 +169,8 @@ describe('Campaign Narrative Event Engine Unit Tests', () => {
     });
 
     it('SoliloquyController should return 200 suppressed_by_campaign when campaign is active', async () => {
-      (deps.firestore.getActiveCampaign as jest.Mock).mockResolvedValue(mockActiveCampaign);
-      const guard = new CampaignGuard(deps.firestore);
+      (deps.socialRepo.getActiveCampaign as jest.Mock).mockResolvedValue(mockActiveCampaign);
+      const guard = new CampaignGuard(deps.socialRepo);
       const mockSoliloquyUseCase = { execute: jest.fn() } as any;
       const controller = new SoliloquyController(mockSoliloquyUseCase, guard);
 
@@ -185,8 +185,8 @@ describe('Campaign Narrative Event Engine Unit Tests', () => {
     });
 
     it('ProactiveAnniversaryController should return 200 suppressed_by_campaign when campaign is active', async () => {
-      (deps.firestore.getActiveCampaign as jest.Mock).mockResolvedValue(mockActiveCampaign);
-      const guard = new CampaignGuard(deps.firestore);
+      (deps.socialRepo.getActiveCampaign as jest.Mock).mockResolvedValue(mockActiveCampaign);
+      const guard = new CampaignGuard(deps.socialRepo);
       const mockAnniversaryUseCase = { execute: jest.fn() } as any;
       const mockSoliloquyUseCase = { execute: jest.fn() } as any;
       const controller = new ProactiveAnniversaryController(mockAnniversaryUseCase, mockSoliloquyUseCase, guard);
@@ -202,8 +202,8 @@ describe('Campaign Narrative Event Engine Unit Tests', () => {
     });
 
     it('RandomEngagementController should return 200 suppressed_by_campaign when campaign is active', async () => {
-      (deps.firestore.getActiveCampaign as jest.Mock).mockResolvedValue(mockActiveCampaign);
-      const guard = new CampaignGuard(deps.firestore);
+      (deps.socialRepo.getActiveCampaign as jest.Mock).mockResolvedValue(mockActiveCampaign);
+      const guard = new CampaignGuard(deps.socialRepo);
       const mockEngagementUseCase = { execute: jest.fn() } as any;
       const controller = new RandomEngagementController(mockEngagementUseCase, guard);
 
@@ -237,14 +237,14 @@ describe('Campaign Narrative Event Engine Unit Tests', () => {
     });
 
     it('should return no_active_campaign when getActiveCampaign returns null', async () => {
-      (deps.firestore.getActiveCampaign as jest.Mock).mockResolvedValue(null);
+      (deps.socialRepo.getActiveCampaign as jest.Mock).mockResolvedValue(null);
       const useCase = new CampaignPostUseCase(deps, defaultUseCaseConfig);
       const result = await useCase.execute();
       expect(result.status).toBe('no_active_campaign');
     });
 
     it('should return no_active_campaign when campaign is paused', async () => {
-      (deps.firestore.getActiveCampaign as jest.Mock).mockResolvedValue({
+      (deps.socialRepo.getActiveCampaign as jest.Mock).mockResolvedValue({
         ...mockActiveCampaign,
         isPaused: true,
       });
@@ -256,10 +256,10 @@ describe('Campaign Narrative Event Engine Unit Tests', () => {
     it('should successfully post slot with attached media, dynamic persona anchoring, and update Firestore', async () => {
       const campaign = JSON.parse(JSON.stringify(mockActiveCampaign));
 
-      (deps.firestore.getActiveCampaign as jest.Mock).mockResolvedValue(campaign);
-      (deps.firestore.getTimelineSummary as jest.Mock).mockResolvedValue('Recent tweets about coffee');
-      (deps.firestore.getExtendedPrompt as jest.Mock).mockResolvedValue('Feeling adventurous');
-      (deps.gemini.generateStructuredTimelinePost as jest.Mock).mockResolvedValue({
+      (deps.socialRepo.getActiveCampaign as jest.Mock).mockResolvedValue(campaign);
+      (deps.timelineRepo.getTimelineSummary as jest.Mock).mockResolvedValue('Recent tweets about coffee');
+      (deps.timelineRepo.getExtendedPrompt as jest.Mock).mockResolvedValue('Feeling adventurous');
+      (deps.geminiDialogue.generateStructuredTimelinePost as jest.Mock).mockResolvedValue({
         reply: 'ホノルル空港に到着！海風が最高だよ〜🌺',
         thought: 'ハワイに着いてテンションあがる！',
       });
@@ -274,8 +274,8 @@ describe('Campaign Narrative Event Engine Unit Tests', () => {
       expect(result.tweetId).toBe('tweet_camp_999');
       expect(result.attachedMedia).toBe(true);
 
-      expect(deps.gemini.generateEmbedding).toHaveBeenCalled();
-      expect(deps.gemini.generateStructuredTimelinePost).toHaveBeenCalledWith(
+      expect(deps.geminiEmbedding.generateEmbedding).toHaveBeenCalled();
+      expect(deps.geminiDialogue.generateStructuredTimelinePost).toHaveBeenCalledWith(
         expect.any(String),
         expect.stringContaining('Rebecca is vacationing in Honolulu with friends.'),
       );
@@ -284,14 +284,14 @@ describe('Campaign Narrative Event Engine Unit Tests', () => {
         expect.stringContaining('ホノルル空港に到着'),
         { mediaIds: ['media_12345'] },
       );
-      expect(deps.firestore.saveTimelinePost).toHaveBeenCalledWith({
+      expect(deps.timelineRepo.saveTimelinePost).toHaveBeenCalledWith({
         text: expect.stringContaining('ホノルル空港に到着'),
         thought: 'ハワイに着いてテンションあがる！',
         mediaUrls: [campaign.slots[0].mediaUrl],
         tweetId: 'tweet_camp_999',
         postType: 'campaign',
       });
-      expect(deps.firestore.updateCampaign).toHaveBeenCalledWith(
+      expect(deps.socialRepo.updateCampaign).toHaveBeenCalledWith(
         'camp_hawaii_1',
         expect.objectContaining({
           completedSlotsCount: 1,
@@ -302,9 +302,9 @@ describe('Campaign Narrative Event Engine Unit Tests', () => {
     it('should include campaign hashtag and adjust prompt character limit to guarantee total <= 140 chars', async () => {
       const campaign = JSON.parse(JSON.stringify(mockActiveCampaign));
       campaign.hashtag = 'レベッカ京都旅';
-      (deps.firestore.getActiveCampaign as jest.Mock).mockResolvedValue(campaign);
-      (deps.gemini.generateEmbedding as jest.Mock).mockResolvedValue(new Array(768).fill(0.1));
-      (deps.gemini.generateStructuredTimelinePost as jest.Mock).mockResolvedValue({
+      (deps.socialRepo.getActiveCampaign as jest.Mock).mockResolvedValue(campaign);
+      (deps.geminiEmbedding.generateEmbedding as jest.Mock).mockResolvedValue(new Array(768).fill(0.1));
+      (deps.geminiDialogue.generateStructuredTimelinePost as jest.Mock).mockResolvedValue({
         reply: '京都の紅葉が綺麗すぎて言葉が出ないよ〜🍁',
         thought: '京都満喫中！',
       });
@@ -317,7 +317,7 @@ describe('Campaign Narrative Event Engine Unit Tests', () => {
       // Verify prompt instruction includes dynamic limit
       // hashtagsBlock is "\n#レベッカ京都旅 #RebeccaAI" (length: 1 + 8 + 1 + 10 = 20)
       // maxBodyChars = Math.min(100, 140 - 20) = 100
-      expect(deps.gemini.generateStructuredTimelinePost).toHaveBeenCalledWith(
+      expect(deps.geminiDialogue.generateStructuredTimelinePost).toHaveBeenCalledWith(
         expect.any(String),
         expect.stringContaining('【絶対に100文字以内の短文】にしてください。'),
       );
@@ -334,7 +334,7 @@ describe('Campaign Narrative Event Engine Unit Tests', () => {
       campaign.slots[0].fixedTextOverride = '金閣寺にやってきました！金色が眩しい！';
       delete campaign.slots[0].mediaUrl;
 
-      (deps.firestore.getActiveCampaign as jest.Mock).mockResolvedValue(campaign);
+      (deps.socialRepo.getActiveCampaign as jest.Mock).mockResolvedValue(campaign);
       (deps.xApi.tweet as jest.Mock).mockResolvedValue({ data: { id: 'tweet_fixed_hashtag_1' } });
 
       const useCase = new CampaignPostUseCase(deps, defaultUseCaseConfig);
@@ -362,14 +362,14 @@ describe('Campaign Narrative Event Engine Unit Tests', () => {
       });
 
       const campaign = JSON.parse(JSON.stringify(mockActiveCampaign));
-      (deps.firestore.getActiveCampaign as jest.Mock).mockResolvedValue(campaign);
+      (deps.socialRepo.getActiveCampaign as jest.Mock).mockResolvedValue(campaign);
 
       const useCase = new CampaignPostUseCase(deps, defaultUseCaseConfig);
       const result = await useCase.execute();
 
       expect(result.status).toBe('skipped');
       expect(result.reason).toContain('No pending slot scheduled for current execution window on Day 1.');
-      expect(deps.gemini.generateStructuredTimelinePost).not.toHaveBeenCalled();
+      expect(deps.geminiDialogue.generateStructuredTimelinePost).not.toHaveBeenCalled();
       expect(deps.xApi.tweet).not.toHaveBeenCalled();
     });
 
@@ -379,9 +379,9 @@ describe('Campaign Narrative Event Engine Unit Tests', () => {
         status: 'scheduled',
       };
 
-      (deps.firestore.getActiveCampaign as jest.Mock).mockResolvedValue(null);
-      (deps.firestore.getScheduledCampaignDueToday as jest.Mock).mockResolvedValue(scheduledCampaign);
-      (deps.gemini.generateStructuredTimelinePost as jest.Mock).mockResolvedValue({
+      (deps.socialRepo.getActiveCampaign as jest.Mock).mockResolvedValue(null);
+      (deps.socialRepo.getScheduledCampaignDueToday as jest.Mock).mockResolvedValue(scheduledCampaign);
+      (deps.geminiDialogue.generateStructuredTimelinePost as jest.Mock).mockResolvedValue({
         reply: '初日スタート！アロハ！🌺',
         thought: 'キャンペーン開始！',
       });
@@ -392,7 +392,7 @@ describe('Campaign Narrative Event Engine Unit Tests', () => {
       const result = await useCase.execute();
 
       expect(result.status).toBe('success');
-      expect(deps.firestore.updateCampaign).toHaveBeenCalledWith(
+      expect(deps.socialRepo.updateCampaign).toHaveBeenCalledWith(
         'camp_hawaii_1',
         expect.objectContaining({ status: 'active' }),
       );
@@ -405,8 +405,8 @@ describe('Campaign Narrative Event Engine Unit Tests', () => {
       campaign.slots[1].status = 'pending';
       campaign.slots[1].scheduledTime = '2026-09-18T08:00:00.000Z'; // matches current mock time
 
-      (deps.firestore.getActiveCampaign as jest.Mock).mockResolvedValue(campaign);
-      (deps.gemini.generateStructuredTimelinePost as jest.Mock).mockResolvedValue({
+      (deps.socialRepo.getActiveCampaign as jest.Mock).mockResolvedValue(campaign);
+      (deps.geminiDialogue.generateStructuredTimelinePost as jest.Mock).mockResolvedValue({
         reply: 'ラストスロット完了！楽しかった〜🌺',
         thought: '完走！',
       });
@@ -416,7 +416,7 @@ describe('Campaign Narrative Event Engine Unit Tests', () => {
       const result = await useCase.execute();
 
       expect(result.status).toBe('success');
-      expect(deps.firestore.updateCampaign).toHaveBeenCalledWith(
+      expect(deps.socialRepo.updateCampaign).toHaveBeenCalledWith(
         'camp_hawaii_1',
         expect.objectContaining({ status: 'completed' }),
       );
@@ -461,7 +461,7 @@ describe('Campaign Narrative Event Engine Unit Tests', () => {
           fixedTextOverride: 'Fixed 10am',
         },
       ];
-      (deps.firestore.getActiveCampaign as jest.Mock).mockResolvedValue(campaign);
+      (deps.socialRepo.getActiveCampaign as jest.Mock).mockResolvedValue(campaign);
       (deps.xApi.tweet as jest.Mock).mockResolvedValue({ data: { id: 'tweet_exact_hour_123' } });
 
       const useCase = new CampaignPostUseCase(deps, defaultUseCaseConfig);
@@ -477,7 +477,7 @@ describe('Campaign Narrative Event Engine Unit Tests', () => {
       campaign.slots.forEach((s: any) => {
         s.status = 'posted';
       });
-      (deps.firestore.getActiveCampaign as jest.Mock).mockResolvedValue(campaign);
+      (deps.socialRepo.getActiveCampaign as jest.Mock).mockResolvedValue(campaign);
 
       const useCase = new CampaignPostUseCase(deps, defaultUseCaseConfig);
       const result = await useCase.execute();
@@ -503,7 +503,7 @@ describe('Campaign Narrative Event Engine Unit Tests', () => {
       });
 
       const campaign = JSON.parse(JSON.stringify(mockActiveCampaign));
-      (deps.firestore.getActiveCampaign as jest.Mock).mockResolvedValue(campaign);
+      (deps.socialRepo.getActiveCampaign as jest.Mock).mockResolvedValue(campaign);
 
       const useCase = new CampaignPostUseCase(deps, defaultUseCaseConfig);
       const result = await useCase.execute();
@@ -519,7 +519,7 @@ describe('Campaign Narrative Event Engine Unit Tests', () => {
       campaign.slots[0].fixedTextOverride = '【公式告知】ハワイ到着イベント開幕！';
       delete campaign.slots[0].mediaUrl;
 
-      (deps.firestore.getActiveCampaign as jest.Mock).mockResolvedValue(campaign);
+      (deps.socialRepo.getActiveCampaign as jest.Mock).mockResolvedValue(campaign);
       (deps.xApi.tweet as jest.Mock).mockResolvedValue({ data: { id: 'tweet_fixed_1' } });
 
       const useCase = new CampaignPostUseCase(deps, defaultUseCaseConfig);
@@ -527,7 +527,7 @@ describe('Campaign Narrative Event Engine Unit Tests', () => {
 
       expect(result.status).toBe('success');
       expect(result.post).toBe('【公式告知】ハワイ到着イベント開幕！');
-      expect(deps.gemini.generateStructuredTimelinePost).not.toHaveBeenCalled();
+      expect(deps.geminiDialogue.generateStructuredTimelinePost).not.toHaveBeenCalled();
       expect(deps.xApi.uploadMedia).not.toHaveBeenCalled();
       expect(deps.xApi.tweet).toHaveBeenCalledWith('【公式告知】ハワイ到着イベント開幕！', { mediaIds: undefined });
     });
@@ -538,13 +538,13 @@ describe('Campaign Narrative Event Engine Unit Tests', () => {
       campaign.slots[0].fixedTextOverride = 'Fail test';
       delete campaign.slots[0].mediaUrl;
 
-      (deps.firestore.getActiveCampaign as jest.Mock).mockResolvedValue(campaign);
+      (deps.socialRepo.getActiveCampaign as jest.Mock).mockResolvedValue(campaign);
       (deps.xApi.tweet as jest.Mock).mockRejectedValue(new Error('X API 403 Forbidden'));
 
       const useCase = new CampaignPostUseCase(deps, defaultUseCaseConfig);
 
       await expect(useCase.execute()).rejects.toThrow('X API 403 Forbidden');
-      expect(deps.firestore.updateCampaign).toHaveBeenCalledWith(
+      expect(deps.socialRepo.updateCampaign).toHaveBeenCalledWith(
         'camp_hawaii_1',
         expect.objectContaining({
           slots: expect.arrayContaining([
@@ -564,8 +564,8 @@ describe('Campaign Narrative Event Engine Unit Tests', () => {
       campaign.slots[0].fixedTextOverride = 'Unused fixed text draft';
       delete campaign.slots[0].mediaUrl;
 
-      (deps.firestore.getActiveCampaign as jest.Mock).mockResolvedValue(campaign);
-      (deps.gemini.generateStructuredTimelinePost as jest.Mock).mockResolvedValue({
+      (deps.socialRepo.getActiveCampaign as jest.Mock).mockResolvedValue(campaign);
+      (deps.geminiDialogue.generateStructuredTimelinePost as jest.Mock).mockResolvedValue({
         thought: 'AI generated thought',
         reply: 'Waikiki beach is sunny! #Hawaii',
       });
@@ -575,7 +575,7 @@ describe('Campaign Narrative Event Engine Unit Tests', () => {
       const result = await useCase.execute();
 
       expect(result.status).toBe('success');
-      expect(deps.gemini.generateStructuredTimelinePost).toHaveBeenCalled();
+      expect(deps.geminiDialogue.generateStructuredTimelinePost).toHaveBeenCalled();
       expect(result.post).toContain('Waikiki beach is sunny! #Hawaii');
     });
 
@@ -584,7 +584,7 @@ describe('Campaign Narrative Event Engine Unit Tests', () => {
       campaign.slots[0].isFixedText = true;
       campaign.slots[0].fixedTextOverride = '   ';
 
-      (deps.firestore.getActiveCampaign as jest.Mock).mockResolvedValue(campaign);
+      (deps.socialRepo.getActiveCampaign as jest.Mock).mockResolvedValue(campaign);
 
       const useCase = new CampaignPostUseCase(deps, defaultUseCaseConfig);
       await expect(useCase.execute()).rejects.toThrow('configured for fixed text but fixedTextOverride is empty');
@@ -597,7 +597,7 @@ describe('Campaign Narrative Event Engine Unit Tests', () => {
       campaign.slots[0].mediaUrl = '/api/v1/campaigns/camp_hawaii_1/assets/1790081914358_e5cf4b.jpeg';
 
       const mockBuffer = Buffer.from('jpeg-binary-data');
-      (deps.firestore.getActiveCampaign as jest.Mock).mockResolvedValue(campaign);
+      (deps.socialRepo.getActiveCampaign as jest.Mock).mockResolvedValue(campaign);
       (deps.storage.downloadImage as jest.Mock).mockResolvedValue(mockBuffer);
       (deps.xApi.uploadMedia as jest.Mock).mockResolvedValue('uploaded_media_999');
       (deps.xApi.tweet as jest.Mock).mockResolvedValue({ data: { id: 'tweet_media_1' } });
@@ -618,7 +618,7 @@ describe('Campaign Narrative Event Engine Unit Tests', () => {
       campaign.slots[0].mediaUrl = 'gs://rebecca-ai-gal-images/campaigns/custom/pic.png';
 
       const mockBuffer = Buffer.from('png-binary-data');
-      (deps.firestore.getActiveCampaign as jest.Mock).mockResolvedValue(campaign);
+      (deps.socialRepo.getActiveCampaign as jest.Mock).mockResolvedValue(campaign);
       (deps.storage.downloadImage as jest.Mock).mockResolvedValue(mockBuffer);
       (deps.xApi.uploadMedia as jest.Mock).mockResolvedValue('uploaded_media_png');
       (deps.xApi.tweet as jest.Mock).mockResolvedValue({ data: { id: 'tweet_media_2' } });
@@ -637,7 +637,7 @@ describe('Campaign Narrative Event Engine Unit Tests', () => {
       campaign.slots[0].fixedTextOverride = 'Fixed text with bad mediaUrl';
       campaign.slots[0].mediaUrl = '/invalid/relative/path.jpg';
 
-      (deps.firestore.getActiveCampaign as jest.Mock).mockResolvedValue(campaign);
+      (deps.socialRepo.getActiveCampaign as jest.Mock).mockResolvedValue(campaign);
 
       const useCase = new CampaignPostUseCase(deps, defaultUseCaseConfig);
       await expect(useCase.execute()).rejects.toThrow('Unsupported or malformed mediaUrl');
@@ -649,7 +649,7 @@ describe('Campaign Narrative Event Engine Unit Tests', () => {
       campaign.slots[0].fixedTextOverride = 'Fixed text with insecure http';
       campaign.slots[0].mediaUrl = 'http://example.com/image.jpg';
 
-      (deps.firestore.getActiveCampaign as jest.Mock).mockResolvedValue(campaign);
+      (deps.socialRepo.getActiveCampaign as jest.Mock).mockResolvedValue(campaign);
 
       const useCase = new CampaignPostUseCase(deps, defaultUseCaseConfig);
       await expect(useCase.execute()).rejects.toThrow('Insecure protocol "http:" in mediaUrl');
@@ -661,7 +661,7 @@ describe('Campaign Narrative Event Engine Unit Tests', () => {
       campaign.slots[0].fixedTextOverride = 'Fixed text with svg';
       campaign.slots[0].mediaUrl = 'gs://rebecca-ai-gal-images/campaigns/c1/vector.svg';
 
-      (deps.firestore.getActiveCampaign as jest.Mock).mockResolvedValue(campaign);
+      (deps.socialRepo.getActiveCampaign as jest.Mock).mockResolvedValue(campaign);
 
       const useCase = new CampaignPostUseCase(deps, defaultUseCaseConfig);
       await expect(useCase.execute()).rejects.toThrow('Unsupported media extension in');
@@ -673,7 +673,7 @@ describe('Campaign Narrative Event Engine Unit Tests', () => {
       campaign.slots[0].fixedTextOverride = 'Fixed text with prototype key';
       campaign.slots[0].mediaUrl = 'gs://rebecca-ai-gal-images/campaigns/c1/payload.constructor';
 
-      (deps.firestore.getActiveCampaign as jest.Mock).mockResolvedValue(campaign);
+      (deps.socialRepo.getActiveCampaign as jest.Mock).mockResolvedValue(campaign);
 
       const useCase = new CampaignPostUseCase(deps, defaultUseCaseConfig);
       await expect(useCase.execute()).rejects.toThrow('Unsupported media extension in');
@@ -718,9 +718,9 @@ describe('Campaign Narrative Event Engine Unit Tests', () => {
 
   describe('ReplyTaskUseCase Empathy Priority Context Injection', () => {
     it('should inject campaign context into reply prompt when campaign is active', async () => {
-      (deps.firestore.hasProcessedMention as jest.Mock).mockResolvedValue(false);
-      (deps.firestore.checkAndConsumeRateLimit as jest.Mock).mockResolvedValue({ allowed: true });
-      (deps.firestore.getUserDoc as jest.Mock).mockResolvedValue({
+      (deps.socialRepo.hasProcessedMention as jest.Mock).mockResolvedValue(false);
+      (deps.userRepo.checkAndConsumeRateLimit as jest.Mock).mockResolvedValue({ allowed: true });
+      (deps.userRepo.getUserDoc as jest.Mock).mockResolvedValue({
         id: 'u123',
         name: 'User One',
         username: 'user1',
@@ -728,29 +728,29 @@ describe('Campaign Narrative Event Engine Unit Tests', () => {
         episodicBuffer: [],
       });
       (deps.xApi.getTweetDetails as jest.Mock).mockResolvedValue({ data: { id: 'm1' } });
-      (deps.firestore.getActiveCampaign as jest.Mock).mockResolvedValue(mockActiveCampaign);
-      (deps.gemini.generateStructuredReply as jest.Mock).mockResolvedValue({
+      (deps.socialRepo.getActiveCampaign as jest.Mock).mockResolvedValue(mockActiveCampaign);
+      (deps.geminiDialogue.generateStructuredReply as jest.Mock).mockResolvedValue({
         detectedLanguage: 'ja',
         thought: 'マスターが疲れてるみたいだからまず労おう',
         reply: 'お疲れ様！今日も大変だったね',
       });
       (deps.xApi.replyToMention as jest.Mock).mockResolvedValue({ data: { id: 'reply_1' } });
 
-      const replyUseCase = new ReplyTaskUseCase(deps);
+      const replyUseCase = new ReplyTaskUseCase(deps, { rateLimits: DEFAULT_TEST_RATE_LIMITS });
       await replyUseCase.execute({
         tweetId: 'mention_1',
         text: '仕事疲れたよ〜',
         authorId: 'u123',
       });
 
-      expect(deps.gemini.generateStructuredReply).toHaveBeenCalledWith(
+      expect(deps.geminiDialogue.generateStructuredReply).toHaveBeenCalledWith(
         expect.objectContaining({
           systemInstruction: expect.stringContaining('Rebecca is having fun on Waikiki beach.'),
           promptLang: 'ja',
         }),
       );
       // Verify Empathy Priority prompt rule was injected
-      expect(deps.gemini.generateStructuredReply).toHaveBeenCalledWith(
+      expect(deps.geminiDialogue.generateStructuredReply).toHaveBeenCalledWith(
         expect.objectContaining({
           systemInstruction: expect.stringContaining('共感・ユーザーファースト（Empathy Priority）'),
           promptLang: 'ja',

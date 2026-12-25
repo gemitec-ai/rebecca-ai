@@ -91,7 +91,7 @@ describe('Asset Embeddings Batch', () => {
 
   describe('AssetEmbeddingsUseCase', () => {
     it('should complete with zero counts when no assets are pending embeddings', async () => {
-      deps.firestore.getAssetsPendingEmbedding.mockResolvedValueOnce([]);
+      deps.assetRepo.getAssetsPendingEmbedding.mockResolvedValueOnce([]);
 
       const useCase = new AssetEmbeddingsUseCase(deps);
       const result = await useCase.execute();
@@ -103,12 +103,12 @@ describe('Asset Embeddings Batch', () => {
         totalPending: 0,
       });
       expect(deps.storage.downloadImage).not.toHaveBeenCalled();
-      expect(deps.gemini.generateMultimodalEmbedding).not.toHaveBeenCalled();
-      expect(deps.firestore.updateAssetEmbedding).not.toHaveBeenCalled();
+      expect(deps.geminiEmbedding.generateMultimodalEmbedding).not.toHaveBeenCalled();
+      expect(deps.assetRepo.updateAssetEmbedding).not.toHaveBeenCalled();
     });
 
     it('should download image binaries, generate multimodal embeddings, and update firestore for pending assets', async () => {
-      deps.firestore.getAssetsPendingEmbedding.mockResolvedValueOnce([
+      deps.assetRepo.getAssetsPendingEmbedding.mockResolvedValueOnce([
         { id: 'img_001', caption: '笑顔のレベッカ', url: 'gs://test-bucket/images/img_001.jpg' },
         { id: 'img_002', caption: '夕焼け空とビル街', url: 'gs://test-bucket/images/img_002.png' },
       ]);
@@ -117,7 +117,7 @@ describe('Asset Embeddings Batch', () => {
       deps.storage.downloadImage
         .mockResolvedValueOnce(JPEG_HEADER)
         .mockResolvedValueOnce(PNG_HEADER);
-      deps.gemini.generateMultimodalEmbedding
+      deps.geminiEmbedding.generateMultimodalEmbedding
         .mockResolvedValueOnce(mockVector1)
         .mockResolvedValueOnce(mockVector2);
 
@@ -132,14 +132,14 @@ describe('Asset Embeddings Batch', () => {
       });
       expect(deps.storage.downloadImage).toHaveBeenCalledWith('gs://test-bucket/images/img_001.jpg');
       expect(deps.storage.downloadImage).toHaveBeenCalledWith('gs://test-bucket/images/img_002.png');
-      expect(deps.gemini.generateMultimodalEmbedding).toHaveBeenCalledWith('笑顔のレベッカ', JPEG_HEADER, 'image/jpeg');
-      expect(deps.gemini.generateMultimodalEmbedding).toHaveBeenCalledWith('夕焼け空とビル街', PNG_HEADER, 'image/png');
-      expect(deps.firestore.updateAssetEmbedding).toHaveBeenCalledWith('img_001', mockVector1);
-      expect(deps.firestore.updateAssetEmbedding).toHaveBeenCalledWith('img_002', mockVector2);
+      expect(deps.geminiEmbedding.generateMultimodalEmbedding).toHaveBeenCalledWith('笑顔のレベッカ', JPEG_HEADER, 'image/jpeg');
+      expect(deps.geminiEmbedding.generateMultimodalEmbedding).toHaveBeenCalledWith('夕焼け空とビル街', PNG_HEADER, 'image/png');
+      expect(deps.assetRepo.updateAssetEmbedding).toHaveBeenCalledWith('img_001', mockVector1);
+      expect(deps.assetRepo.updateAssetEmbedding).toHaveBeenCalledWith('img_002', mockVector2);
     });
 
     it('should handle empty vector, invalid vector, GIF/unknown binary format, download error, and Gemini exceptions gracefully without aborting remaining items', async () => {
-      deps.firestore.getAssetsPendingEmbedding.mockResolvedValueOnce([
+      deps.assetRepo.getAssetsPendingEmbedding.mockResolvedValueOnce([
         { id: 'img_fail_empty', caption: '空ベクトルが返る', url: 'gs://test-bucket/images/a.jpg' },
         { id: 'img_fail_dims', caption: '次元数不正ベクトル', url: 'gs://test-bucket/images/a2.jpg' },
         { id: 'img_fail_gif', caption: 'GIFは非対応', url: 'gs://test-bucket/images/anim.gif' },
@@ -157,7 +157,7 @@ describe('Asset Embeddings Batch', () => {
         .mockRejectedValueOnce(new Error('GCS download failed'))
         .mockResolvedValueOnce(WEBP_HEADER)
         .mockResolvedValueOnce(WEBP_HEADER);
-      deps.gemini.generateMultimodalEmbedding
+      deps.geminiEmbedding.generateMultimodalEmbedding
         .mockResolvedValueOnce([]) // empty
         .mockResolvedValueOnce([0.1, 0.2]) // wrong dimension
         .mockRejectedValueOnce(new Error('Rate limit exceeded')) // throws
@@ -172,27 +172,27 @@ describe('Asset Embeddings Batch', () => {
         failed: 6,
         totalPending: 7,
       });
-      expect(deps.firestore.updateAssetEmbedding).toHaveBeenCalledTimes(1);
-      expect(deps.firestore.updateAssetEmbedding).toHaveBeenCalledWith('img_success', mockVector);
+      expect(deps.assetRepo.updateAssetEmbedding).toHaveBeenCalledTimes(1);
+      expect(deps.assetRepo.updateAssetEmbedding).toHaveBeenCalledWith('img_success', mockVector);
     });
 
     it('should decode valid base64 data-URI assets without calling storage.downloadImage and fail on malformed data URIs', async () => {
       const validDataUri = `data:image/png;base64,${PNG_HEADER.toString('base64')}`;
       const mockVector = new Array(768).fill(0.25);
-      deps.firestore.getAssetsPendingEmbedding.mockResolvedValueOnce([
+      deps.assetRepo.getAssetsPendingEmbedding.mockResolvedValueOnce([
         { id: 'img_data_uri_ok', caption: 'Data URI image', url: validDataUri },
         { id: 'img_data_uri_bad', caption: 'Malformed Data URI', url: 'data:image/png;notbase64,oops' },
         { id: 'img_data_uri_empty', caption: 'Empty Data URI', url: 'data:image/png;base64,   ' },
       ]);
-      deps.gemini.generateMultimodalEmbedding.mockResolvedValueOnce(mockVector);
+      deps.geminiEmbedding.generateMultimodalEmbedding.mockResolvedValueOnce(mockVector);
 
       const useCase = new AssetEmbeddingsUseCase(deps);
       const result = await useCase.execute();
 
       expect(deps.storage.downloadImage).not.toHaveBeenCalled();
-      expect(deps.gemini.generateMultimodalEmbedding).toHaveBeenCalledTimes(1);
-      expect(deps.gemini.generateMultimodalEmbedding).toHaveBeenCalledWith('Data URI image', PNG_HEADER, 'image/png');
-      expect(deps.firestore.updateAssetEmbedding).toHaveBeenCalledWith('img_data_uri_ok', mockVector);
+      expect(deps.geminiEmbedding.generateMultimodalEmbedding).toHaveBeenCalledTimes(1);
+      expect(deps.geminiEmbedding.generateMultimodalEmbedding).toHaveBeenCalledWith('Data URI image', PNG_HEADER, 'image/png');
+      expect(deps.assetRepo.updateAssetEmbedding).toHaveBeenCalledWith('img_data_uri_ok', mockVector);
       expect(result).toEqual({
         status: 'success',
         processed: 1,
@@ -202,7 +202,7 @@ describe('Asset Embeddings Batch', () => {
     });
 
     it('should rethrow errors if getAssetsPendingEmbedding fails', async () => {
-      deps.firestore.getAssetsPendingEmbedding.mockRejectedValueOnce(new Error('Firestore connection failed'));
+      deps.assetRepo.getAssetsPendingEmbedding.mockRejectedValueOnce(new Error('Firestore connection failed'));
 
       const useCase = new AssetEmbeddingsUseCase(deps);
       await expect(useCase.execute()).rejects.toThrow('Firestore connection failed');

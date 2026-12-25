@@ -98,13 +98,13 @@ describe('Text Utils - truncateTwitterText', () => {
     });
 });
 
-import { getZonedDateParts, formatZonedDateTime } from '../../src/utils/time';
+import { getZonedDateParts, formatZonedDateTime } from '@rebecca/prompt';
 
 describe('Time Utils - getZonedDateParts and formatZonedDateTime', () => {
-    it('should extract correct date parts in default (Asia/Tokyo) timezone', () => {
+    it('should extract correct date parts in Asia/Tokyo timezone', () => {
         // 2026-09-12 22:00:00 UTC corresponds to 2026-09-13 07:00:00 in Asia/Tokyo
         const utcInstant = new Date('2026-09-12T22:00:00.000Z');
-        const parts = getZonedDateParts(utcInstant);
+        const parts = getZonedDateParts(utcInstant, 'Asia/Tokyo');
 
         expect(parts.year).toBe('2026');
         expect(parts.month).toBe('09');
@@ -133,7 +133,7 @@ describe('Time Utils - getZonedDateParts and formatZonedDateTime', () => {
 
     it('should format a valid ISO string into zoned format with timezone abbreviation and weekday', () => {
         const iso = '2026-09-08T12:02:00.000Z'; // 21:02 in JST (Tuesday)
-        const formatted = formatZonedDateTime(iso);
+        const formatted = formatZonedDateTime(iso, 'Asia/Tokyo');
         expect(formatted).toBe('2026-09-08 21:02 JST (火曜日)');
     });
 
@@ -145,15 +145,15 @@ describe('Time Utils - getZonedDateParts and formatZonedDateTime', () => {
 
     it('should accept Date instance directly', () => {
         const date = new Date('2026-09-08T12:02:00.000Z');
-        const formatted = formatZonedDateTime(date);
+        const formatted = formatZonedDateTime(date, 'Asia/Tokyo');
         expect(formatted).toBe('2026-09-08 21:02 JST (火曜日)');
     });
 
     it('should return empty string for falsy or invalid input', () => {
-        expect(formatZonedDateTime(null)).toBe('');
-        expect(formatZonedDateTime(undefined)).toBe('');
-        expect(formatZonedDateTime('')).toBe('');
-        expect(formatZonedDateTime('invalid-date')).toBe('');
+        expect(formatZonedDateTime(null, 'Asia/Tokyo')).toBe('');
+        expect(formatZonedDateTime(undefined, 'Asia/Tokyo')).toBe('');
+        expect(formatZonedDateTime('', 'Asia/Tokyo')).toBe('');
+        expect(formatZonedDateTime('invalid-date', 'Asia/Tokyo')).toBe('');
     });
 });
 

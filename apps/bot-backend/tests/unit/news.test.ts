@@ -5,7 +5,6 @@ import { createMockDeps } from './core/testUtils';
 const testNewsConfig: NewsUseCaseConfig = {
     dedupLookbackDays: 30,
     dedupSimilarityThreshold: 0.82,
-    timezone: 'Asia/Tokyo',
 };
 
 describe('ProactiveNewsUseCase Unit Tests', () => {
@@ -18,10 +17,10 @@ describe('ProactiveNewsUseCase Unit Tests', () => {
         mockNewsProvider = {
             getNews: jest.fn(),
         };
-        deps.firestore.getRecentNewsEmbeddings.mockResolvedValue([]);
-        deps.firestore.getTimelineSummary.mockResolvedValue('Recent timeline events');
-        deps.firestore.getExtendedPrompt.mockResolvedValue('User loves coffee');
-        deps.gemini.generateEmbedding.mockResolvedValue(new Array(768).fill(0.1));
+        deps.timelineRepo.getRecentNewsEmbeddings.mockResolvedValue([]);
+        deps.timelineRepo.getTimelineSummary.mockResolvedValue('Recent timeline events');
+        deps.timelineRepo.getExtendedPrompt.mockResolvedValue('User loves coffee');
+        deps.geminiEmbedding.generateEmbedding.mockResolvedValue(new Array(768).fill(0.1));
         deps.xApi.tweet.mockResolvedValue({ data: { id: 'tweet_news_123' } });
     });
 
@@ -31,7 +30,7 @@ describe('ProactiveNewsUseCase Unit Tests', () => {
         const result = await new ProactiveNewsUseCase(deps, mockNewsProvider, testNewsConfig).execute();
         expect(result.status).toBe('skipped');
         expect(result.reason).toBe('no_headlines');
-        expect(deps.gemini.generateStructuredNewsPost).not.toHaveBeenCalled();
+        expect(deps.geminiDialogue.generateStructuredNewsPost).not.toHaveBeenCalled();
     });
 
     it('should return skipped status if all headlines are duplicates of recent news', async () => {
@@ -39,16 +38,16 @@ describe('ProactiveNewsUseCase Unit Tests', () => {
             { title: 'ITパスポート シラバス案公開', summary: '新シラバス公開', category: '最新テクノロジー・IT' },
         ]);
         // Past news has same embedding [1, 0], cosine similarity is 1.0 >= 0.82
-        deps.firestore.getRecentNewsEmbeddings.mockResolvedValue([
+        deps.timelineRepo.getRecentNewsEmbeddings.mockResolvedValue([
             { title: 'ITパスポート 新シラバス', embedding: [1, 0] },
         ]);
-        deps.gemini.generateEmbedding.mockResolvedValue([1, 0]);
+        deps.geminiEmbedding.generateEmbedding.mockResolvedValue([1, 0]);
 
         const result = await new ProactiveNewsUseCase(deps, mockNewsProvider, testNewsConfig).execute();
 
         expect(result.status).toBe('skipped');
         expect(result.reason).toBe('all_duplicates');
-        expect(deps.gemini.generateStructuredNewsPost).not.toHaveBeenCalled();
+        expect(deps.geminiDialogue.generateStructuredNewsPost).not.toHaveBeenCalled();
     });
 
     it('should filter out duplicate headlines and post fresh headline', async () => {
@@ -56,15 +55,15 @@ describe('ProactiveNewsUseCase Unit Tests', () => {
             { title: 'ITパスポート 重複ニュース', summary: '既出内容', category: '最新テクノロジー・IT' },
             { title: '完全新作ゲーム発表！', summary: '新作ゲームが発表されました。', category: 'エンタメ・カルチャー' },
         ]);
-        deps.firestore.getRecentNewsEmbeddings.mockResolvedValue([
+        deps.timelineRepo.getRecentNewsEmbeddings.mockResolvedValue([
             { title: 'ITパスポート 既出', embedding: [1, 0] },
         ]);
         // First headline returns [1, 0] (duplicate), second returns [0, 1] (cosine similarity 0)
-        deps.gemini.generateEmbedding
+        deps.geminiEmbedding.generateEmbedding
             .mockResolvedValueOnce([1, 0])
             .mockResolvedValueOnce([0, 1]);
 
-        deps.gemini.generateStructuredNewsPost.mockResolvedValue({
+        deps.geminiDialogue.generateStructuredNewsPost.mockResolvedValue({
             selectedTitle: '完全新作ゲーム発表！',
             thought: '新作ゲーム、マスターが好きそうだから教えてあげたい',
             reply: '完全新作ゲーム発表！楽しみね！',
@@ -72,34 +71,34 @@ describe('ProactiveNewsUseCase Unit Tests', () => {
 
         const result = await new ProactiveNewsUseCase(deps, mockNewsProvider, testNewsConfig).execute();
 
-        expect(deps.firestore.getRecentNewsEmbeddings).toHaveBeenCalledWith(30);
+        expect(deps.timelineRepo.getRecentNewsEmbeddings).toHaveBeenCalledWith(30);
         expect(result.status).toBe('success');
         expect(result.post).toBe('完全新作ゲーム発表！楽しみね！\n#全肯定AIレベッカ');
-        expect(deps.gemini.generateStructuredNewsPost).toHaveBeenCalledWith(
+        expect(deps.geminiDialogue.generateStructuredNewsPost).toHaveBeenCalledWith(
             expect.any(String),
             expect.stringContaining('完全新作ゲーム発表！'),
             expect.arrayContaining(['完全新作ゲーム発表！']),
             expect.any(Function),
         );
-        expect(deps.gemini.generateStructuredNewsPost).toHaveBeenCalledWith(
+        expect(deps.geminiDialogue.generateStructuredNewsPost).toHaveBeenCalledWith(
             expect.any(String),
             expect.stringContaining('【直近のタイムライン要約】'),
             expect.any(Array),
             expect.any(Function),
         );
-        expect(deps.gemini.generateStructuredNewsPost).toHaveBeenCalledWith(
+        expect(deps.geminiDialogue.generateStructuredNewsPost).toHaveBeenCalledWith(
             expect.any(String),
             expect.stringContaining('【拡張ペルソナ・近況】'),
             expect.any(Array),
             expect.any(Function),
         );
-        expect(deps.gemini.generateStructuredNewsPost).toHaveBeenCalledWith(
+        expect(deps.geminiDialogue.generateStructuredNewsPost).toHaveBeenCalledWith(
             expect.any(String),
             expect.stringContaining('find_illustration'),
             expect.any(Array),
             expect.any(Function),
         );
-        expect(deps.firestore.saveTimelinePost).toHaveBeenCalledWith(
+        expect(deps.timelineRepo.saveTimelinePost).toHaveBeenCalledWith(
             expect.objectContaining({
                 text: expect.stringContaining('完全新作ゲーム発表！楽しみね！'),
                 postType: 'news',
@@ -118,7 +117,7 @@ describe('ProactiveNewsUseCase Unit Tests', () => {
             },
         ]);
 
-        deps.gemini.generateStructuredNewsPost.mockResolvedValue({
+        deps.geminiDialogue.generateStructuredNewsPost.mockResolvedValue({
             selectedTitle: 'ブルボン新商品',
             thought: '秋スイーツ美味しそう！',
             reply: 'ブルボン新商品楽しみね！',
@@ -133,13 +132,13 @@ describe('ProactiveNewsUseCase Unit Tests', () => {
 
         expect(result.status).toBe('success');
         expect(mockNewsProvider.getNews).toHaveBeenCalledWith('新商品・トレンド');
-        expect(deps.gemini.generateStructuredNewsPost).toHaveBeenCalledWith(
+        expect(deps.geminiDialogue.generateStructuredNewsPost).toHaveBeenCalledWith(
             expect.any(String),
             expect.stringContaining('【新商品・トレンド】ブルボン新商品\n  概要: 秋の味覚を楽しめる新商品4品が登場。'),
             expect.arrayContaining(['ブルボン新商品']),
             expect.any(Function),
         );
-        expect(deps.gemini.generateStructuredNewsPost).toHaveBeenCalledWith(
+        expect(deps.geminiDialogue.generateStructuredNewsPost).toHaveBeenCalledWith(
             expect.any(String),
             expect.stringContaining('【今日のニュース候補（新商品・トレンド）】'),
             expect.any(Array),
@@ -151,7 +150,7 @@ describe('ProactiveNewsUseCase Unit Tests', () => {
         mockNewsProvider.getNews.mockResolvedValue([
             { title: 'News 1', summary: 'Summary 1', category: '最新テクノロジー・IT' },
         ]);
-        deps.gemini.generateStructuredNewsPost.mockResolvedValue({
+        deps.geminiDialogue.generateStructuredNewsPost.mockResolvedValue({
             selectedTitle: 'News 1',
             thought: 'thought',
             reply: 'reply',
@@ -169,7 +168,7 @@ describe('ProactiveNewsUseCase Unit Tests', () => {
         mockNewsProvider.getNews.mockResolvedValue([
             { title: 'News 1', summary: 'Summary 1', category: '最新テクノロジー・IT' },
         ]);
-        deps.gemini.generateStructuredNewsPost.mockResolvedValue({
+        deps.geminiDialogue.generateStructuredNewsPost.mockResolvedValue({
             selectedTitle: 'Unknown Title',
             thought: 'thought',
             reply: 'reply',
@@ -184,7 +183,7 @@ describe('ProactiveNewsUseCase Unit Tests', () => {
         mockNewsProvider.getNews.mockResolvedValue([
             { title: 'News 1', summary: 'Summary 1', category: 'エンタメ・カルチャー' },
         ]);
-        deps.gemini.generateStructuredNewsPost.mockRejectedValue(new Error('Gemini API error'));
+        deps.geminiDialogue.generateStructuredNewsPost.mockRejectedValue(new Error('Gemini API error'));
 
         await expect(new ProactiveNewsUseCase(deps, mockNewsProvider, testNewsConfig).execute()).rejects.toThrow('Gemini API error');
     });
@@ -194,7 +193,7 @@ describe('ProactiveNewsUseCase Unit Tests', () => {
             { title: 'News 1', summary: 'Summary 1', category: '最新テクノロジー・IT' },
         ]);
         const shortPost = 'A short news post.';
-        deps.gemini.generateStructuredNewsPost.mockResolvedValue({
+        deps.geminiDialogue.generateStructuredNewsPost.mockResolvedValue({
             selectedTitle: 'News 1',
             thought: 'short thought',
             reply: shortPost,
@@ -212,7 +211,7 @@ describe('ProactiveNewsUseCase Unit Tests', () => {
             { title: 'News 1', summary: 'Summary 1', category: '最新テクノロジー・IT' },
         ]);
         const longPost = 'A'.repeat(135);
-        deps.gemini.generateStructuredNewsPost.mockResolvedValue({
+        deps.geminiDialogue.generateStructuredNewsPost.mockResolvedValue({
             selectedTitle: 'News 1',
             thought: 'long thought',
             reply: longPost,
@@ -230,7 +229,7 @@ describe('ProactiveNewsUseCase Unit Tests', () => {
             { title: 'News 1', summary: 'Summary 1', category: '最新テクノロジー・IT' },
         ]);
         const text = 'A post about coffee';
-        deps.gemini.generateStructuredNewsPost.mockResolvedValue({
+        deps.geminiDialogue.generateStructuredNewsPost.mockResolvedValue({
             selectedTitle: 'News 1',
             thought: 'coffee thought',
             reply: text,
@@ -240,7 +239,7 @@ describe('ProactiveNewsUseCase Unit Tests', () => {
                 caption: 'café coffee illustration',
             },
         });
-        deps.firestore.getTimelineSummary.mockResolvedValue('summary');
+        deps.timelineRepo.getTimelineSummary.mockResolvedValue('summary');
         deps.storage.downloadImage.mockResolvedValue(Buffer.from('image'));
         deps.xApi.uploadMedia.mockResolvedValue('media_123');
 
@@ -250,7 +249,7 @@ describe('ProactiveNewsUseCase Unit Tests', () => {
         expect(result.attachedMedia).toBe(true);
         expect(deps.storage.downloadImage).toHaveBeenCalledWith('gs://bucket/images/hash123.jpg');
         expect(deps.xApi.uploadMedia).toHaveBeenCalledWith(expect.any(Buffer), 'image/jpeg');
-        expect(deps.firestore.updateImageLastUsed).toHaveBeenCalledWith('hash123');
+        expect(deps.assetRepo.updateImageLastUsed).toHaveBeenCalledWith('hash123');
         expect(deps.xApi.tweet).toHaveBeenCalledWith(text + '\n#全肯定AIレベッカ', { mediaIds: ['media_123'] });
     });
 });

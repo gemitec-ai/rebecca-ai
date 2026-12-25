@@ -14,7 +14,12 @@ describe('ReplyTaskController', () => {
             execute: jest.fn().mockResolvedValue({ status: 'success' }),
         } as unknown as jest.Mocked<ReplyTaskUseCase>;
 
-        controller = new ReplyTaskController(mockUseCase);
+        controller = new ReplyTaskController(mockUseCase, [
+            'twimg.com',
+            'twitter.com',
+            'x.com',
+            'storage.googleapis.com',
+        ]);
 
         mockRes = {
             status: jest.fn().mockReturnThis(),
