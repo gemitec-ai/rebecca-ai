@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.50.0](https://github.com/gemitec-ai/rebecca-ai/compare/v1.49.0...v1.50.0) (2026-12-25)
+
+
+### Features
+
+* **security:** add pre-commit and pre-push secretlint git hooks ([368fb5d](https://github.com/gemitec-ai/rebecca-ai/commit/368fb5d6af83fca1f9c14dacb0f3f0294d9bf291))
+
+
+### Bug Fixes
+
+* **build:** guard root prepare hook for Docker builds and run hook tests in CI ([3e19b6d](https://github.com/gemitec-ai/rebecca-ai/commit/3e19b6d31a7a1e755b876adde193276732b02dcc))
+* **build:** guard root prepare hook for Docker builds and run hook tests in CI ([77a4570](https://github.com/gemitec-ai/rebecca-ai/commit/77a4570644b32182ebe2c8a9de3cf8d127b399ee))
+* **security:** harden secret-guard polyglot, encoding, and hook setup ([c2c8b26](https://github.com/gemitec-ai/rebecca-ai/commit/c2c8b263383343b6da72408d34c60fa9da3c0d3e))
+
 ## [1.49.0](https://github.com/gemitec-ai/rebecca-ai/compare/v1.48.1...v1.49.0) (2026-12-20)
 
 
