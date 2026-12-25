@@ -109,13 +109,9 @@ export const createApp = (
   return app;
 };
 
-const app = createApp();
-
-const PORT = config.port;
 if (require.main === module) {
-  app.listen(PORT, () => {
-    logger.info('Rebecca AI Chatbot server started', { port: PORT });
+  const app = createApp();
+  app.listen(config.port, () => {
+    logger.info('Rebecca AI Chatbot server started', { port: config.port });
   });
 }
-
-export default app;

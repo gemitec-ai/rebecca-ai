@@ -1,5 +1,8 @@
+/** Default vector dimension for Firestore embedding vector indexes (text and multimodal). */
+export const DEFAULT_EMBEDDING_DIMENSION = 768;
+
 /** Expected vector dimension for the Firestore `images.embedding` vector index. */
-export const IMAGE_EMBEDDING_DIMENSION = 768;
+export const IMAGE_EMBEDDING_DIMENSION = DEFAULT_EMBEDDING_DIMENSION;
 
 /** Canonical MIME types accepted by multimodal image embedding and asset ingestion pipelines. */
 export type RasterImageMimeType = 'image/jpeg' | 'image/png' | 'image/webp' | 'image/gif';
@@ -56,12 +59,12 @@ export function detectRasterImageMimeType(bytes: Uint8Array): RasterImageMimeTyp
 
 /**
  * Validates that an untrusted value is a non-zero numeric embedding vector of the expected
- * dimension (`IMAGE_EMBEDDING_DIMENSION` by default) containing exclusively finite numbers.
- * Rejects empty, truncated, NaN/Infinity, and all-zero vectors before Firestore persistence.
+ * dimension (`DEFAULT_EMBEDDING_DIMENSION` by default) containing exclusively finite numbers.
+ * Rejects empty, truncated, NaN/Infinity, and all-zero vectors before persistence or indexing.
  */
-export function isValidImageEmbeddingVector(
+export function isValidEmbeddingVector(
   value: unknown,
-  expectedDimension: number = IMAGE_EMBEDDING_DIMENSION,
+  expectedDimension: number = DEFAULT_EMBEDDING_DIMENSION,
 ): value is number[] {
   if (!Array.isArray(value) || value.length !== expectedDimension) {
     return false;
@@ -76,4 +79,15 @@ export function isValidImageEmbeddingVector(
     }
   }
   return hasNonZero;
+}
+
+/**
+ * Validates an untrusted image or multimodal embedding vector against `IMAGE_EMBEDDING_DIMENSION`.
+ * Delegates to {@link isValidEmbeddingVector} so image ingestion pipelines preserve explicit intent.
+ */
+export function isValidImageEmbeddingVector(
+  value: unknown,
+  expectedDimension: number = IMAGE_EMBEDDING_DIMENSION,
+): value is number[] {
+  return isValidEmbeddingVector(value, expectedDimension);
 }

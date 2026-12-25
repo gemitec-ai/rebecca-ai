@@ -14,11 +14,11 @@ Follow this workflow strictly for every branch, commit, Issue, Pull Request, and
                                                          |
                                      (Release PR + CI + LLM Eval + Human Approval)
                                                          v
-                                                        main  --(Automated Cloud Build Deploy)
+                                                        main  --(Release Please Automated PR; no deploy yet)
                                                          |
-                                              (Release Please Automated PR)
+                                              (Skips redundant LLM Eval)
                                                          v
-                                         chore(main): release x.y.z  --(GitHub Release & Tag)
+                                         chore(main): release x.y.z  --(GitHub Release & vX.Y.Z Tag -> Cloud Build Deploy)
                                                          |
                                             (Fast-Forward Back-Sync)
                                                          v
@@ -99,5 +99,5 @@ Run all checks **before** `git commit` or `git push`:
 - **When Explicitly Instructed to Promote a Release (`develop` -> `main` -> Release Please)**:
   1. Merge the approved feature/fix PR into `develop` (`gh pr merge <PR_NUMBER> --squash --delete-branch` or repository standard).
   2. Open the Release Promotion PR from `develop` into `main` (`gh pr create --base main --head develop ...`), wait for all CI checks **including `LLM Evaluation`** to pass, and confirm human approval before merging into `main`.
-  3. Merging to `main` automatically triggers **Cloud Build production deployment** (`cloudbuild.yaml`) and the **Release Please** workflow (`.github/workflows/release-please.yml`), which opens/updates the `chore(main): release x.y.z` PR.
-  4. Wait for CI checks on the Release Please PR to pass, merge it upon human instruction to cut the GitHub Release/tag, and **fast-forward sync `main` back into `develop`** (`git checkout develop && git pull origin main && git push origin develop`) so release commits (`CHANGELOG.md`, `package.json` versions) never diverge from `develop`.
+  3. Merging to `main` automatically triggers the **Release Please** workflow (`.github/workflows/release-please.yml`), which opens/updates the `chore(main): release x.y.z` PR **without** triggering Cloud Build deployment yet.
+  4. Wait for CI checks on the Release Please PR to pass (`LLM Evaluation` is intentionally skipped on verified same-repo `github-actions[bot]` `release-please--*` PRs), merge it upon human instruction to cut the `vX.Y.Z` GitHub Release/tag — which triggers **Cloud Build production deployment** (`cloudbuild.yaml`) once via the `^v[0-9]+\.[0-9]+\.[0-9]+$` tag trigger — and **fast-forward sync `main` back into `develop`** (`git checkout develop && git pull origin main && git push origin develop`) so release commits (`CHANGELOG.md`, `package.json` versions) never diverge from `develop`.

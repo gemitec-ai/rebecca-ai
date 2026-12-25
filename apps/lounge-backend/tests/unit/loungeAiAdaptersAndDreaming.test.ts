@@ -1361,5 +1361,29 @@ describe('Private Lounge AI Adapters & Nightly Dreaming Batch', () => {
       expect(searchFailReply.emotion).toBe('THOUGHTFUL');
       expect(searchFailReply.tokenUsage.totalTokens).toBe(32);
     });
+
+    it('pins apiVersion v1beta when constructing the default GoogleGenAI client', () => {
+      const genaiModule = jest.requireActual('@google/genai') as typeof import('@google/genai');
+      const ctorSpy = jest
+        .spyOn(genaiModule, 'GoogleGenAI')
+        .mockImplementation(() => ({}) as unknown as GoogleGenAI);
+      try {
+        new GeminiLoungeAiAdapter({
+          apiKey: 'test-key',
+          chatModel: 'gemini-3.5-flash-lite',
+          searchModel: 'gemini-3.1-flash-lite',
+          dreamingModel: 'gemini-3.1-flash-lite',
+          embeddingModel: 'gemini-embedding-2',
+          maxOutputTokens: 450,
+          activePersonaId: 'rebecca',
+        });
+        expect(ctorSpy).toHaveBeenCalledWith({
+          apiKey: 'test-key',
+          apiVersion: 'v1beta',
+        });
+      } finally {
+        ctorSpy.mockRestore();
+      }
+    });
   });
 });

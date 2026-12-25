@@ -275,7 +275,8 @@ export class GeminiCoreClient {
     if (client) {
       this.ai = client;
     } else if (config.apiKey) {
-      this.ai = new GoogleGenAI({ apiKey: config.apiKey });
+      // `@google/genai` v3 defaults to `v1`; pin `v1beta` to preserve v2 `generateContent` parity.
+      this.ai = new GoogleGenAI({ apiKey: config.apiKey, apiVersion: 'v1beta' });
     } else {
       this.ai = null;
     }

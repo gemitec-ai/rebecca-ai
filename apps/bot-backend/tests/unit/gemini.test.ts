@@ -1,6 +1,6 @@
 import { FinishReason, GoogleGenAI, ThinkingLevel } from '@google/genai';
 import { UpstreamApiError } from '@rebecca/types';
-import { createGeminiServices, GeminiServiceConfig } from '../../src/services/gemini';
+import { createGeminiServices, GeminiCoreClient, GeminiServiceConfig } from '../../src/services/gemini';
 
 describe('Gemini Domain Services Unit Tests', () => {
   let mockGenerateContent: jest.Mock;
@@ -1198,6 +1198,16 @@ describe('Gemini Domain Services Unit Tests', () => {
         'Gemini API client not initialized',
       );
       expect(await gemini.geminiEmbedding.generateEmbedding('test')).toEqual([]);
+    });
+
+    it('should pin apiVersion v1beta when constructing the default GoogleGenAI client', () => {
+      const core = new GeminiCoreClient(defaultConfig);
+      const client = core.requireClient() as unknown as {
+        apiVersion?: string;
+        apiClient: { getApiVersion(): string };
+      };
+      expect(client.apiVersion).toBe('v1beta');
+      expect(client.apiClient.getApiVersion()).toBe('v1beta');
     });
   });
 });

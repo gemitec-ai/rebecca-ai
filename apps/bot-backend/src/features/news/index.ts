@@ -31,7 +31,8 @@ export const createProactiveNewsModule = (
   moduleConfig: ProactiveNewsModuleConfig,
 ): Router => {
   const newsProvider = new GeminiSearchNewsProvider(
-    new GoogleGenAI({ apiKey: moduleConfig.geminiApiKey }),
+    // `@google/genai` v3 defaults to `v1`; pin `v1beta` to preserve v2 `generateContent` parity.
+    new GoogleGenAI({ apiKey: moduleConfig.geminiApiKey, apiVersion: 'v1beta' }),
     moduleConfig.searchModel,
   );
   const useCase = new ProactiveNewsUseCase(deps, newsProvider, {

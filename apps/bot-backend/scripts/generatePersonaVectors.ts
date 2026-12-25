@@ -12,7 +12,7 @@ import 'dotenv/config';
 import fs from 'fs';
 import path from 'path';
 import { personaPatterns, PersonaPatternWithVector } from '@rebecca/persona';
-import { isValidImageEmbeddingVector, parseUpstreamApiError } from '@rebecca/types';
+import { isValidEmbeddingVector, parseUpstreamApiError } from '@rebecca/types';
 import { createGeminiServices } from '../src/services/gemini';
 import config from '../src/config';
 
@@ -34,7 +34,7 @@ async function generateAll() {
     try {
       const vector = await geminiEmbedding.generateEmbedding(pattern.trigger);
       retryCount = 0;
-      if (isValidImageEmbeddingVector(vector)) {
+      if (isValidEmbeddingVector(vector)) {
         results.push({
           ...pattern,
           vector,
