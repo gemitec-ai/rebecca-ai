@@ -1,5 +1,5 @@
+import { getZonedDateParts } from '@rebecca/prompt';
 import { AnniversaryItem, IAnniversaryProvider } from '../types';
-import { getZonedDateParts } from '../../../utils/time';
 import { logger } from '../../../utils/logger';
 
 /**

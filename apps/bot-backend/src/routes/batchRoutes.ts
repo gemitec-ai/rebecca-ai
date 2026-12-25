@@ -1,6 +1,7 @@
 import { Router } from 'express';
+import type { BotRuntimeConfig } from '../config';
 import { AppDependencies } from '../types';
-import { batchAuth } from '../middleware/batchAuth';
+import { createBatchAuthMiddleware } from '../middleware/batchAuth';
 
 import { createMentionsModule } from '../features/mentions';
 import { createGlobalDreamingModule } from '../features/dreaming';
@@ -15,24 +16,83 @@ import { createSelfReflectionModule } from '../features/self-reflection';
 import { createCampaignPostModule } from '../features/campaign';
 import { createPollModule } from '../features/poll';
 
-export const createBatchRoutes = (deps: AppDependencies): Router => {
-    const router = Router();
+/** Creates and mounts all `/batch` routes secured with injected server-to-server auth config. */
+export const createBatchRoutes = (
+  deps: AppDependencies,
+  runtimeConfig: BotRuntimeConfig,
+): Router => {
+  const router = Router();
 
-    // Secure all /batch endpoints
-    router.use(batchAuth);
+  const batchAuth = createBatchAuthMiddleware({
+    workerUrl: runtimeConfig.gcp.workerUrl,
+    batchSecret: runtimeConfig.batchSecret,
+    serviceAccountEmail: runtimeConfig.gcp.serviceAccountEmail,
+  });
+  router.use(batchAuth);
 
-    router.use('/mentions', createMentionsModule(deps));
-    router.use('/self-reflection', createSelfReflectionModule(deps));
-    router.use('/dreaming', createGlobalDreamingModule(deps));
-    router.use('/evolution', createGlobalEvolutionModule(deps));
-    router.use('/news-post', createProactiveNewsModule(deps));
-    router.use('/soliloquy-post', createSoliloquyModule(deps));
-    router.use('/anniversary-post', createProactiveAnniversaryModule(deps));
-    router.use('/stealth-onboarding', createStealthOnboardingModule(deps));
-    router.use('/random-engagement', createRandomEngagementModule(deps));
-    router.use('/asset-embeddings', createAssetEmbeddingsModule(deps));
-    router.use('/campaign-post', createCampaignPostModule(deps));
-    router.use('/poll', createPollModule(deps));
+  const rateLimits = {
+    timezone: runtimeConfig.appTimezone,
+    globalDailyLimit: runtimeConfig.limits.globalDailyLimit,
+    userDailyLimit: runtimeConfig.limits.userDailyLimit,
+    spamMinuteLimit: runtimeConfig.limits.spamMinuteLimit,
+  };
 
-    return router;
+  router.use('/mentions', createMentionsModule(deps, { myUserId: runtimeConfig.xApi.myUserId }));
+  router.use('/self-reflection', createSelfReflectionModule(deps));
+  router.use('/dreaming', createGlobalDreamingModule(deps));
+  router.use(
+    '/evolution',
+    createGlobalEvolutionModule(deps, { lookbackDays: runtimeConfig.evolution.lookbackDays }),
+  );
+  router.use(
+    '/news-post',
+    createProactiveNewsModule(deps, {
+      geminiApiKey: runtimeConfig.gemini.apiKey,
+      searchModel: runtimeConfig.gemini.searchModel,
+      dedupLookbackDays: runtimeConfig.news.dedupLookbackDays,
+      dedupSimilarityThreshold: runtimeConfig.news.dedupSimilarityThreshold,
+      timezone: runtimeConfig.appTimezone,
+    }),
+  );
+  router.use(
+    '/soliloquy-post',
+    createSoliloquyModule(deps, { timezone: runtimeConfig.appTimezone }),
+  );
+  router.use(
+    '/anniversary-post',
+    createProactiveAnniversaryModule(deps, { timezone: runtimeConfig.appTimezone }),
+  );
+  router.use(
+    '/stealth-onboarding',
+    createStealthOnboardingModule(deps, {
+      myUserId: runtimeConfig.xApi.myUserId,
+      targetListId: runtimeConfig.xApi.targetListId,
+      followersPageSize: runtimeConfig.xApi.followersPageSize,
+      followersMaxResults: runtimeConfig.xApi.followersMaxResults,
+    }),
+  );
+  router.use(
+    '/random-engagement',
+    createRandomEngagementModule(deps, {
+      cooldownDays: runtimeConfig.engagement.cooldownDays,
+      rateLimits,
+    }),
+  );
+  router.use('/asset-embeddings', createAssetEmbeddingsModule(deps));
+  router.use(
+    '/campaign-post',
+    createCampaignPostModule(deps, {
+      timezone: runtimeConfig.appTimezone,
+      bucketName: runtimeConfig.images.bucketName,
+    }),
+  );
+  router.use(
+    '/poll',
+    createPollModule(deps, {
+      timezone: runtimeConfig.appTimezone,
+      durationMinutes: runtimeConfig.poll.durationMinutes,
+    }),
+  );
+
+  return router;
 };

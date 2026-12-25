@@ -108,8 +108,8 @@ export class ProactiveNewsUseCase {
         })
         .join('\n\n');
 
-      const timelineSummary = await this.deps.firestore.getTimelineSummary();
-      const extendedPrompt = await this.deps.firestore.getExtendedPrompt();
+      const timelineSummary = await this.deps.timelineRepo.getTimelineSummary();
+      const extendedPrompt = await this.deps.timelineRepo.getExtendedPrompt();
       const safeTimelineSummary = timelineSummary
         ? sanitizeUntrustedPromptText(timelineSummary, 2000, { collapseHorizontalRules: true })
         : '';
@@ -121,7 +121,7 @@ export class ProactiveNewsUseCase {
         persona: this.deps.persona,
         promptContext: 'timeline',
         lang: 'ja',
-        gemini: this.deps.gemini,
+        gemini: this.deps.geminiEmbedding,
         anchoringContext: [
           `【今日のニュース候補（${targetCategory}）】\n${freshHeadlineTexts.join('\n')}`,
           safeExtendedPrompt ? `【近況・気分】${safeExtendedPrompt}` : '',
@@ -150,7 +150,7 @@ ${safeExtendedPrompt ? `\n【拡張ペルソナ・近況】\n${safeExtendedPromp
 ${defaultHashtag ? `- ハッシュタグ（${defaultHashtag} 等）はシステムが自動付与するため、本文中には絶対に含めないでください。` : ''}`;
 
       const candidateHeadlines = candidateNews.map((c) => c.headline);
-      const structuredPost = await this.deps.gemini.generateStructuredNewsPost(
+      const structuredPost = await this.deps.geminiDialogue.generateStructuredNewsPost(
         systemInstruction,
         newsPrompt,
         candidateHeadlines,
@@ -183,7 +183,7 @@ ${defaultHashtag ? `- ハッシュタグ（${defaultHashtag} 等）はシステ�
       const newsTitle = matchedNews.headline;
       let chosenEmbedding: number[] = matchedNews.embedding;
       if (chosenEmbedding.length === 0) {
-        chosenEmbedding = await this.deps.gemini.generateEmbedding(matchedNews.headline);
+        chosenEmbedding = await this.deps.geminiEmbedding.generateEmbedding(matchedNews.headline);
       }
       if (chosenEmbedding.length === 0) {
         throw new Error(

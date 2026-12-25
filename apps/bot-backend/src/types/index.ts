@@ -2,32 +2,37 @@
  * apps/bot-backend/src/types/index.ts
  *
  * Re-exports all shared data models from @rebecca/types and adds
- * backend-only types that depend on Firestore's Timestamp class.
- *
- * IMPORTANT: Keep Firestore-specific augmentation here (not in @rebecca/types),
- * so the shared package stays framework-agnostic and usable by the frontend.
+ * backend-only service/repository contracts.
  */
 
-// Re-export all shared data models for backward compatibility.
-// Existing backend code that imports from './types' continues to work unchanged.
 export * from '@rebecca/types';
-
-// Re-export all service interfaces (backend-only contracts).
 export * from './interfaces';
 
-import {
-  IFirestoreService,
-  IGeminiService,
-  IXApiService,
-  ITasksService,
+import type { IPersonaDefinition } from '@rebecca/persona';
+import type {
+  IGeminiDialogueService,
+  IGeminiEmbeddingService,
+  IGeminiMemoryService,
+  IMemoryAndImageAssetsRepository,
+  IPersonaAndTimelineRepository,
+  ISocialAndCampaignRepository,
   IStorageService,
+  ISupportAndRewardsRepository,
+  ITasksService,
+  IUserAndRateLimitRepository,
+  IXApiService,
 } from './interfaces';
-import { IPersonaDefinition } from '@rebecca/persona';
 
-/** Aggregates all service dependencies injected at the application root. */
+/** Aggregates all ISP-segregated service and repository dependencies injected at the application root. */
 export interface AppDependencies {
-  firestore: IFirestoreService;
-  gemini: IGeminiService;
+  userRepo: IUserAndRateLimitRepository;
+  timelineRepo: IPersonaAndTimelineRepository;
+  assetRepo: IMemoryAndImageAssetsRepository;
+  socialRepo: ISocialAndCampaignRepository;
+  supportRepo: ISupportAndRewardsRepository;
+  geminiDialogue: IGeminiDialogueService;
+  geminiMemory: IGeminiMemoryService;
+  geminiEmbedding: IGeminiEmbeddingService;
   xApi: IXApiService;
   tasks: ITasksService;
   storage: IStorageService;

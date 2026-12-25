@@ -97,7 +97,12 @@ export const parseBoundedFloat = (
 /**
  * Application configuration settings.
  */
-export default { 
+const botConfig = {
+  /**
+   * Whether the runtime environment is production.
+   */
+  isProduction: process.env.NODE_ENV === 'production',
+
   /**
    * The port on which the application runs.
    */
@@ -184,6 +189,7 @@ export default {
     cooldownDays: parseInt(process.env.IMAGE_COOLDOWN_DAYS || '14', 10),
     similarityThreshold: parseBoundedFloat(process.env.IMAGE_SIMILARITY_THRESHOLD, 0.4, 0, 1),
     bucketName: process.env.IMAGE_BUCKET_NAME || 'rebecca-ai-gal-images',
+    emulatorHost: readTrimmedEnv(process.env.FIREBASE_STORAGE_EMULATOR_HOST),
     allowedDomains: (process.env.ALLOWED_IMAGE_DOMAINS || 'twimg.com,twitter.com,x.com,storage.googleapis.com')
       .split(',')
       .map((d) => d.trim().toLowerCase())
@@ -247,4 +253,9 @@ export default {
     contactEmail: (process.env.SUPPORT_CONTACT_EMAIL || '').trim(),
   },
 };
+
+/** Strongly typed runtime configuration snapshot produced by `src/config/index.ts`. */
+export type BotRuntimeConfig = typeof botConfig;
+
+export default botConfig;
 

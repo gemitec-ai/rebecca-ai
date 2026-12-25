@@ -36,13 +36,13 @@ export class GlobalEvolutionUseCase {
       {
         store: {
           getRecentConversationLogs: (lookbackDays) =>
-            deps.firestore.getRecentConversationLogs(lookbackDays),
-          saveExtendedPrompt: (prompt) => deps.firestore.saveExtendedPrompt(prompt),
+            deps.userRepo.getRecentConversationLogs(lookbackDays),
+          saveExtendedPrompt: (prompt) => deps.timelineRepo.saveExtendedPrompt(prompt),
         },
         synthesizer: {
-          generateEvolutionPrompt: (prompt) => deps.gemini.generateEvolutionPrompt(prompt),
+          generateEvolutionPrompt: (prompt) => deps.geminiMemory.generateEvolutionPrompt(prompt),
           auditEvolutionPrompt: (candidatePrompt, auditInstruction) =>
-            deps.gemini.auditEvolutionPrompt(candidatePrompt, auditInstruction),
+            deps.geminiMemory.auditEvolutionPrompt(candidatePrompt, auditInstruction),
         },
         persona: deps.persona.metadata,
         logger,

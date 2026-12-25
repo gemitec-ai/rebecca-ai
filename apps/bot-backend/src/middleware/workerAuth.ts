@@ -1,38 +1,35 @@
-import { Request, Response, NextFunction } from 'express';
-import config from '../config';
+import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { verifyServerToServerAuth } from './authUtils';
+import type { ServerAuthMiddlewareConfig } from './batchAuth';
 import { logger } from '../utils/logger';
 
 /**
- * Express middleware to authenticate requests to worker endpoints.
- *
- * Validates the incoming request by verifying the Google OIDC token (typically sent by
- * Google Cloud Tasks). For local development or alternative task invocation, it falls back
- * to a shared secret verification approach.
- *
- * @param req - The Express request object.
- * @param res - The Express response object used to return a 401 Unauthorized status on authentication failure.
- * @param next - The next middleware function in the Express pipeline.
- * @returns A promise that resolves when the middleware completes execution.
+ * Creates Express middleware authenticating requests to Cloud Tasks worker endpoints
+ * via verified Google OIDC token (or local-only shared secret outside production).
  */
-export const workerAuth = async (req: Request, res: Response, next: NextFunction) => {
+export const createWorkerAuthMiddleware = (
+  authConfig: ServerAuthMiddlewareConfig,
+): RequestHandler => {
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-        const isAuthenticated = await verifyServerToServerAuth(
-            req,
-            config.gcp.workerUrl || undefined,
-            config.batchSecret, // Shared secret for worker authentication
-            'x-worker-secret',
-            config.gcp.serviceAccountEmail || undefined
-        );
+      const isAuthenticated = await verifyServerToServerAuth(
+        req,
+        authConfig.workerUrl,
+        authConfig.batchSecret,
+        'x-worker-secret',
+        authConfig.serviceAccountEmail,
+      );
 
-        if (isAuthenticated) {
-            return next();
-        }
+      if (isAuthenticated) {
+        next();
+        return;
+      }
 
-        logger.warn('[Security Alert] Unauthorized attempt to access worker endpoint');
-        res.status(401).json({ error: 'Unauthorized' });
+      logger.warn('[Security Alert] Unauthorized attempt to access worker endpoint');
+      res.status(401).json({ error: 'Unauthorized' });
     } catch (e) {
-        logger.error('Worker Auth Middleware Error', e);
-        res.status(500).json({ error: 'Internal Server Error' });
+      logger.error('Worker Auth Middleware Error', e);
+      res.status(500).json({ error: 'Internal Server Error' });
     }
+  };
 };

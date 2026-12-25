@@ -1,38 +1,41 @@
-import { Request, Response, NextFunction } from 'express';
-import config from '../config';
+import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { verifyServerToServerAuth } from './authUtils';
 import { logger } from '../utils/logger';
 
+/** Injected authentication settings for server-to-server batch/worker middleware. */
+export interface ServerAuthMiddlewareConfig {
+  readonly workerUrl?: string;
+  readonly batchSecret?: string;
+  readonly serviceAccountEmail?: string;
+}
+
 /**
- * Express middleware to authenticate requests to batch processing endpoints.
- *
- * Validates the incoming request by checking for a valid Google OIDC token (typically
- * sent by Google Cloud Scheduler). If the token is missing or invalid, it falls back to checking
- * a shared secret to allow for local development or alternative invocation methods.
- *
- * @param req - The Express request object.
- * @param res - The Express response object used to send a 401 Unauthorized status on failure.
- * @param next - The next middleware function in the Express pipeline.
- * @returns A promise that resolves when the middleware completes execution.
+ * Creates Express middleware authenticating requests to batch processing endpoints
+ * via verified Google OIDC token (or local-only shared secret outside production).
  */
-export const batchAuth = async (req: Request, res: Response, next: NextFunction) => {
+export const createBatchAuthMiddleware = (
+  authConfig: ServerAuthMiddlewareConfig,
+): RequestHandler => {
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-        const isAuthenticated = await verifyServerToServerAuth(
-            req,
-            config.gcp.workerUrl || undefined,
-            config.batchSecret,
-            'x-batch-secret',
-            config.gcp.serviceAccountEmail || undefined
-        );
+      const isAuthenticated = await verifyServerToServerAuth(
+        req,
+        authConfig.workerUrl,
+        authConfig.batchSecret,
+        'x-batch-secret',
+        authConfig.serviceAccountEmail,
+      );
 
-        if (isAuthenticated) {
-            return next();
-        }
+      if (isAuthenticated) {
+        next();
+        return;
+      }
 
-        logger.warn('[Security Alert] Unauthorized attempt to access batch endpoint');
-        res.status(401).json({ error: 'Unauthorized' });
+      logger.warn('[Security Alert] Unauthorized attempt to access batch endpoint');
+      res.status(401).json({ error: 'Unauthorized' });
     } catch (e) {
-        logger.error('Batch Auth Middleware Error', e);
-        res.status(500).json({ error: 'Internal Server Error' });
+      logger.error('Batch Auth Middleware Error', e);
+      res.status(500).json({ error: 'Internal Server Error' });
     }
+  };
 };

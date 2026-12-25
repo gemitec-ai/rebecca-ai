@@ -1,97 +1,97 @@
 /**
- * @fileoverview Google Cloud Storage service implementation.
- * Manages the uploading and downloading of image assets using Application Default Credentials (ADC).
+ * @fileoverview Constructor-DI Google Cloud Storage service implementation.
+ * Manages uploading, downloading, and signed URL generation for private image assets.
  */
 
-import { Storage } from '@google-cloud/storage';
-import config from '../config';
+import { Storage, type Bucket } from '@google-cloud/storage';
+import type { IStorageService } from '../types';
 
-/**
- * Storage client instance using Application Default Credentials (ADC).
- */
-const storage = new Storage();
-
-/**
- * Name of the Google Cloud Storage bucket for images.
- */
-const bucketName = config.images.bucketName;
+/** Required runtime settings for {@link GcsStorageService}. */
+export interface GcsStorageConfig {
+  readonly bucketName: string;
+  readonly emulatorHost?: string;
+}
 
 /**
- * Bucket instance for image storage.
+ * Manages object storage operations against a single configured GCS bucket.
  */
-const bucket = storage.bucket(bucketName);
+export class GcsStorageService implements IStorageService {
+  private readonly bucket: Bucket;
+  private readonly bucketName: string;
+  private readonly emulatorHost?: string;
 
-/**
- * Uploads an image buffer to Google Cloud Storage privately.
- * 
- * Generates a file path based on the provided hash and stores the image with the specified MIME type.
- * 
- * @param hash - A unique SHA-256 hash used as the destination filename.
- * @param buffer - The binary image data to upload.
- * @param mimeType - The MIME type associated with the image data (e.g., 'image/jpeg').
- * @returns A promise resolving to the internal Google Cloud Storage URI (`gs://...`).
- */
-const uploadImage = async (hash: string, buffer: Buffer, mimeType: string): Promise<string> => {
+  constructor(config: GcsStorageConfig, storageClient?: Storage) {
+    this.bucketName = config.bucketName;
+    this.emulatorHost = config.emulatorHost;
+    const client = storageClient ?? new Storage();
+    this.bucket = client.bucket(this.bucketName);
+  }
+
+  /**
+   * Uploads an image buffer to Google Cloud Storage privately.
+   *
+   * @param hash - A unique SHA-256 hash used as the destination filename.
+   * @param buffer - The binary image data to upload.
+   * @param mimeType - The MIME type associated with the image data.
+   * @returns The internal Google Cloud Storage URI (`gs://...`).
+   */
+  public async uploadImage(hash: string, buffer: Buffer, mimeType: string): Promise<string> {
     const filePath = `images/${hash}`;
-    const file = bucket.file(filePath);
+    const file = this.bucket.file(filePath);
     await file.save(buffer, {
-        metadata: { contentType: mimeType }
+      metadata: { contentType: mimeType },
     });
-    return `gs://${bucketName}/${filePath}`;
-};
+    return `gs://${this.bucketName}/${filePath}`;
+  }
 
-/**
- * Downloads an image from a private Google Cloud Storage bucket.
- * 
- * @param gsUri - The internal Google Cloud Storage URI of the file to download (`gs://...`).
- * @returns A promise resolving to the downloaded image as a binary buffer.
- */
-const downloadImage = async (gsUri: string): Promise<Buffer> => {
+  /**
+   * Downloads an image from a private Google Cloud Storage bucket.
+   *
+   * @throws Error When path traversal or a disallowed bucket URI is detected.
+   */
+  public async downloadImage(gsUri: string): Promise<Buffer> {
     if (gsUri.includes('..')) {
-        throw new Error(`Path traversal detected in storage URI: ${gsUri}`);
+      throw new Error(`Path traversal detected in storage URI: ${gsUri}`);
     }
-    const expectedPrefix = `gs://${bucketName}/`;
+    const expectedPrefix = `gs://${this.bucketName}/`;
     if (gsUri.startsWith('gs://') && !gsUri.startsWith(expectedPrefix)) {
-        throw new Error(`Disallowed storage bucket in URI: ${gsUri}`);
+      throw new Error(`Disallowed storage bucket in URI: ${gsUri}`);
     }
     const filePath = gsUri.replace(expectedPrefix, '').replace(/^\/+/, '');
     if (!filePath || filePath.includes('..')) {
-        throw new Error(`Invalid storage object path: ${gsUri}`);
+      throw new Error(`Invalid storage object path: ${gsUri}`);
     }
-    const file = bucket.file(filePath);
+    const file = this.bucket.file(filePath);
     const [buffer] = await file.download();
     return buffer;
-};
+  }
 
-/**
- * Generates a time-limited signed URL for secure, direct client downloads from private Cloud Storage.
- *
- * @param storagePathOrGsUri - Cloud Storage object path (e.g., 'rewards/illustration.png' or 'gs://bucket/...').
- * @param expiresInMinutes - Duration in minutes for which the signed URL remains valid (defaults to 30).
- * @returns A promise resolving to the HTTPS signed URL.
- */
-const generateSignedUrl = async (
+  /**
+   * Generates a time-limited v4 signed URL for direct client downloads from private Cloud Storage.
+   *
+   * @throws Error When the storage path is invalid or signed URL generation fails.
+   */
+  public async generateSignedUrl(
     storagePathOrGsUri: string,
-    expiresInMinutes = 30
-): Promise<string> => {
+    expiresInMinutes = 30,
+  ): Promise<string> {
     const normalizedPath = storagePathOrGsUri.replace(/^gs:\/\/[^/]+\//, '').replace(/^\//, '');
-    if (process.env.FIREBASE_STORAGE_EMULATOR_HOST) {
-        return `http://${process.env.FIREBASE_STORAGE_EMULATOR_HOST}/v0/b/${bucket.name}/o/${encodeURIComponent(normalizedPath)}?alt=media`;
-    }
     if (!normalizedPath || normalizedPath.includes('..')) {
-        throw new Error(`Invalid storage path for signed URL: ${storagePathOrGsUri}`);
+      throw new Error(`Invalid storage path for signed URL: ${storagePathOrGsUri}`);
+    }
+    if (this.emulatorHost) {
+      return `http://${this.emulatorHost}/v0/b/${this.bucket.name}/o/${encodeURIComponent(normalizedPath)}?alt=media`;
     }
     try {
-        const file = bucket.file(normalizedPath);
-        const [url] = await file.getSignedUrl({
-            version: 'v4',
-            action: 'read',
-            expires: Date.now() + expiresInMinutes * 60 * 1000,
-        });
-        return url;
+      const file = this.bucket.file(normalizedPath);
+      const [url] = await file.getSignedUrl({
+        version: 'v4',
+        action: 'read',
+        expires: Date.now() + expiresInMinutes * 60 * 1000,
+      });
+      return url;
     } catch (err) {
-        throw new Error(`Failed to generate signed URL for ${normalizedPath}`, { cause: err });
+      throw new Error(`Failed to generate signed URL for ${normalizedPath}`, { cause: err });
     }
-};
-
-export { uploadImage, downloadImage, generateSignedUrl };
+  }
+}

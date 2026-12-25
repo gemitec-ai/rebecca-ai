@@ -31,13 +31,13 @@ export class SelfReflectionUseCase {
     this.engine = new SelfReflectionEngine(
       {
         store: {
-          getRecentActivities: (limit) => deps.firestore.getRecentTimelinePosts({ limit }),
-          getSummary: () => deps.firestore.getTimelineSummary(),
-          saveSummary: (summary) => deps.firestore.saveTimelineSummary(summary),
+          getRecentActivities: (limit) => deps.timelineRepo.getRecentTimelinePosts({ limit }),
+          getSummary: () => deps.timelineRepo.getTimelineSummary(),
+          saveSummary: (summary) => deps.timelineRepo.saveTimelineSummary(summary),
         },
         synthesizer: {
           generateSummary: ({ prompt, systemInstruction }) =>
-            deps.gemini.generateTimelineSummary(prompt, systemInstruction),
+            deps.geminiMemory.generateTimelineSummary(prompt, systemInstruction),
         },
         personaDisplayName: deps.persona.metadata.displayName,
         activitySectionLabel: '最近のツイート（古い順）',

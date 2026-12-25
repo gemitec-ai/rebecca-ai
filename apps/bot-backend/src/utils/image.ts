@@ -1,22 +1,11 @@
 /**
- * Downloads an image from a given URL and returns its binary data along with the inferred MIME type.
- *
- * This function is useful for fetching remote image assets to be processed or uploaded.
- *
- * @param url - The absolute URL of the image to download.
- * @param allowedDomains - Optional list of permitted domain suffixes to restrict downloads.
- * @returns A Promise that resolves to an object containing the raw image `buffer` and its `mimeType`.
- * @throws {Error} If the HTTP request fails, protocol is invalid, domain is disallowed, or response status is not OK.
- */
-
-/**
  * Checks whether a given hostname matches an allowed domain or is a subdomain of it.
  *
  * @param hostname - The hostname to validate (e.g. 'pbs.twimg.com').
  * @param allowedDomains - List of allowed base domains or hosts (e.g. ['twimg.com', 'x.com']).
  * @returns True if the hostname matches or is a valid subdomain of an allowed domain.
  */
-export const isAllowedDomain = (hostname: string, allowedDomains: string[]): boolean => {
+export const isAllowedDomain = (hostname: string, allowedDomains: readonly string[]): boolean => {
     const normalized = hostname.toLowerCase();
     return allowedDomains.some((domain) => {
         const clean = domain.trim().toLowerCase();
@@ -70,9 +59,19 @@ export const isPrivateOrReservedHost = (hostname: string): boolean => {
     return false;
 };
 
+/**
+ * Downloads an image from a given URL and returns its binary data along with the inferred MIME type.
+ *
+ * This function is useful for fetching remote image assets to be processed or uploaded.
+ *
+ * @param url - The absolute URL of the image to download.
+ * @param allowedDomains - Optional list of permitted domain suffixes to restrict downloads.
+ * @returns A Promise that resolves to an object containing the raw image `buffer` and its `mimeType`.
+ * @throws Error If the HTTP request fails, protocol is invalid, domain is disallowed, or response status is not OK.
+ */
 export const downloadImage = async (
     url: string,
-    allowedDomains: string[] = DEFAULT_ALLOWED_IMAGE_DOMAINS
+    allowedDomains: readonly string[] = DEFAULT_ALLOWED_IMAGE_DOMAINS
 ): Promise<{ buffer: Buffer; mimeType: string }> => {
     const parsedUrl = new URL(url);
     if (parsedUrl.protocol !== 'https:') {

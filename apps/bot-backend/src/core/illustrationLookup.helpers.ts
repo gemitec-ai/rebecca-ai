@@ -24,8 +24,8 @@ export function buildIllustrationToolGuidance(lang: 'ja' | 'en'): string {
 }
 
 /**
- * Builds a fault-isolated vector illustration lookup callback backed by `gemini.generateEmbedding`
- * and `firestore.findImagesByVector` (which scans at least 30 nearest neighbors and filters out
+ * Builds a fault-isolated vector illustration lookup callback backed by `geminiEmbedding.generateEmbedding`
+ * and `assetRepo.findImagesByVector` (which scans at least 30 nearest neighbors and filters out
  * assets within the configured cooldown window).
  *
  * @remarks Fault-Isolation Contract: Optional illustration lookup failures (empty embeddings,
@@ -34,7 +34,7 @@ export function buildIllustrationToolGuidance(lang: 'ja' | 'en'): string {
  *   failing scheduled jobs.
  */
 export function createBotIllustrationLookup(
-  deps: Pick<AppDependencies, 'gemini' | 'firestore'>,
+  deps: Pick<AppDependencies, 'geminiEmbedding' | 'assetRepo'>,
 ): BotIllustrationLookup {
   return async (sceneQuery: string): Promise<ReadonlyArray<ImageDocWithId>> => {
     const trimmedQuery = sceneQuery.trim();
@@ -43,13 +43,13 @@ export function createBotIllustrationLookup(
     }
 
     try {
-      const queryVector = await deps.gemini.generateEmbedding(trimmedQuery);
+      const queryVector = await deps.geminiEmbedding.generateEmbedding(trimmedQuery);
       if (!queryVector || queryVector.length === 0) {
         logger.warn('[IllustrationLookup] Empty embedding for sceneQuery; returning no candidates');
         return [];
       }
 
-      return await deps.firestore.findImagesByVector(
+      return await deps.assetRepo.findImagesByVector(
         queryVector,
         undefined,
         BOT_ILLUSTRATION_CANDIDATE_LIMIT,

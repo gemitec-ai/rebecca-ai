@@ -73,8 +73,6 @@ export interface NewsUseCaseConfig {
   dedupLookbackDays: number;
   /** Minimum cosine similarity threshold above which a headline is considered duplicate. */
   dedupSimilarityThreshold: number;
-  /** Canonical IANA time zone identifier for logging and prompt context. */
-  timezone: string;
 }
 
 /**

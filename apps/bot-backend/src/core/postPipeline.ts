@@ -78,7 +78,7 @@ export const executePostPipeline = async (
     ...(poll ? { poll } : {}),
   });
 
-  await deps.firestore.saveTimelinePost({
+  await deps.timelineRepo.saveTimelinePost({
     text,
     thought,
     tweetId: publishResult.tweetId,

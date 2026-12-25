@@ -2,7 +2,7 @@ import 'dotenv/config';
 import readline from 'readline';
 import fs from 'fs';
 import path from 'path';
-import { GeminiService } from '../src/services/gemini';
+import { createGeminiServices } from '../src/services/gemini';
 import { getWorkingMemory } from '../src/core/memory';
 import { buildSystemPrompt } from '../src/core/contextInjector';
 import { getActivePersona } from '@rebecca/persona';
@@ -10,7 +10,10 @@ import { buildMultilingualAutoDetectGuidelines, routePromptScript } from '@rebec
 import config from '../src/config';
 
 const persona = getActivePersona();
-const gemini = new GeminiService(config.gemini);
+const { geminiDialogue, geminiEmbedding } = createGeminiServices({
+    ...config.gemini,
+    appTimezone: config.appTimezone,
+});
 
 const DB_FILE = path.join(__dirname, '../local_db.json');
 const RAW_LOG_FILE = path.join(__dirname, '../local_raw_logs.jsonl');
@@ -84,9 +87,10 @@ const chatLoop = async () => {
                 persona,
                 promptContext: 'chat',
                 lang: promptLang,
-                gemini,
+                gemini: geminiEmbedding,
                 anchoringContext: [input],
                 includeTemporalContext: true,
+                timezone: config.appTimezone,
                 userData,
                 extendedPrompt,
                 platformGuidelines: buildMultilingualAutoDetectGuidelines(promptLang, {
@@ -96,7 +100,7 @@ const chatLoop = async () => {
             });
             
             // Fetch Structured Reply from Gemini
-            const result = await gemini.generateStructuredReply({
+            const result = await geminiDialogue.generateStructuredReply({
                 systemInstruction: systemPrompt,
                 history: workingMemory,
                 userInput: input,

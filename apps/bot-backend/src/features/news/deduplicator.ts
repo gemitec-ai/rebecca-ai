@@ -8,7 +8,7 @@ import { NewsItem, CandidateNewsItem } from './types';
  * Evaluates candidate news items against recent news postings using vector cosine similarity.
  * Returns only fresh news items that do not exceed the similarity threshold, with 1-based IDs assigned.
  *
- * @param deps - Injected application dependencies containing firestore and gemini services.
+ * @param deps - Injected application dependencies containing `timelineRepo` and `geminiEmbedding`.
  * @param rawNews - Array of raw NewsItem objects retrieved from the news provider.
  * @param lookbackDays - Number of days to inspect for past news posts.
  * @param similarityThreshold - Cosine similarity cutoff above which a headline is deemed duplicate.
@@ -24,13 +24,13 @@ export const filterFreshNews = async (
     return [];
   }
 
-  const recentNews = await deps.firestore.getRecentNewsEmbeddings(lookbackDays);
+  const recentNews = await deps.timelineRepo.getRecentNewsEmbeddings(lookbackDays);
 
   // Compute embeddings in parallel across all candidate news headlines
   const embeddings = await Promise.all(
     rawNews.map(async (item) => {
       try {
-        return await deps.gemini.generateEmbedding(item.title);
+        return await deps.geminiEmbedding.generateEmbedding(item.title);
       } catch (error) {
         logger.error('[NewsDeduplicator] Failed to compute embedding for headline', error, {
           title: item.title,

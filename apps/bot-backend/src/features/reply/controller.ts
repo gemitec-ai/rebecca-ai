@@ -2,7 +2,6 @@ import { Request, Response } from 'express';
 import { ReplyTaskUseCase } from './usecase';
 import { isAllowedDomain } from '../../utils/image';
 import { handleControllerError } from '../../utils/httpError';
-import config from '../../config';
 
 /**
  * Controller for handling reply task HTTP requests.
@@ -10,11 +9,15 @@ import config from '../../config';
  */
 export class ReplyTaskController {
     /**
-     * Initializes the controller with the required use case.
-     * 
+     * Initializes the controller with the required use case and allowed image host allowlist.
+     *
      * @param useCase The use case to execute for reply tasks.
+     * @param allowedImageDomains Domain allowlist governing validated inbound media URLs.
      */
-    constructor(private useCase: ReplyTaskUseCase) {}
+    constructor(
+        private readonly useCase: ReplyTaskUseCase,
+        private readonly allowedImageDomains: readonly string[],
+    ) {}
 
     /**
      * Handles the HTTP request for processing a reply task.
@@ -43,7 +46,7 @@ export class ReplyTaskController {
                     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
                         throw new Error(`Invalid protocol for media URL: ${url}`);
                     }
-                    if (!isAllowedDomain(parsed.hostname, config.images.allowedDomains)) {
+                    if (!isAllowedDomain(parsed.hostname, this.allowedImageDomains)) {
                         throw new Error(`Disallowed image host "${parsed.hostname}" for media URL: ${url}`);
                     }
                     validatedMediaUrls.push(url);

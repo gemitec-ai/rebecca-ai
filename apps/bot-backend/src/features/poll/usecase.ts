@@ -3,11 +3,15 @@
  */
 
 import { sanitizeUntrustedPromptText } from '@rebecca/memory';
-import { formatTimeContextPeriodLabel, resolveTimeContextPeriod } from '@rebecca/prompt';
+import {
+  formatTimeContextPeriodLabel,
+  formatZonedDateTime,
+  getZonedDateParts,
+  resolveTimeContextPeriod,
+} from '@rebecca/prompt';
 import { AppDependencies, PollData } from '../../types';
 import { executePostPipeline } from '../../core/postPipeline';
 import { buildSystemPrompt } from '../../core/contextInjector';
-import { formatZonedDateTime, getZonedDateParts } from '../../utils/time';
 import { logger } from '../../utils/logger';
 import {
   PollUseCaseConfig,
@@ -48,9 +52,9 @@ export class PollUseCase {
       const durationMinutes = Math.max(5, Math.min(10080, Math.round(this.config.durationMinutes)));
 
       const [timelineSummary, extendedPrompt, recentPolls] = await Promise.all([
-        this.deps.firestore.getTimelineSummary(),
-        this.deps.firestore.getExtendedPrompt(),
-        this.deps.firestore.getRecentTimelinePosts({ limit: 30, postType: 'poll' }),
+        this.deps.timelineRepo.getTimelineSummary(),
+        this.deps.timelineRepo.getExtendedPrompt(),
+        this.deps.timelineRepo.getRecentTimelinePosts({ limit: 30, postType: 'poll' }),
       ]);
       const safeTimelineSummary = timelineSummary
         ? sanitizeUntrustedPromptText(timelineSummary, 2000, { collapseHorizontalRules: true })
@@ -78,7 +82,7 @@ export class PollUseCase {
         persona: this.deps.persona,
         promptContext: 'timeline',
         lang: 'ja',
-        gemini: this.deps.gemini,
+        gemini: this.deps.geminiEmbedding,
         includeTemporalContext: true,
         timezone: this.config.timezone,
         anchoringContext: [
@@ -115,7 +119,7 @@ ${formattedPastPolls.length > 0 ? formattedPastPolls.map((p, i) => `${i + 1}. ${
 ${defaultHashtag ? `- ハッシュタグ（${defaultHashtag} 等）はシステムが自動付与するため、本文（reply）の中には含めないこと。` : ''}
 - 【選択肢（options）のルール】: 選択肢は3個または4個とし、各選択肢は25文字以内（推奨15文字以内）の簡潔で${personaName}らしい表現にすること。`;
 
-      const structuredPoll = await this.deps.gemini.generateStructuredPollPost(
+      const structuredPoll = await this.deps.geminiDialogue.generateStructuredPollPost(
         systemInstruction,
         pollPrompt,
       );
@@ -181,7 +185,7 @@ ${defaultHashtag ? `- ハッシュタグ（${defaultHashtag} 等）はシステ�
   async executePollResult(): Promise<PollBatchResult> {
     logger.info('[PollUseCase] Starting Poll Result Reaction');
     try {
-      const pendingPoll = await this.deps.firestore.getLatestPendingPoll();
+      const pendingPoll = await this.deps.timelineRepo.getLatestPendingPoll();
       if (!pendingPoll || !pendingPoll.tweetId) {
         logger.info('[PollUseCase] No pending poll found to react to');
         return { status: 'skipped', reason: 'no_pending_poll' };
@@ -198,7 +202,7 @@ ${defaultHashtag ? `- ハッシュタグ（${defaultHashtag} 等）はシステ�
       }
 
       // Sync latest poll tally to Firestore
-      await this.deps.firestore.updateTimelinePost(pendingPoll.id, {
+      await this.deps.timelineRepo.updateTimelinePost(pendingPoll.id, {
         poll: latestPoll,
       });
 
@@ -215,7 +219,7 @@ ${defaultHashtag ? `- ハッシュタグ（${defaultHashtag} 等）はシステ�
         logger.info('[PollUseCase] Poll closed with 0 total votes; marking as skipped', {
           tweetId: pendingPoll.tweetId,
         });
-        await this.deps.firestore.updateTimelinePost(pendingPoll.id, {
+        await this.deps.timelineRepo.updateTimelinePost(pendingPoll.id, {
           poll: latestPoll,
           pollResultStatus: 'skipped',
         });
@@ -237,8 +241,8 @@ ${defaultHashtag ? `- ハッシュタグ（${defaultHashtag} 等）はシステ�
         .join('\n');
 
       const [timelineSummary, extendedPrompt] = await Promise.all([
-        this.deps.firestore.getTimelineSummary(),
-        this.deps.firestore.getExtendedPrompt(),
+        this.deps.timelineRepo.getTimelineSummary(),
+        this.deps.timelineRepo.getExtendedPrompt(),
       ]);
       const safePendingPollText = sanitizeUntrustedPromptText(pendingPoll.text, 500, {
         collapseHorizontalRules: true,
@@ -254,7 +258,7 @@ ${defaultHashtag ? `- ハッシュタグ（${defaultHashtag} 等）はシステ�
         persona: this.deps.persona,
         promptContext: 'timeline',
         lang: 'ja',
-        gemini: this.deps.gemini,
+        gemini: this.deps.geminiEmbedding,
         includeTemporalContext: true,
         timezone: this.config.timezone,
         anchoringContext: [
@@ -289,7 +293,7 @@ ${safeExtendedPrompt || '（特記事項なし）'}
 - 元のアンケートツイートを引用リポスト（Quote Post）する形で投稿されるため、結果の数字を機械的に全部読み上げるのではなく、結果を見た素直なリアクションとフォロワーへの自然な語りかけにすること。
 ${defaultHashtag ? `- ハッシュタグ（${defaultHashtag} 等）はシステムが自動付与するため、本文中には絶対に含めないこと。` : ''}`;
 
-      const structuredReaction = await this.deps.gemini.generateStructuredTimelinePost(
+      const structuredReaction = await this.deps.geminiDialogue.generateStructuredTimelinePost(
         systemInstruction,
         resultPrompt,
       );
@@ -317,7 +321,7 @@ ${defaultHashtag ? `- ハッシュタグ（${defaultHashtag} 等）はシステ�
         quoteTweetId: pendingPoll.tweetId,
       });
 
-      await this.deps.firestore.updateTimelinePost(pendingPoll.id, {
+      await this.deps.timelineRepo.updateTimelinePost(pendingPoll.id, {
         poll: latestPoll,
         pollResultStatus: 'posted',
         pollResultTweetId: pipelineResult.tweetId,

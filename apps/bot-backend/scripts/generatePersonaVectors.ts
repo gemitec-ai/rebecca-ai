@@ -13,10 +13,10 @@ import fs from 'fs';
 import path from 'path';
 import { personaPatterns, PersonaPatternWithVector } from '@rebecca/persona';
 import { isValidImageEmbeddingVector, parseUpstreamApiError } from '@rebecca/types';
-import { GeminiService } from '../src/services/gemini';
+import { createGeminiServices } from '../src/services/gemini';
 import config from '../src/config';
 
-const gemini = new GeminiService(config.gemini);
+const { geminiEmbedding } = createGeminiServices(config.gemini);
 const MAX_429_RETRIES = 3;
 
 async function generateAll() {
@@ -32,7 +32,7 @@ async function generateAll() {
     console.log(`[${i + 1}/${personaPatterns.length}] Embedding #${pattern.id}: [${pattern.category}]...`);
 
     try {
-      const vector = await gemini.generateEmbedding(pattern.trigger);
+      const vector = await geminiEmbedding.generateEmbedding(pattern.trigger);
       retryCount = 0;
       if (isValidImageEmbeddingVector(vector)) {
         results.push({

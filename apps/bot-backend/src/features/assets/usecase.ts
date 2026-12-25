@@ -39,7 +39,7 @@ export class AssetEmbeddingsUseCase {
   async execute(): Promise<AssetEmbeddingsResult> {
     logger.info('[AssetEmbeddingsUseCase] Starting asset embeddings backfill batch');
     try {
-      const pendingAssets = await this.deps.firestore.getAssetsPendingEmbedding();
+      const pendingAssets = await this.deps.assetRepo.getAssetsPendingEmbedding();
       logger.info('[AssetEmbeddingsUseCase] Found assets pending embeddings', { count: pendingAssets.length });
 
       if (pendingAssets.length === 0) {
@@ -60,14 +60,14 @@ export class AssetEmbeddingsUseCase {
               `Unsupported image format for multimodal embedding: ${String(mimeType)}`,
             );
           }
-          const embedding = await this.deps.gemini.generateMultimodalEmbedding(
+          const embedding = await this.deps.geminiEmbedding.generateMultimodalEmbedding(
             asset.caption,
             imageBuffer,
             mimeType,
           );
           const receivedLength = Array.isArray(embedding) ? embedding.length : 0;
           if (isValidImageEmbeddingVector(embedding)) {
-            await this.deps.firestore.updateAssetEmbedding(asset.id, embedding);
+            await this.deps.assetRepo.updateAssetEmbedding(asset.id, embedding);
             processed++;
             logger.info('[AssetEmbeddingsUseCase] Successfully generated and saved multimodal embedding for asset', { assetId: asset.id });
           } else {
