@@ -4,12 +4,51 @@
  */
 
 import { Storage, type Bucket } from '@google-cloud/storage';
+import { PassThroughClient } from 'google-auth-library';
 import type { IStorageService } from '../types';
+
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
+
+/**
+ * Validates and normalizes a local Storage emulator endpoint origin.
+ * Enforces `http:` protocol, explicit non-zero port, empty credentials, and loopback hostname.
+ *
+ * @throws Error When the endpoint is empty, malformed, non-HTTP, missing a port, has userinfo, or is non-loopback.
+ */
+function parseLoopbackEmulatorEndpoint(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    throw new Error('Storage emulator endpoint must not be blank.');
+  }
+  const withProtocol = trimmed.includes('://') ? trimmed : `http://${trimmed}`;
+  let parsed: URL;
+  try {
+    parsed = new URL(withProtocol);
+  } catch (err) {
+    throw new Error(`Invalid storage emulator endpoint "${trimmed}"`, { cause: err });
+  }
+  if (parsed.protocol !== 'http:') {
+    throw new Error(`Storage emulator endpoint must use http:// protocol: "${trimmed}"`);
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error(`Storage emulator endpoint must not contain credentials: "${trimmed}"`);
+  }
+  if (!parsed.port || parsed.port === '0') {
+    throw new Error(`Storage emulator endpoint must specify an explicit non-zero port: "${trimmed}"`);
+  }
+  if (!LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase())) {
+    throw new Error(
+      `Storage emulator endpoint must target a loopback host (127.0.0.1, localhost, or ::1): "${trimmed}"`,
+    );
+  }
+  return parsed.origin;
+}
 
 /** Required runtime settings for {@link GcsStorageService}. */
 export interface GcsStorageConfig {
   readonly bucketName: string;
   readonly emulatorHost?: string;
+  readonly allowLocalStorageEmulator?: boolean;
 }
 
 /**
@@ -18,12 +57,30 @@ export interface GcsStorageConfig {
 export class GcsStorageService implements IStorageService {
   private readonly bucket: Bucket;
   private readonly bucketName: string;
-  private readonly emulatorHost?: string;
+  private readonly emulatorEndpoint?: string;
 
   constructor(config: GcsStorageConfig, storageClient?: Storage) {
     this.bucketName = config.bucketName;
-    this.emulatorHost = config.emulatorHost;
-    const client = storageClient ?? new Storage();
+    // Fail-closed: only enable local emulator mode when explicitly opted in by dev/test config.
+    const validatedEndpoint =
+      config.allowLocalStorageEmulator === true && config.emulatorHost !== undefined
+        ? parseLoopbackEmulatorEndpoint(config.emulatorHost)
+        : undefined;
+    this.emulatorEndpoint = validatedEndpoint;
+
+    let client: Storage;
+    if (storageClient) {
+      client = storageClient;
+    } else if (validatedEndpoint) {
+      // `@google-cloud/storage` v9 requires an authClient even for custom endpoints;
+      // restrict PassThroughClient strictly to validated loopback emulators in explicit dev/test mode.
+      client = new Storage({
+        apiEndpoint: validatedEndpoint,
+        authClient: new PassThroughClient(),
+      });
+    } else {
+      client = new Storage();
+    }
     this.bucket = client.bucket(this.bucketName);
   }
 
@@ -79,8 +136,8 @@ export class GcsStorageService implements IStorageService {
     if (!normalizedPath || normalizedPath.includes('..')) {
       throw new Error(`Invalid storage path for signed URL: ${storagePathOrGsUri}`);
     }
-    if (this.emulatorHost) {
-      return `http://${this.emulatorHost}/v0/b/${this.bucket.name}/o/${encodeURIComponent(normalizedPath)}?alt=media`;
+    if (this.emulatorEndpoint) {
+      return `${this.emulatorEndpoint}/v0/b/${this.bucket.name}/o/${encodeURIComponent(normalizedPath)}?alt=media`;
     }
     try {
       const file = this.bucket.file(normalizedPath);

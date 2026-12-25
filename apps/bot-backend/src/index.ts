@@ -59,6 +59,7 @@ export const createDefaultDependencies = (
     storage: new GcsStorageService({
       bucketName: runtimeConfig.images.bucketName,
       emulatorHost: runtimeConfig.images.emulatorHost,
+      allowLocalStorageEmulator: runtimeConfig.allowLocalStorageEmulator,
     }),
     persona: getActivePersona(runtimeConfig.persona.activeId),
   };

@@ -1,4 +1,6 @@
+import * as storageModule from '@google-cloud/storage';
 import { Storage } from '@google-cloud/storage';
+import { PassThroughClient } from 'google-auth-library';
 import { GcsStorageService } from '../../src/services/storage';
 
 describe('GcsStorageService', () => {
@@ -29,8 +31,11 @@ describe('GcsStorageService', () => {
     } as unknown as Storage;
   });
 
-  const createService = (emulatorHost?: string) =>
-    new GcsStorageService({ bucketName: 'rebecca-ai-gal-images', emulatorHost }, mockStorageClient);
+  const createService = (emulatorHost?: string, allowLocalStorageEmulator = true) =>
+    new GcsStorageService(
+      { bucketName: 'rebecca-ai-gal-images', emulatorHost, allowLocalStorageEmulator },
+      mockStorageClient,
+    );
 
   describe('uploadImage', () => {
     it('should upload image and return internal gs:// URI', async () => {
@@ -95,13 +100,43 @@ describe('GcsStorageService', () => {
       expect(mockBucket.file).toHaveBeenCalledWith('rewards/card.png');
     });
 
-    it('should return emulator media url when emulatorHost is injected', async () => {
-      const service = createService('127.0.0.1:9199');
+    it('should return emulator media url when http://-prefixed emulatorHost is injected in explicit dev/test mode', async () => {
+      const service = createService('http://127.0.0.1:9199', true);
       const url = await service.generateSignedUrl('gs://rebecca-ai-gal-images/rewards/card.png');
       expect(url).toBe(
         'http://127.0.0.1:9199/v0/b/rebecca-ai-gal-images/o/rewards%2Fcard.png?alt=media',
       );
       expect(mockFile.getSignedUrl).not.toHaveBeenCalled();
+    });
+
+    it('should ignore emulatorHost and return v4 signed URL when allowLocalStorageEmulator is false or omitted', async () => {
+      const prodService = createService('127.0.0.1:9199', false);
+      expect(await prodService.generateSignedUrl('rewards/card.png')).toBe(
+        'https://signed.url/image.png',
+      );
+      const omittedService = new GcsStorageService(
+        { bucketName: 'rebecca-ai-gal-images', emulatorHost: '127.0.0.1:9199' },
+        mockStorageClient,
+      );
+      expect(await omittedService.generateSignedUrl('rewards/card.png')).toBe(
+        'https://signed.url/image.png',
+      );
+      expect(mockFile.getSignedUrl).toHaveBeenCalledTimes(2);
+    });
+
+    it('should reject blank, malformed, credentialed, non-http, portless, port-0, and non-loopback emulatorHost values', () => {
+      for (const bad of [
+        '   ',
+        'http://[::1',
+        'http://' + ['user', 'pass'].join(':') + '@127.0.0.1:9199',
+        'https://127.0.0.1:9199',
+        'http://127.0.0.1',
+        'http://127.0.0.1:0',
+        'http://169.254.169.254:80',
+        'evil.example:9199',
+      ]) {
+        expect(() => createService(bad, true)).toThrow();
+      }
     });
 
     it('should reject traversal paths even in emulator mode', async () => {
@@ -117,6 +152,64 @@ describe('GcsStorageService', () => {
       await expect(service.generateSignedUrl('rewards/card.png')).rejects.toThrow(
         'Failed to generate signed URL for rewards/card.png',
       );
+    });
+  });
+
+  describe('default Storage client construction', () => {
+    it('constructs default authenticated Storage without authClient when emulatorHost is unset', () => {
+      const ctorSpy = jest
+        .spyOn(storageModule, 'Storage')
+        .mockImplementation(() => mockStorageClient);
+      try {
+        new GcsStorageService({
+          bucketName: 'rebecca-ai-gal-images',
+          allowLocalStorageEmulator: false,
+        });
+        expect(ctorSpy).toHaveBeenCalledWith();
+      } finally {
+        ctorSpy.mockRestore();
+      }
+    });
+
+    it('never attaches PassThroughClient when allowLocalStorageEmulator is false or omitted even if emulatorHost is set', () => {
+      const ctorSpy = jest
+        .spyOn(storageModule, 'Storage')
+        .mockImplementation(() => mockStorageClient);
+      try {
+        new GcsStorageService({
+          bucketName: 'rebecca-ai-gal-images',
+          emulatorHost: '127.0.0.1:9199',
+          allowLocalStorageEmulator: false,
+        });
+        new GcsStorageService({
+          bucketName: 'rebecca-ai-gal-images',
+          emulatorHost: '127.0.0.1:9199',
+        });
+        expect(ctorSpy).toHaveBeenCalledTimes(2);
+        expect(ctorSpy).toHaveBeenNthCalledWith(1);
+        expect(ctorSpy).toHaveBeenNthCalledWith(2);
+      } finally {
+        ctorSpy.mockRestore();
+      }
+    });
+
+    it('attaches apiEndpoint and PassThroughClient when emulatorHost is set in explicit dev/test mode', () => {
+      const ctorSpy = jest
+        .spyOn(storageModule, 'Storage')
+        .mockImplementation(() => mockStorageClient);
+      try {
+        new GcsStorageService({
+          bucketName: 'rebecca-ai-gal-images',
+          emulatorHost: '127.0.0.1:9199',
+          allowLocalStorageEmulator: true,
+        });
+        expect(ctorSpy).toHaveBeenCalledTimes(1);
+        const callArg = ctorSpy.mock.calls[0]?.[0] as Record<string, unknown>;
+        expect(callArg['apiEndpoint']).toBe('http://127.0.0.1:9199');
+        expect(callArg['authClient']).toBeInstanceOf(PassThroughClient);
+      } finally {
+        ctorSpy.mockRestore();
+      }
     });
   });
 });

@@ -7,10 +7,18 @@ dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 
 
 
-function parseStorageEmulatorEndpoint(): string | undefined {
-  const raw = process.env.FIREBASE_STORAGE_EMULATOR_HOST?.trim()
-    || process.env.STORAGE_EMULATOR_HOST?.trim();
-
+/**
+ * Validates and normalizes a local Storage emulator endpoint origin.
+ * Enforces `http:` protocol, explicit non-zero port, empty credentials, and loopback hostname.
+ *
+ * @throws Error When the endpoint is malformed, non-HTTP, missing a port, contains userinfo, or is non-loopback.
+ */
+export function parseStorageEmulatorEndpoint(
+  rawValue: string | undefined =
+    process.env.FIREBASE_STORAGE_EMULATOR_HOST?.trim() ||
+    process.env.STORAGE_EMULATOR_HOST?.trim(),
+): string | undefined {
+  const raw = rawValue?.trim();
   if (!raw) {
     return undefined;
   }
@@ -23,8 +31,21 @@ function parseStorageEmulatorEndpoint(): string | undefined {
     throw new Error(`Invalid storage emulator endpoint "${raw}": ${e instanceof Error ? e.message : String(e)}`, { cause: e });
   }
 
-  if (!parsedUrl.port && parsedUrl.protocol === 'http:') {
-    throw new Error(`Storage emulator endpoint "${raw}" must specify an explicit port number (e.g. 127.0.0.1:9199).`);
+  if (parsedUrl.protocol !== 'http:') {
+    throw new Error(`Storage emulator endpoint "${raw}" must use http:// protocol.`);
+  }
+
+  if (parsedUrl.username || parsedUrl.password) {
+    throw new Error(`Storage emulator endpoint "${raw}" must not contain credentials.`);
+  }
+
+  if (!parsedUrl.port || parsedUrl.port === '0') {
+    throw new Error(`Storage emulator endpoint "${raw}" must specify an explicit non-zero port number (e.g. 127.0.0.1:9199).`);
+  }
+
+  const loopbackHosts = new Set(['127.0.0.1', 'localhost', '[::1]']);
+  if (!loopbackHosts.has(parsedUrl.hostname.toLowerCase())) {
+    throw new Error(`Storage emulator endpoint "${raw}" must target a loopback host (127.0.0.1, localhost, or ::1).`);
   }
 
   return parsedUrl.origin;

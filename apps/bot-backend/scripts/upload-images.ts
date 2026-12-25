@@ -23,6 +23,7 @@ const { geminiEmbedding } = createGeminiServices(config.gemini);
 const storage = new GcsStorageService({
     bucketName: config.images.bucketName,
     emulatorHost: config.images.emulatorHost,
+    allowLocalStorageEmulator: config.allowLocalStorageEmulator,
 });
 
 const IMAGES_DIR = path.join(process.cwd(), './images');

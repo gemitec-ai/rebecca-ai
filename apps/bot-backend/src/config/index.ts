@@ -104,6 +104,13 @@ const botConfig = {
   isProduction: process.env.NODE_ENV === 'production',
 
   /**
+   * Explicitly gates local Storage emulator opt-in (PassThroughClient and unsigned emulator URLs)
+   * strictly to `development` and `test` environments (fail-closed on `production`, `staging`, or unset).
+   */
+  allowLocalStorageEmulator:
+    process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test',
+
+  /**
    * The port on which the application runs.
    */
   port: process.env.PORT || 8080,

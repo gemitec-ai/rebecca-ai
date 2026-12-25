@@ -1,8 +1,10 @@
 import { Storage } from '@google-cloud/storage';
+import { PassThroughClient } from 'google-auth-library';
 import { SupportTransactionDoc } from '@rebecca/types';
 import { Firestore } from '@google-cloud/firestore';
 import { initializeApp, getApps } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
+import { parseStorageEmulatorEndpoint } from '../src/config';
 
 // Safety check: Prevent execution against production or staging environments
 const targetProjectId = process.env.GCP_PROJECT_ID || 'rebecca-ai-gal-local';
@@ -414,11 +416,23 @@ async function seedFirestore() {
   }
 
   // Seed storage files for rewardImages in Storage emulator
-  if (process.env.FIREBASE_STORAGE_EMULATOR_HOST || process.env.STORAGE_EMULATOR_HOST) {
+  const rawStorageHost = (
+    process.env.FIREBASE_STORAGE_EMULATOR_HOST ||
+    process.env.STORAGE_EMULATOR_HOST ||
+    ''
+  ).trim();
+  if (rawStorageHost) {
     try {
-      const storageHost = (process.env.FIREBASE_STORAGE_EMULATOR_HOST || process.env.STORAGE_EMULATOR_HOST || '').trim();
-      const apiEndpoint = storageHost.includes('://') ? storageHost : `http://${storageHost}`;
-      const storage = new Storage({ projectId: targetProjectId, apiEndpoint });
+      const apiEndpoint = parseStorageEmulatorEndpoint(rawStorageHost);
+      if (!apiEndpoint) {
+        throw new Error('Storage emulator endpoint resolved empty');
+      }
+      const storage = new Storage({
+        projectId: targetProjectId,
+        apiEndpoint,
+        // `@google-cloud/storage` v9 enforces authClient requests even for custom endpoints.
+        authClient: new PassThroughClient(),
+      });
       const bucketName = process.env.IMAGE_BUCKET_NAME || 'rebecca-ai-gal-images';
       const bucket = storage.bucket(bucketName);
       const dummyPng = Buffer.from(
