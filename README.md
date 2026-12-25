@@ -211,7 +211,17 @@ npm run test:e2e
 
 # Perform security audit checks for exposed secrets
 npm run secret-check
+
+# Verify local pre-commit / pre-push secret-guard hooks
+npm run test:hooks
 ```
+
+### Push-Time Secret Protection (Two-Layer Defense)
+
+- **Server-side (GitHub Native)**: `secret_scanning` and `secret_scanning_push_protection` are enabled on the repository so pushes containing known provider credentials are rejected by GitHub before entering remote history.
+- **Client-side (`.githooks/`)**: `npm install` / `npm ci` runs `scripts/setup-git-hooks.mjs` via `prepare` (no-op when `CI=true`) to point `core.hooksPath` to `.githooks`.
+  - `.githooks/pre-commit`: runs `scripts/secret-guard.mjs pre-commit` against exact staged blobs (denylist for `.env`, `.env.*` except `.env.example`, `*.env`, private keys, credential JSONs, SSH keys, `.npmrc`/`.pypirc`, and local dumps + `secretlint --format=json` on opaque non-ignored temp filenames with NUL-byte normalization for text extensions).
+  - `.githooks/pre-push`: runs `scripts/secret-guard.mjs pre-push` across all unique blobs in outgoing commit history (including merge commits via `git diff-tree -m`) so secrets deleted in a later commit or introduced during conflict resolution are blocked before reaching the remote.
 
 For detailed setup instructions, local testing environments (including the standalone local chat CLI), and deployment guides, please refer to the respective `README.md` files within the `apps/` and `packages/` directories.
 
