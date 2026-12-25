@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.51.0](https://github.com/gemitec-ai/rebecca-ai/compare/v1.50.0...v1.51.0) (2026-12-25)
+
+
+### Features
+
+* **deps:** upgrade @google/genai to v3.12.0 with explicit v1beta apiVersion ([54d3a02](https://github.com/gemitec-ai/rebecca-ai/commit/54d3a02ef4c1dd16bf5748fb95e6c352c4095a55))
+* **deps:** upgrade @google/genai to v3.12.0 with explicit v1beta apiVersion ([4270e0c](https://github.com/gemitec-ai/rebecca-ai/commit/4270e0c3e42ea10d4f9294d27f352fcdf2333279))
+
+
+### Bug Fixes
+
+* **deps:** align Angular 22.3.4 lockstep versions and dedupe lockfile ([5b36d42](https://github.com/gemitec-ai/rebecca-ai/commit/5b36d42483243f6745f921254a89527b927173ae))
+
 ## [1.50.0](https://github.com/gemitec-ai/rebecca-ai/compare/v1.49.0...v1.50.0) (2026-12-25)
 
 
