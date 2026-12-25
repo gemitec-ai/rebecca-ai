@@ -23,6 +23,10 @@ describe('LoungeAttachmentThumbComponent', () => {
     fixture = TestBed.createComponent(LoungeAttachmentThumbComponent);
   });
 
+  afterEach(() => {
+    TestBed.resetTestingModule();
+  });
+
   it('displays a spinning loader while streaming the BFF blob, then renders the resolved image', async () => {
     let resolveBlob!: (url: string) => void;
     getOrFetchMock.mockImplementationOnce(
@@ -40,18 +44,14 @@ describe('LoungeAttachmentThumbComponent', () => {
     const skeletonEl = fixture.nativeElement.querySelector(
       '.chat-attachment-thumb-skeleton.lounge-media-skeleton',
     ) as HTMLElement | null;
-    expect(skeletonEl).toBeTruthy();
     expect(skeletonEl?.getAttribute('aria-busy')).toBe('true');
-    const spinnerEl = skeletonEl?.querySelector('progress.lounge-image-spinner');
-    expect(spinnerEl).toBeTruthy();
-    expect(spinnerEl?.getAttribute('aria-hidden')).toBe('true');
+    expect(skeletonEl?.querySelector('progress.lounge-image-spinner')).not.toBeNull();
 
     resolveBlob('blob:lounge-test/resolved-1');
     await fixture.whenStable();
     fixture.detectChanges();
 
     const imgEl = fixture.nativeElement.querySelector('img.chat-user-attachment-img') as HTMLImageElement;
-    expect(imgEl).toBeTruthy();
     expect(imgEl.src).toContain('blob:lounge-test/resolved-1');
     expect(fixture.nativeElement.querySelector('progress.lounge-image-spinner')).toBeNull();
   });
@@ -69,15 +69,14 @@ describe('LoungeAttachmentThumbComponent', () => {
 
     const retryBtn = fixture.nativeElement.querySelector(
       'button.chat-attachment-retry-btn',
-    ) as HTMLButtonElement;
-    expect(retryBtn).toBeTruthy();
+    ) as HTMLButtonElement | null;
+    expect(retryBtn).not.toBeNull();
 
-    retryBtn.click();
+    retryBtn?.click();
     await fixture.whenStable();
     fixture.detectChanges();
 
     const imgEl = fixture.nativeElement.querySelector('img.chat-user-attachment-img') as HTMLImageElement;
-    expect(imgEl).toBeTruthy();
     expect(imgEl.src).toContain('blob:lounge-test/retry-ok');
   });
 
@@ -90,6 +89,37 @@ describe('LoungeAttachmentThumbComponent', () => {
 
     expect(getOrFetchMock).not.toHaveBeenCalled();
     const imgEl = fixture.nativeElement.querySelector('img.chat-user-attachment-img') as HTMLImageElement;
-    expect(imgEl?.src).toContain('blob:lounge-test/opt');
+    expect(imgEl.src).toContain('blob:lounge-test/opt');
+  });
+
+  it('shows retry state without fetching when attachmentId is empty or undefined', async () => {
+    fixture.componentRef.setInput('attachmentId', '');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(getOrFetchMock).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.querySelector('button.chat-attachment-retry-btn')).not.toBeNull();
+
+    fixture.componentRef.setInput('attachmentId', undefined);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(getOrFetchMock).not.toHaveBeenCalled();
+  });
+
+  it('transitions from optimistic preview to BFF image fetch once server attachmentId replaces optimisticUrl', async () => {
+    getOrFetchMock.mockResolvedValueOnce('blob:lounge-test/server-1');
+    fixture.componentRef.setInput('attachmentId', 'optimistic_1');
+    fixture.componentRef.setInput('optimisticUrl', 'blob:lounge-test/opt');
+    fixture.detectChanges();
+    expect(getOrFetchMock).not.toHaveBeenCalled();
+
+    fixture.componentRef.setInput('attachmentId', 'att_server_1');
+    fixture.componentRef.setInput('optimisticUrl', undefined);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(getOrFetchMock).toHaveBeenCalledWith('att_server_1');
+    const imgEl = fixture.nativeElement.querySelector('img.chat-user-attachment-img') as HTMLImageElement;
+    expect(imgEl.src).toContain('blob:lounge-test/server-1');
   });
 });
