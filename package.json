@@ -28,7 +28,7 @@
     "deploy:indexes": "npx --yes firebase-tools@latest deploy --only firestore:indexes --project rebecca-ai-gal",
     "license-check": "turbo run license-check",
     "secret-check": "turbo run secret-check",
-    "prepare": "node scripts/setup-git-hooks.mjs",
+    "prepare": "node -e \"const fs=require('node:fs'),path=require('node:path'),{pathToFileURL}=require('node:url');const p=path.resolve('scripts/setup-git-hooks.mjs');if(fs.existsSync(p))import(pathToFileURL(p).href).catch((e)=>{console.error(e);process.exit(1);});\"",
     "test:hooks": "node --test scripts/secret-guard.test.mjs",
     "register-admin": "npm run register-admin --workspace=dashboard-backend --",
     "setup:scheduler": "npm --prefix apps/bot-backend run setup:scheduler",
