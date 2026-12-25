@@ -25,7 +25,8 @@ const run = async () => {
 
   try {
     const provider = new GeminiSearchNewsProvider(
-      new GoogleGenAI({ apiKey: config.gemini.apiKey }),
+      // `@google/genai` v3 defaults to `v1`; pin `v1beta` to preserve v2 `generateContent` parity.
+      new GoogleGenAI({ apiKey: config.gemini.apiKey, apiVersion: 'v1beta' }),
       config.gemini.searchModel,
     );
     const useCase = new ProactiveNewsUseCase(deps, provider, {

@@ -53,11 +53,13 @@ export class SearchAssetsTool implements CopilotTool {
     const semanticQuery = typeof params.semanticQuery === 'string' ? params.semanticQuery.trim() : '';
     let matchedAssets: Asset[] = [];
 
-    const embedder =
-      context.embedder ??
-      (config.gemini.apiKey
-        ? createCopilotEmbeddingProvider(new GoogleGenAI({ apiKey: config.gemini.apiKey }))
-        : undefined);
+    let embedder = context.embedder;
+    if (!embedder && config.gemini.apiKey) {
+      // `@google/genai` v3 defaults to `v1`; pin `v1beta` to preserve v2 endpoint parity.
+      embedder = createCopilotEmbeddingProvider(
+        new GoogleGenAI({ apiKey: config.gemini.apiKey, apiVersion: 'v1beta' }),
+      );
+    }
 
     if (semanticQuery.length > 0 && embedder) {
       try {

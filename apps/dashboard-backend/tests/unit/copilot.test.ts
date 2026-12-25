@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { GoogleGenAI } from '@google/genai';
 import { precomputedPersonaPatternEmbeddings } from '@rebecca/persona';
 import { CopilotUseCase } from '../../src/features/copilot/usecase';
 import {
@@ -1487,6 +1488,27 @@ describe('Copilot Autonomous Agent Suite (Redesign v3)', () => {
           leakedCharacterLiteral: false,
         });
       }
+    });
+
+    it('SearchAssetsTool pins apiVersion v1beta when constructing GoogleGenAI', async () => {
+      (GoogleGenAI as jest.Mock).mockClear();
+      mockEmbedContent.mockResolvedValueOnce({ embeddings: [{ values: [0.1, 0.2] }] });
+      const tool = new SearchAssetsTool();
+      await tool.execute(
+        { semanticQuery: 'night skyline', limit: 5 },
+        {
+          timelineRepo,
+          usersRepo,
+          assetsRepo,
+          memoryRepo,
+          supportersRepo,
+          isEn: false,
+        },
+      );
+      expect(GoogleGenAI).toHaveBeenCalledWith({
+        apiKey: 'test-gemini-api-key',
+        apiVersion: 'v1beta',
+      });
     });
   });
 });

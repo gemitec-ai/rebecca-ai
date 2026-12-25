@@ -72,7 +72,8 @@ export class AssetsUseCase {
     private storage: Storage,
   ) {
     if (config.gemini.apiKey) {
-      this.ai = new GoogleGenAI({ apiKey: config.gemini.apiKey });
+      // `@google/genai` v3 defaults to `v1`; pin `v1beta` to preserve v2 `generateContent` parity.
+      this.ai = new GoogleGenAI({ apiKey: config.gemini.apiKey, apiVersion: 'v1beta' });
     }
   }
 

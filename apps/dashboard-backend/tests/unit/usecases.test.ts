@@ -1,3 +1,4 @@
+import { GoogleGenAI } from '@google/genai';
 import { UsersUseCase } from '../../src/features/users/usecase';
 import { UsersRepository } from '../../src/features/users/repository';
 import { AssetsUseCase, UploadedFile } from '../../src/features/assets/usecase';
@@ -961,6 +962,30 @@ describe('Dashboard Backend UseCases Unit Tests', () => {
       });
       expect(res.reply).toContain('AIモデルの接続キーが設定されていません');
       expect(res.actionRequired).toBeNull();
+    });
+
+    it('AssetsUseCase and CopilotUseCase pin apiVersion v1beta when constructing GoogleGenAI', () => {
+      const apiKeySpy = jest.replaceProperty(config.gemini, 'apiKey', 'test-api-key');
+      try {
+        (GoogleGenAI as jest.Mock).mockClear();
+        new AssetsUseCase({} as unknown as AssetsRepository, mockStorage);
+        new CopilotUseCase(
+          {} as unknown as TimelineRepository,
+          {} as unknown as UsersRepository,
+          {} as unknown as AssetsRepository,
+          {} as unknown as SystemMemoryRepository,
+        );
+        expect(GoogleGenAI).toHaveBeenNthCalledWith(1, {
+          apiKey: 'test-api-key',
+          apiVersion: 'v1beta',
+        });
+        expect(GoogleGenAI).toHaveBeenNthCalledWith(2, {
+          apiKey: 'test-api-key',
+          apiVersion: 'v1beta',
+        });
+      } finally {
+        apiKeySpy.restore();
+      }
     });
   });
 });
