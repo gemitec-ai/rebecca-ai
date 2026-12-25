@@ -8,11 +8,11 @@ import { fileURLToPath } from 'node:url';
 import {
   isBinaryBuffer,
   isForbiddenSecretPath,
+  isSkippableBinaryPath,
   parseDiffTreeRawZ,
   parsePrePushStdin,
   resolveOutgoingCommitArgs,
   runSecretGuard,
-  shouldAlwaysScanAsText,
 } from './secret-guard.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -37,7 +37,12 @@ describe('secret-guard unit tests', () => {
       'apps/lounge-backend/.env',
       'apps\\bot-backend\\.env.local',
       'prod.env',
+      'prod.env.local',
+      '.envrc',
       'certs/server.pem',
+      'key.ppk',
+      'infra.tfstate',
+      'infra.tfstate.backup',
       'private.key',
       'keystore.p12',
       'gcp-key-prod.json',
@@ -45,11 +50,20 @@ describe('secret-guard unit tests', () => {
       'firebase-key.json',
       'my-service-account.json',
       'service_account.json',
+      'serviceAccount.json',
       'oauth-credentials.json',
+      'firebase-adminsdk-abc123.json',
+      'client_secret_123.json',
+      'google-services.json',
+      'GoogleService-Info.plist',
       'id_rsa',
       'id_ed25519',
       '.npmrc',
       '.pypirc',
+      '.netrc',
+      '.git-credentials',
+      '.htpasswd',
+      'main.tfvars',
       'local_db.json',
       'local_raw_logs.jsonl',
       '.env.example ',
@@ -61,6 +75,7 @@ describe('secret-guard unit tests', () => {
     const allowed = [
       '.env.example',
       'apps/bot-backend/.env.example',
+      'src/vite.env.d.ts',
       'src/config/index.ts',
       'package.json',
     ];
@@ -69,14 +84,20 @@ describe('secret-guard unit tests', () => {
     }
   });
 
-  it('detects binary buffers and identifies text extensions that must always be scanned', () => {
+  it('detects binary buffers and restricts skipping to known binary asset extensions', () => {
     assert.equal(isBinaryBuffer(Buffer.from('export const ok = true;\n', 'utf8')), false);
     assert.equal(isBinaryBuffer(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x0d])), true);
     assert.equal(isBinaryBuffer(Buffer.alloc(0)), false);
 
-    assert.equal(shouldAlwaysScanAsText('src/polyglot.ts'), true);
-    assert.equal(shouldAlwaysScanAsText('config/.env.example'), true);
-    assert.equal(shouldAlwaysScanAsText('assets/banner.png'), false);
+    assert.equal(isSkippableBinaryPath('assets/banner.png'), true);
+    assert.equal(isSkippableBinaryPath('wasm/engine.wasm'), false);
+    assert.equal(isSkippableBinaryPath('assets/doc.pdf'), false);
+    assert.equal(isSkippableBinaryPath('assets/archive.tar'), false);
+    assert.equal(isSkippableBinaryPath('assets/bitmap.bmp'), false);
+    assert.equal(isSkippableBinaryPath('src/polyglot.ts'), false);
+    assert.equal(isSkippableBinaryPath('config/.env.example'), false);
+    assert.equal(isSkippableBinaryPath('src/payload.unknown'), false);
+    assert.equal(isSkippableBinaryPath('src/extensionless'), false);
   });
 
   it('parses pre-push stdin updates, skips deletions, and fails fast on malformed lines', () => {
@@ -94,8 +115,22 @@ describe('secret-guard unit tests', () => {
       { localRef: 'refs/heads/main', localSha: existingSha, remoteRef: 'refs/heads/main', remoteSha },
       { localRef: 'refs/heads/feat', localSha: existingSha, remoteRef: 'refs/heads/feat', remoteSha: ZERO_SHA },
     ]);
+    const sha256Zero = '0'.repeat(64);
+    const sha256Head = 'f'.repeat(64);
+    assert.deepEqual(
+      parsePrePushStdin(`refs/heads/main ${sha256Head} refs/heads/main ${sha256Zero}\n`),
+      [{ localRef: 'refs/heads/main', localSha: sha256Head, remoteRef: 'refs/heads/main', remoteSha: sha256Zero }],
+    );
+    assert.deepEqual(
+      parsePrePushStdin(`(delete) ${sha256Zero} refs/heads/old ${sha256Head}\n`),
+      [],
+    );
     assert.deepEqual(parsePrePushStdin('   \n\n'), []);
     assert.throws(() => parsePrePushStdin('invalid line'), /Malformed pre-push stdin line/);
+    assert.throws(
+      () => parsePrePushStdin(`refs/heads/main not-a-sha refs/heads/main ${ZERO_SHA}`),
+      /Malformed SHA/,
+    );
   });
 
   it('resolves git rev-list arguments for existing and new remote branches', () => {
@@ -114,9 +149,11 @@ describe('secret-guard unit tests', () => {
     assert.deepEqual(resolveOutgoingCommitArgs({ localSha, remoteSha: ZERO_SHA }, ''), [
       'rev-list',
       localSha,
-      '--not',
-      '--remotes',
     ]);
+    assert.deepEqual(
+      resolveOutgoingCommitArgs({ localSha, remoteSha: ZERO_SHA }, 'https://example.com/repo.git'),
+      ['rev-list', localSha],
+    );
   });
 
   it('parses NUL-delimited git diff-tree --raw output including renames and merge parent headers', () => {
@@ -125,7 +162,8 @@ describe('secret-guard unit tests', () => {
     const raw = Buffer.from(
       `${'c'.repeat(40)}\0` +
         `:000000 100644 ${ZERO_SHA} ${blobA} A\0src/added file.ts\0` +
-        `:100644 100644 ${blobA} ${blobB} R100\0old name.ts\0new name.ts\0`,
+        `:100644 100644 ${blobA} ${blobB} R100\0old name.ts\0new name.ts\0` +
+        `:000000 160000 ${ZERO_SHA} ${blobA} A\0deps/submodule\0`,
       'utf8',
     );
     assert.deepEqual(parseDiffTreeRawZ(raw), [
@@ -227,6 +265,147 @@ describe('secret-guard git integration tests', () => {
     assert.match(nulResult.message, /src\/nullbyte\.ts/);
     git(tmpRepo, ['reset', 'HEAD', '--', 'src/nullbyte.ts']);
     fs.rmSync(path.join(tmpRepo, 'src', 'nullbyte.ts'));
+
+    // Unknown extension and extensionless files with NUL bytes must still be normalized and scanned.
+    fs.writeFileSync(
+      path.join(tmpRepo, 'src', 'payload.unknown'),
+      Buffer.from(`\0\0token='${SYNTHETIC_SECRET_KEY}'\n`, 'utf8'),
+    );
+    fs.writeFileSync(
+      path.join(tmpRepo, 'src', 'secretfile'),
+      Buffer.from(`hdr\0key='${SYNTHETIC_SECRET_KEY}'\n`, 'utf8'),
+    );
+    git(tmpRepo, ['add', 'src/payload.unknown', 'src/secretfile']);
+    const unknownResult = runSecretGuard({
+      mode: 'pre-commit',
+      repoRoot: tmpRepo,
+      configPath: SECRETLINT_RC,
+      secretlintRepoRoot: REPO_ROOT,
+    });
+    assert.equal(unknownResult.ok, false);
+    assert.match(unknownResult.message, /src\/payload\.unknown/);
+    assert.match(unknownResult.message, /src\/secretfile/);
+    git(tmpRepo, ['reset', 'HEAD', '--', 'src/payload.unknown', 'src/secretfile']);
+    fs.rmSync(path.join(tmpRepo, 'src', 'payload.unknown'));
+    fs.rmSync(path.join(tmpRepo, 'src', 'secretfile'));
+
+    // Genuine binary .png with NUL bytes is skipped cleanly, while text disguised as .png is scanned.
+    fs.writeFileSync(
+      path.join(tmpRepo, 'src', 'real.png'),
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]),
+    );
+    git(tmpRepo, ['add', 'src/real.png']);
+    const realPngResult = runSecretGuard({
+      mode: 'pre-commit',
+      repoRoot: tmpRepo,
+      configPath: SECRETLINT_RC,
+      secretlintRepoRoot: REPO_ROOT,
+    });
+    assert.equal(realPngResult.ok, true);
+    git(tmpRepo, ['reset', 'HEAD', '--', 'src/real.png']);
+    fs.rmSync(path.join(tmpRepo, 'src', 'real.png'));
+
+    fs.writeFileSync(
+      path.join(tmpRepo, 'src', 'fake.png'),
+      `export const k = '${SYNTHETIC_SECRET_KEY}';\n`,
+      'utf8',
+    );
+    git(tmpRepo, ['add', 'src/fake.png']);
+    const fakePngResult = runSecretGuard({
+      mode: 'pre-commit',
+      repoRoot: tmpRepo,
+      configPath: SECRETLINT_RC,
+      secretlintRepoRoot: REPO_ROOT,
+    });
+    assert.equal(fakePngResult.ok, false);
+    assert.match(fakePngResult.message, /src\/fake\.png/);
+    git(tmpRepo, ['reset', 'HEAD', '--', 'src/fake.png']);
+    fs.rmSync(path.join(tmpRepo, 'src', 'fake.png'));
+
+    // Polyglot fake PNG with stray NUL byte (fails PNG magic header check -> must be scanned).
+    fs.writeFileSync(
+      path.join(tmpRepo, 'src', 'polyglot.png'),
+      Buffer.from(`\x89PNG\x00k='${SYNTHETIC_SECRET_KEY}'\n`, 'latin1'),
+    );
+    git(tmpRepo, ['add', 'src/polyglot.png']);
+    const polyPngResult = runSecretGuard({
+      mode: 'pre-commit',
+      repoRoot: tmpRepo,
+      configPath: SECRETLINT_RC,
+      secretlintRepoRoot: REPO_ROOT,
+    });
+    assert.equal(polyPngResult.ok, false);
+    assert.match(polyPngResult.message, /src\/polyglot\.png/);
+    git(tmpRepo, ['reset', 'HEAD', '--', 'src/polyglot.png']);
+    fs.rmSync(path.join(tmpRepo, 'src', 'polyglot.png'));
+
+    // Encode UTF-32LE/BE helpers for encoding-confusion regression tests.
+    const toUtf32 = (str, littleEndian) => {
+      const chars = Array.from(str);
+      const buf = Buffer.alloc(4 + chars.length * 4);
+      if (littleEndian) {
+        buf[0] = 0xff;
+        buf[1] = 0xfe;
+      } else {
+        buf[2] = 0xfe;
+        buf[3] = 0xff;
+      }
+      for (let i = 0; i < chars.length; i += 1) {
+        const cp = chars[i].codePointAt(0);
+        if (littleEndian) buf.writeUInt32LE(cp, 4 + i * 4);
+        else buf.writeUInt32BE(cp, 4 + i * 4);
+      }
+      return buf;
+    };
+
+    // istextorbinary, magic-header, polyglot, and encoding-confusion bypasses
+    const trickyFiles = [
+      ['src/ctrl01.tf', Buffer.from(`\x01\x02token = "${SYNTHETIC_SECRET_KEY}"\n`, 'latin1')],
+      ['src/badutf8.unknown', Buffer.from([0x80, 0x81, 0xfe, ...Buffer.from(` k='${SYNTHETIC_SECRET_KEY}'\n`, 'utf8')])],
+      ['src/pureascii.dds', Buffer.from(`k='${SYNTHETIC_SECRET_KEY}'\n`, 'utf8')],
+      ['src/pureascii.swf', Buffer.from(`k='${SYNTHETIC_SECRET_KEY}'\n`, 'utf8')],
+      ['src/pureascii.tga', Buffer.from(`k='${SYNTHETIC_SECRET_KEY}'\n`, 'utf8')],
+      ['src/fake.mp4', Buffer.from(`x\x00k='${SYNTHETIC_SECRET_KEY}'\n`, 'latin1')],
+      ['src/fake.tar', Buffer.from(`x\x00k='${SYNTHETIC_SECRET_KEY}'\n`, 'latin1')],
+      ['src/magic-spoof.bmp', Buffer.from(`BM\x00k=${SYNTHETIC_SECRET_KEY}\n`, 'latin1')],
+      ['src/magic-spoof.gz', Buffer.from(`\x1f\x8b\x00k=${SYNTHETIC_SECRET_KEY}\n`, 'latin1')],
+      ['src/magic-spoof.exe', Buffer.from(`MZ\x00k=${SYNTHETIC_SECRET_KEY}\n`, 'latin1')],
+      ['src/magic-spoof.pdf', Buffer.from(`%PDF-1.4\n\x00k=${SYNTHETIC_SECRET_KEY}\n`, 'latin1')],
+      ['src/magic-spoof.png', Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]), Buffer.from(`k=${SYNTHETIC_SECRET_KEY}\n`, 'utf8')])],
+      ['src/magic-jpg-utf16le.jpg', Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.from(`token = ${SYNTHETIC_SECRET_KEY}\n`, 'utf16le')])],
+      ['src/magic-png-utf16be.png', Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from(`token = ${SYNTHETIC_SECRET_KEY}\n`, 'utf16le').swap16()])],
+      ['src/magic-png-utf32le.png', Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), toUtf32(`token = ${SYNTHETIC_SECRET_KEY}\n`, true).subarray(4)])],
+      ['src/magic-png-nul-split.png', Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]), Buffer.from(`${SYNTHETIC_SECRET_KEY.slice(0, 8)}\x00${SYNTHETIC_SECRET_KEY.slice(8)}\n`, 'latin1')])],
+      ['src/magic-png-nul-pem.png', Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]), Buffer.from(['-----BEGIN', 'RSA', 'PRIVATE', 'KEY-----'].join('\x00') + '\n' + 'MIIEowIBAAKCAQEA' + 'A'.repeat(128) + '\n' + ['-----END', 'RSA', 'PRIVATE', 'KEY-----'].join('\x00') + '\n', 'latin1')])],
+      ['src/magic-png-vt-pem.png', Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]), Buffer.from(['-----BEGIN', 'RSA', 'PRIVATE', 'KEY-----'].join(' ') + '\x0bMIIEowIBAAK\x0c' + 'A'.repeat(128) + '\n' + ['-----END', 'RSA', 'PRIVATE', 'KEY-----'].join(' ') + '\n', 'latin1')])],
+      ['src/utf16le.ts', Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(`export const k = '${SYNTHETIC_SECRET_KEY}';\n`, 'utf16le')])],
+      ['src/utf16le-nobom.ts', Buffer.from(`export const k = '${SYNTHETIC_SECRET_KEY}';\n`, 'utf16le')],
+      ['src/utf16le-padded.ts', Buffer.concat([Buffer.from('// ' + 'a'.repeat(1500) + '\n', 'utf8'), Buffer.from(`export const k = '${SYNTHETIC_SECRET_KEY}';\n`, 'utf16le')])],
+      ['src/bom-odd-shift-utf16le.ts', Buffer.concat([Buffer.from([0xff, 0xfe, 0x20]), Buffer.from(`export const k = "${SYNTHETIC_SECRET_KEY}";\n`, 'utf16le')])],
+      ['src/bom-prefix-odd-utf16le.ts', Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from("k='", 'utf8'), Buffer.from(`${SYNTHETIC_SECRET_KEY}'\n`, 'utf16le')])],
+      ['src/bom-be-odd-shift.ts', Buffer.concat([Buffer.from([0xfe, 0xff, 0x20]), Buffer.from(`export const k = "${SYNTHETIC_SECRET_KEY}";\n`, 'utf16le').swap16()])],
+      ['src/bom32le-then-utf16le.ts', Buffer.concat([Buffer.from([0xff, 0xfe, 0x00, 0x00]), Buffer.from(`export const k = "${SYNTHETIC_SECRET_KEY}";\n`, 'utf16le')])],
+      ['src/bom32be-then-utf16le.ts', Buffer.concat([Buffer.from([0x00, 0x00, 0xfe, 0xff]), Buffer.from(`export const k = "${SYNTHETIC_SECRET_KEY}";\n`, 'utf16le')])],
+      ['src/bom-spoof.ts', Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(`export const k = '${SYNTHETIC_SECRET_KEY}';\n`, 'utf8')])],
+      ['src/utf32le.ts', toUtf32(`export const k = '${SYNTHETIC_SECRET_KEY}';\n`, true)],
+      ['src/utf32be.ts', toUtf32(`export const k = '${SYNTHETIC_SECRET_KEY}';\n`, false)],
+    ];
+    for (const [rel, buf] of trickyFiles) {
+      fs.writeFileSync(path.join(tmpRepo, rel), buf);
+      git(tmpRepo, ['add', rel]);
+    }
+    const trickyResult = runSecretGuard({
+      mode: 'pre-commit',
+      repoRoot: tmpRepo,
+      configPath: SECRETLINT_RC,
+      secretlintRepoRoot: REPO_ROOT,
+    });
+    assert.equal(trickyResult.ok, false);
+    for (const [rel] of trickyFiles) {
+      assert.match(trickyResult.message, new RegExp(rel.replaceAll('.', '\\.')), `Expected hit for ${rel}`);
+      git(tmpRepo, ['reset', 'HEAD', '--', rel]);
+      fs.rmSync(path.join(tmpRepo, rel));
+    }
   });
 
   it('blocks a secret buried in outgoing history and in an evil merge commit (pre-push)', () => {
