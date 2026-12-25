@@ -28,6 +28,8 @@
     "deploy:indexes": "npx --yes firebase-tools@latest deploy --only firestore:indexes --project rebecca-ai-gal",
     "license-check": "turbo run license-check",
     "secret-check": "turbo run secret-check",
+    "prepare": "node -e \"const fs=require('node:fs'),path=require('node:path'),{pathToFileURL}=require('node:url');const p=path.resolve('scripts/setup-git-hooks.mjs');if(fs.existsSync(p))import(pathToFileURL(p).href).catch((e)=>{console.error(e);process.exit(1);});\"",
+    "test:hooks": "node --test scripts/secret-guard.test.mjs",
     "register-admin": "npm run register-admin --workspace=dashboard-backend --",
     "setup:scheduler": "npm --prefix apps/bot-backend run setup:scheduler",
     "sync:functions-lock": "npm --prefix apps/functions install --package-lock-only",
@@ -41,63 +43,18 @@
     "license-checker-rseidelsohn": "^5.0.1",
     "secretlint": "^13.0.7",
     "ts-jest": "^29.4.15",
-    "turbo": "latest",
+    "turbo": "^2.11.13",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.73.0"
   },
   "overrides": {
-    "@google-cloud/firestore": "^9.0.0",
-    "cross-spawn": "^7.1.1",
-    "websocket-driver": "^0.8.3",
-    "dompurify": "^3.5.0",
-    "ws": "^8.23.0",
-    "css-what": "^8.1.0",
-    "fast-xml-parser": "^5.12.1",
-    "protobufjs": "^7.6.6",
-    "semver": "^7.8.6",
+    "domutils": "^4.1.0",
     "glob": "^14.0.6",
     "minimatch": "^11.0.10",
-    "micromatch": "^4.0.8",
-    "brace-expansion": "^2.1.7",
-    "tmp": "^0.2.6",
     "tar": "^8.1.10",
-    "rollup": "^4.59.0",
-    "postcss": "^8.5.3",
-    "piscina": "^4.8.2",
-    "http-proxy-middleware": "^3.0.3",
-    "serialize-javascript": "^7.0.5",
-    "uuid": "^11.1.1",
-    "esbuild": "^0.25.0",
-    "webpack": "^5.98.0",
-    "webpack-dev-server": "^5.2.0",
-    "ts-deepmerge": "^8.0.0",
-    "picomatch": "^4.0.2",
-    "fast-uri": "^3.1.9",
-    "browserslist": "^4.28.7",
-    "qs": "^6.17.1",
-    "hono": "^4.13.9",
     "@firebase/app": "0.16.7",
     "@firebase/app-compat": "0.5.23",
-    "@fastify/busboy": "^3.2.4",
     "@grpc/grpc-js": "^1.14.6",
-    "handlebars": "^4.7.10",
-    "ip-address": "^10.7.4",
-    "proxy-addr": "^2.0.8",
-    "vite": "^8.3.5",
-    "@angular/build": {
-      "vite": "^8.3.5"
-    },
-    "@firebase/firestore": {
-      "@grpc/grpc-js": "^1.14.6"
-    },
-    "firebase-admin": {
-      "@fastify/busboy": "^3.2.4"
-    },
-    "express-rate-limit": {
-      "ip-address": "^10.7.4"
-    },
-    "undici": "^8.12.3",
-    "multer": "^2.5.0",
-    "body-parser": "^2.4.0"
+    "undici": "^8.12.3"
   }
 }

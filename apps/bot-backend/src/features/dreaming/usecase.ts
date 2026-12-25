@@ -25,11 +25,11 @@ export class GlobalDreamingUseCase {
     this.engine = new DreamingConsolidationEngine<FirestoreUser>(
       {
         store: {
-          listConsolidationCandidates: () => deps.firestore.getAllUsers(),
+          listConsolidationCandidates: () => deps.userRepo.getAllUsers(),
           updateCoreProfile: (userId, profile, retainedBuffer, lastDreamedAt) =>
-            deps.firestore.updateCoreProfile(userId, profile, retainedBuffer, lastDreamedAt),
+            deps.userRepo.updateCoreProfile(userId, profile, retainedBuffer, lastDreamedAt),
         },
-        synthesizer: deps.gemini,
+        synthesizer: deps.geminiMemory,
         dreamingPrompt: () => deps.persona.getDreamingPrompt(),
         logger,
         logTag: '[GlobalDreamingUseCase]',

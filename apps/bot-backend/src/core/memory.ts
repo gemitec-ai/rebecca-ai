@@ -7,7 +7,7 @@ import { AppDependencies } from '../types';
 /**
  * Appends user and model interactions to the episodic buffer.
  *
- * @param deps - The application dependencies including the firestore service.
+ * @param deps - The application dependencies including `userRepo`.
  * @param userId - The ID of the user.
  * @param userText - The text input from the user.
  * @param modelText - The text response from the model.
@@ -21,7 +21,7 @@ const saveInteraction = async (
   modelText: string,
   thought?: string,
 ): Promise<void> => {
-  await saveInteractionToStore(deps.firestore, userId, userText, modelText, thought);
+  await saveInteractionToStore(deps.userRepo, userId, userText, modelText, thought);
 };
 
 export {

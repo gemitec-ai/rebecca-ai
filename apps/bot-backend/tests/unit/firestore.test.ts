@@ -92,9 +92,17 @@ jest.mock('@rebecca/db', () => {
   };
 });
 
-import * as firestoreService from '../../src/services/firestore';
+import { createFirestoreRepositories } from '../../src/services/firestore';
 
-describe('Firestore Service Unit Tests', () => {
+const repos = createFirestoreRepositories({
+  logRetentionDays: 1825,
+  maxRagMemories: 100,
+  imageSimilarityThreshold: 0.4,
+  imageCooldownDays: 14,
+  appTimezone: 'Asia/Tokyo',
+});
+
+describe('Firestore Repositories Unit Tests', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockCollection.doc.mockReturnValue(mockDocRef);
@@ -112,7 +120,7 @@ describe('Firestore Service Unit Tests', () => {
         data: () => mockUser,
       });
 
-      const user = await firestoreService.getUserDoc('u1');
+      const user = await repos.userRepo.getUserDoc('u1');
       expect(user).toEqual(mockUser);
     });
 
@@ -122,25 +130,25 @@ describe('Firestore Service Unit Tests', () => {
         data: () => null,
       });
 
-      const user = await firestoreService.getUserDoc('u_not_found');
+      const user = await repos.userRepo.getUserDoc('u_not_found');
       expect(user).toBeNull();
     });
 
     it('updateUserDoc should merge user data', async () => {
-      await firestoreService.updateUserDoc('u1', { dailyReplyCount: 5 });
+      await repos.userRepo.updateUserDoc('u1', { dailyReplyCount: 5 });
       expect(mockDocSet).toHaveBeenCalledWith({ dailyReplyCount: 5 }, { merge: true });
     });
 
     it('appendEpisodicBuffer should append turn with FieldValue.arrayUnion', async () => {
       const entry = { role: 'user' as const, content: 'hello', timestamp: '2026-01-01T00:00:00Z' };
-      await firestoreService.appendEpisodicBuffer('u1', entry);
+      await repos.userRepo.appendEpisodicBuffer('u1', entry);
       expect(mockDocSet).toHaveBeenCalled();
     });
 
     it('updateCoreProfile should replace coreProfile and retain episodicBuffer sliding window', async () => {
       const profile = { name: 'Test', affinityScore: 10, interests: ['coding'] } as any;
       const retained = [{ role: 'user' as const, content: 'hi' }];
-      await firestoreService.updateCoreProfile('u1', profile, retained);
+      await repos.userRepo.updateCoreProfile('u1', profile, retained);
       expect(mockDocSet).toHaveBeenCalledWith(
         { coreProfile: profile, episodicBuffer: retained, lastDreamedAt: expect.any(String) },
         { merge: true }
@@ -159,74 +167,13 @@ describe('Firestore Service Unit Tests', () => {
         ],
       });
 
-      const users = await firestoreService.getAllUsers();
+      const users = await repos.userRepo.getAllUsers();
       expect(users).toHaveLength(2);
       expect(users[0].id).toBe('u1');
-    });
-
-    it('getDailyActiveUsersCount should return count of active users', async () => {
-      mockDocGet.mockResolvedValueOnce({
-        exists: true,
-        data: () => ({ count: 3 }),
-      });
-
-      const count = await firestoreService.getDailyActiveUsersCount('2026-01-01');
-      expect(count).toBe(3);
-    });
-
-    it('getDailyActiveUsersCount should return 1 if doc does not exist', async () => {
-      mockDocGet.mockResolvedValueOnce({
-        exists: false,
-      });
-
-      const count = await firestoreService.getDailyActiveUsersCount('2026-01-01');
-      expect(count).toBe(1);
     });
   });
 
   describe('Rate Limiting Helpers', () => {
-    it('incrementGlobalRateLimit should increment global rate limit doc', async () => {
-      await firestoreService.incrementGlobalRateLimit('daily', '2026-01-01');
-      expect(mockDocSet).toHaveBeenCalled();
-    });
-
-    it('getGlobalRateLimit should return count or 0', async () => {
-      mockDocGet.mockResolvedValueOnce({
-        exists: true,
-        data: () => ({ count: 42 }),
-      });
-      const count = await firestoreService.getGlobalRateLimit('daily', '2026-01-01');
-      expect(count).toBe(42);
-
-      mockDocGet.mockResolvedValueOnce({ exists: false });
-      const zero = await firestoreService.getGlobalRateLimit('daily', '2026-01-01');
-      expect(zero).toBe(0);
-    });
-
-    it('incrementUserDailyLimit and getUserDailyLimit', async () => {
-      await firestoreService.incrementUserDailyLimit('u1', '2026-01-01');
-      expect(mockDocSet).toHaveBeenCalled();
-
-      mockDocGet.mockResolvedValueOnce({ exists: true, data: () => ({ count: 5 }) });
-      const count = await firestoreService.getUserDailyLimit('u1', '2026-01-01');
-      expect(count).toBe(5);
-
-      mockDocGet.mockResolvedValueOnce({ exists: false });
-      expect(await firestoreService.getUserDailyLimit('u1', '2026-01-01')).toBe(0);
-    });
-
-    it('incrementUserMinuteLimit and getUserMinuteLimit', async () => {
-      await firestoreService.incrementUserMinuteLimit('u1', '2026-01-01-12-00');
-      expect(mockDocSet).toHaveBeenCalled();
-
-      mockDocGet.mockResolvedValueOnce({ exists: true, data: () => ({ count: 2 }) });
-      const count = await firestoreService.getUserMinuteLimit('u1', '2026-01-01-12-00');
-      expect(count).toBe(2);
-
-      mockDocGet.mockResolvedValueOnce({ exists: false });
-      expect(await firestoreService.getUserMinuteLimit('u1', '2026-01-01-12-00')).toBe(0);
-    });
-
     it('checkAndConsumeRateLimit should reject when minute spam limit is exceeded', async () => {
       mockRunTransaction.mockImplementationOnce(async (callback) => {
         const mockTx = {
@@ -243,7 +190,7 @@ describe('Firestore Service Unit Tests', () => {
         return callback(mockTx);
       });
 
-      const res = await firestoreService.checkAndConsumeRateLimit(
+      const res = await repos.userRepo.checkAndConsumeRateLimit(
         'u1',
         '2026-01-01',
         '2026-01',
@@ -270,7 +217,7 @@ describe('Firestore Service Unit Tests', () => {
         return callback(mockTx);
       });
 
-      const res = await firestoreService.checkAndConsumeRateLimit(
+      const res = await repos.userRepo.checkAndConsumeRateLimit(
         'u1',
         '2026-01-01',
         '2026-01',
@@ -297,7 +244,7 @@ describe('Firestore Service Unit Tests', () => {
         return callback(mockTx);
       });
 
-      const res = await firestoreService.checkAndConsumeRateLimit(
+      const res = await repos.userRepo.checkAndConsumeRateLimit(
         'u1',
         '2026-01-01',
         '2026-01',
@@ -324,7 +271,7 @@ describe('Firestore Service Unit Tests', () => {
         return callback(mockTx);
       });
 
-      const res = await firestoreService.checkAndConsumeRateLimit(
+      const res = await repos.userRepo.checkAndConsumeRateLimit(
         'u1',
         '2026-01-01',
         '2026-01',
@@ -349,7 +296,7 @@ describe('Firestore Service Unit Tests', () => {
         return callback(mockTx);
       });
 
-      const res = await firestoreService.checkAndConsumeRateLimit(
+      const res = await repos.userRepo.checkAndConsumeRateLimit(
         'u1',
         '2026-01-01',
         '2026-01',
@@ -362,7 +309,7 @@ describe('Firestore Service Unit Tests', () => {
 
   describe('Logs, Extended Prompts & Timeline Summaries', () => {
     it('saveRawConversationLog should save log to conversation_logs', async () => {
-      await firestoreService.saveRawConversationLog('u1', 'hi', 'hello', '本音テスト');
+      await repos.userRepo.saveRawConversationLog('u1', 'hi', 'hello', '本音テスト');
       expect(mockDocSet).toHaveBeenCalledWith(
         expect.objectContaining({
           userId: 'u1',
@@ -381,7 +328,7 @@ describe('Firestore Service Unit Tests', () => {
         ],
       });
 
-      const logs = await firestoreService.getRecentConversationLogs(5);
+      const logs = await repos.userRepo.getRecentConversationLogs(5);
       expect(logs).toHaveLength(1);
     });
 
@@ -390,13 +337,13 @@ describe('Firestore Service Unit Tests', () => {
         exists: true,
         data: () => ({ extended_prompt: 'Extended persona context' }),
       });
-      const prompt = await firestoreService.getExtendedPrompt();
+      const prompt = await repos.timelineRepo.getExtendedPrompt();
       expect(prompt).toBe('Extended persona context');
 
       mockDocGet.mockResolvedValueOnce({ exists: false });
-      expect(await firestoreService.getExtendedPrompt()).toBe('');
+      expect(await repos.timelineRepo.getExtendedPrompt()).toBe('');
 
-      await firestoreService.saveExtendedPrompt('New extended prompt');
+      await repos.timelineRepo.saveExtendedPrompt('New extended prompt');
       expect(mockDocSet).toHaveBeenCalled();
     });
 
@@ -405,23 +352,23 @@ describe('Firestore Service Unit Tests', () => {
         exists: true,
         data: () => ({ timeline_summary: 'Summary text' }),
       });
-      const summary = await firestoreService.getTimelineSummary();
+      const summary = await repos.timelineRepo.getTimelineSummary();
       expect(summary).toBe('Summary text');
 
       mockDocGet.mockResolvedValueOnce({ exists: false });
-      expect(await firestoreService.getTimelineSummary()).toBe('');
+      expect(await repos.timelineRepo.getTimelineSummary()).toBe('');
 
-      await firestoreService.saveTimelineSummary('New summary');
+      await repos.timelineRepo.saveTimelineSummary('New summary');
       expect(mockDocSet).toHaveBeenCalled();
     });
 
     it('saveTimelineSummary rejects empty or whitespace-only strings', async () => {
-      await expect(firestoreService.saveTimelineSummary('')).rejects.toThrow('[FirestoreService] Cannot save empty or blank timeline summary.');
-      await expect(firestoreService.saveTimelineSummary('   ')).rejects.toThrow('[FirestoreService] Cannot save empty or blank timeline summary.');
+      await expect(repos.timelineRepo.saveTimelineSummary('')).rejects.toThrow('[PersonaAndTimelineRepository] Cannot save empty or blank timeline summary.');
+      await expect(repos.timelineRepo.saveTimelineSummary('   ')).rejects.toThrow('[PersonaAndTimelineRepository] Cannot save empty or blank timeline summary.');
     });
 
     it('saveTimelinePost and getRecentTimelinePosts', async () => {
-      await firestoreService.saveTimelinePost({
+      await repos.timelineRepo.saveTimelinePost({
         text: 'Post content',
         thought: 'タイムライン本音',
         postType: 'news',
@@ -441,14 +388,14 @@ describe('Firestore Service Unit Tests', () => {
       mockQueryGet.mockResolvedValueOnce({
         docs: [{ data: () => ({ text: 'Post content', thought: 'タイムライン本音', timestamp: '2026-09-13T00:00:00Z' }) }],
       });
-      const posts = await firestoreService.getRecentTimelinePosts({ limit: 3 });
+      const posts = await repos.timelineRepo.getRecentTimelinePosts({ limit: 3 });
       expect(posts).toHaveLength(1);
       expect(posts[0]).toEqual({ text: 'Post content', thought: 'タイムライン本音', timestamp: '2026-09-13T00:00:00Z' });
 
       mockQueryGet.mockResolvedValueOnce({
         docs: [{ data: () => ({ text: 'Soliloquy content', postType: 'soliloquy', timestamp: '2026-09-13T01:00:00Z' }) }],
       });
-      const filtered = await firestoreService.getRecentTimelinePosts({ limit: 4, postType: 'soliloquy' });
+      const filtered = await repos.timelineRepo.getRecentTimelinePosts({ limit: 4, postType: 'soliloquy' });
       expect(mockQueryWhere).toHaveBeenCalledWith('postType', '==', 'soliloquy');
       expect(mockQueryLimit).toHaveBeenCalledWith(4);
       expect(filtered).toHaveLength(1);
@@ -461,7 +408,7 @@ describe('Firestore Service Unit Tests', () => {
         empty: false,
         docs: [{ data: () => ({ tweetId: 'tw_123', text: 'Parent tweet', postType: 'soliloquy' }) }],
       });
-      const found = await firestoreService.getTimelinePostByTweetId('tw_123');
+      const found = await repos.timelineRepo.getTimelinePostByTweetId('tw_123');
       expect(mockQueryWhere).toHaveBeenCalledWith('tweetId', '==', 'tw_123');
       expect(mockQueryLimit).toHaveBeenCalledWith(1);
       expect(found).toEqual({ tweetId: 'tw_123', text: 'Parent tweet', postType: 'soliloquy' });
@@ -471,11 +418,11 @@ describe('Firestore Service Unit Tests', () => {
         empty: true,
         docs: [],
       });
-      const notFound = await firestoreService.getTimelinePostByTweetId('tw_nonexistent');
+      const notFound = await repos.timelineRepo.getTimelinePostByTweetId('tw_nonexistent');
       expect(notFound).toBeNull();
 
       // 3. Empty string
-      const emptyId = await firestoreService.getTimelinePostByTweetId('');
+      const emptyId = await repos.timelineRepo.getTimelinePostByTweetId('');
       expect(emptyId).toBeNull();
     });
 
@@ -487,7 +434,7 @@ describe('Firestore Service Unit Tests', () => {
         ].forEach(cb),
       });
 
-      const items = await firestoreService.getRecentNewsEmbeddings(30);
+      const items = await repos.timelineRepo.getRecentNewsEmbeddings(30);
       expect(items).toHaveLength(1);
       expect(items[0]).toEqual({ title: 'News 1', embedding: [0.1, 0.2] });
     });
@@ -499,7 +446,7 @@ describe('Firestore Service Unit Tests', () => {
         size: 0,
         docs: [],
       });
-      await firestoreService.saveRagMemory('u1', 'Fact: Loves coffee', [0.1, 0.2]);
+      await repos.assetRepo.saveRagMemory('u1', 'Fact: Loves coffee', [0.1, 0.2]);
       expect(mockDocSet).toHaveBeenCalled();
 
       mockQueryGet.mockResolvedValueOnce({
@@ -510,7 +457,7 @@ describe('Firestore Service Unit Tests', () => {
         },
         docs: [{ id: 'doc_rag_1', data: () => ({ text: 'Fact: Loves coffee', timestamp: '2026-09-03T21:27:00.000Z' }) }],
       });
-      const memories = await firestoreService.findRagMemories('u1', [0.1, 0.2], 3);
+      const memories = await repos.assetRepo.findRagMemories('u1', [0.1, 0.2], 3);
       expect(memories).toHaveLength(1);
       expect(memories[0]).toContain('Fact: Loves coffee');
       expect(memories[0]).toContain('[2026-09-04 06:27 JST (金曜日)]');
@@ -521,28 +468,28 @@ describe('Firestore Service Unit Tests', () => {
         exists: true,
         data: () => ({ last_mention_id: '123456' }),
       });
-      expect(await firestoreService.getLastMentionId()).toBe('123456');
+      expect(await repos.socialRepo.getLastMentionId()).toBe('123456');
 
       mockDocGet.mockResolvedValueOnce({ exists: false });
-      expect(await firestoreService.getLastMentionId()).toBeNull();
+      expect(await repos.socialRepo.getLastMentionId()).toBeNull();
 
-      await firestoreService.setLastMentionId('654321');
+      await repos.socialRepo.setLastMentionId('654321');
       expect(mockDocSet).toHaveBeenCalled();
     });
 
     it('hasProcessedMention and markMentionProcessed', async () => {
       mockDocGet.mockResolvedValueOnce({ exists: true });
-      expect(await firestoreService.hasProcessedMention('m1')).toBe(true);
+      expect(await repos.socialRepo.hasProcessedMention('m1')).toBe(true);
 
       mockDocGet.mockResolvedValueOnce({ exists: false });
-      expect(await firestoreService.hasProcessedMention('m2')).toBe(false);
+      expect(await repos.socialRepo.hasProcessedMention('m2')).toBe(false);
 
-      await firestoreService.markMentionProcessed('m1');
+      await repos.socialRepo.markMentionProcessed('m1');
       expect(mockDocSet).toHaveBeenCalled();
     });
 
     it('saveImageMetadata and getImageByHash', async () => {
-      await firestoreService.saveImageMetadata('img1', 'https://example.com/img.png', 'test image caption', [0.1, 0.2]);
+      await repos.assetRepo.saveImageMetadata('img1', 'https://example.com/img.png', 'test image caption', [0.1, 0.2]);
       expect(mockDocSet).toHaveBeenCalled();
 
       mockDocGet.mockResolvedValueOnce({
@@ -550,11 +497,11 @@ describe('Firestore Service Unit Tests', () => {
         id: 'img1',
         data: () => ({ filename: 'test.png' }),
       });
-      const img = await firestoreService.getImageByHash('hash123');
+      const img = await repos.assetRepo.getImageByHash('hash123');
       expect(img).toBeDefined();
 
       mockDocGet.mockResolvedValueOnce({ exists: false });
-      expect(await firestoreService.getImageByHash('none')).toBeNull();
+      expect(await repos.assetRepo.getImageByHash('none')).toBeNull();
     });
 
     it('findImagesByVector and updateImageLastUsed', async () => {
@@ -581,7 +528,7 @@ describe('Firestore Service Unit Tests', () => {
         ],
       });
 
-      const images = await firestoreService.findImagesByVector([0.1, 0.2], 0.35, 3);
+      const images = await repos.assetRepo.findImagesByVector([0.1, 0.2], 0.35, 3);
       expect(mockFindNearest).toHaveBeenCalledWith(
         expect.objectContaining({ limit: 30, distanceMeasure: 'COSINE' }),
       );
@@ -592,7 +539,7 @@ describe('Firestore Service Unit Tests', () => {
 
       // Test explicit limit above 30 is preserved
       mockQueryGet.mockResolvedValueOnce({ empty: true, docs: [] });
-      await firestoreService.findImagesByVector([0.1, 0.2], 0.35, 50);
+      await repos.assetRepo.findImagesByVector([0.1, 0.2], 0.35, 50);
       expect(mockFindNearest).toHaveBeenLastCalledWith(
         expect.objectContaining({ limit: 50 }),
       );
@@ -612,17 +559,17 @@ describe('Firestore Service Unit Tests', () => {
           },
         ],
       });
-      const lowImages = await firestoreService.findImagesByVector([0.1, 0.2], 0.35, 3);
+      const lowImages = await repos.assetRepo.findImagesByVector([0.1, 0.2], 0.35, 3);
       expect(lowImages).toEqual([]);
 
-      await firestoreService.updateImageLastUsed('img_first');
+      await repos.assetRepo.updateImageLastUsed('img_first');
       expect(mockDocSet).toHaveBeenCalled();
     });
 
     it('getAssetsPendingEmbedding and updateAssetEmbedding', async () => {
       // 1. When collection is empty
       mockQueryGet.mockResolvedValueOnce({ empty: true, docs: [] });
-      const emptyResult = await firestoreService.getAssetsPendingEmbedding();
+      const emptyResult = await repos.assetRepo.getAssetsPendingEmbedding();
       expect(emptyResult).toEqual([]);
 
       const { logger } = require('../../src/utils/logger');
@@ -653,24 +600,24 @@ describe('Firestore Service Unit Tests', () => {
         ],
       });
 
-      const pending = await firestoreService.getAssetsPendingEmbedding();
+      const pending = await repos.assetRepo.getAssetsPendingEmbedding();
       expect(pending).toEqual([
         { id: 'img_pending_1', caption: 'A girl smiling', url: 'gs://bucket/1' },
         { id: 'img_pending_2', caption: 'A cafe scene', url: 'gs://bucket/2' },
         { id: 'img_pending_3', caption: 'Sunset beach', url: 'gs://bucket/3' },
       ]);
       expect(warnSpy).toHaveBeenCalledWith(
-        '[Firestore] Skipping image asset pending embedding because storage url is missing',
+        '[MemoryAndImageAssetsRepository] Skipping image asset pending embedding because storage url is missing',
         { assetId: 'img_no_url' },
       );
       expect(warnSpy).toHaveBeenCalledWith(
-        '[Firestore] Skipping image asset pending embedding because storage url is missing',
+        '[MemoryAndImageAssetsRepository] Skipping image asset pending embedding because storage url is missing',
         { assetId: 'img_non_string_url' },
       );
       warnSpy.mockRestore();
 
       // 3. updateAssetEmbedding
-      await firestoreService.updateAssetEmbedding('img_pending_1', [0.1, 0.2, 0.3]);
+      await repos.assetRepo.updateAssetEmbedding('img_pending_1', [0.1, 0.2, 0.3]);
       expect(mockDocSet).toHaveBeenCalledWith(
         {
           embedding: expect.objectContaining({ _type: 'vector' }),
@@ -687,19 +634,19 @@ describe('Firestore Service Unit Tests', () => {
           ref: { id: `mem_${i}` },
         })),
       });
-      await firestoreService.saveRagMemory('u1', 'New memory', [0.1, 0.2]);
+      await repos.assetRepo.saveRagMemory('u1', 'New memory', [0.1, 0.2]);
       expect(mockBatch).toHaveBeenCalled();
     });
 
     it('findRagMemories should return empty array on vector search error', async () => {
       mockQueryGet.mockRejectedValueOnce(new Error('Vector index building'));
-      const memories = await firestoreService.findRagMemories('u1', [0.1, 0.2], 3);
+      const memories = await repos.assetRepo.findRagMemories('u1', [0.1, 0.2], 3);
       expect(memories).toEqual([]);
     });
 
     it('findImagesByVector should return empty array on vector search error', async () => {
       mockQueryGet.mockRejectedValueOnce(new Error('Vector search failed'));
-      const imgs = await firestoreService.findImagesByVector([0.1, 0.2]);
+      const imgs = await repos.assetRepo.findImagesByVector([0.1, 0.2]);
       expect(imgs).toEqual([]);
     });
 
@@ -719,29 +666,29 @@ describe('Firestore Service Unit Tests', () => {
         ],
       });
 
-      const imgs = await firestoreService.findImagesByVector([0.1, 0.2]);
+      const imgs = await repos.assetRepo.findImagesByVector([0.1, 0.2]);
       expect(imgs).toEqual([]);
     });
 
     it('hasProcessedFollower, markFollowerProcessed, getLastListInteraction, updateLastListInteraction', async () => {
       mockDocGet.mockResolvedValueOnce({ exists: true });
-      expect(await firestoreService.hasProcessedFollower('f1')).toBe(true);
+      expect(await repos.socialRepo.hasProcessedFollower('f1')).toBe(true);
 
-      await firestoreService.markFollowerProcessed('f1');
+      await repos.socialRepo.markFollowerProcessed('f1');
       expect(mockDocSet).toHaveBeenCalled();
 
-      await firestoreService.markFollowerProcessed('f_skip', 'SKIPPED');
+      await repos.socialRepo.markFollowerProcessed('f_skip', 'SKIPPED');
       expect(mockDocSet).toHaveBeenCalledWith(expect.objectContaining({ userId: 'f_skip', listStatus: 'SKIPPED' }));
 
       mockDocGet.mockResolvedValueOnce({
         exists: true,
         data: () => ({ userId: 'l1', lastInteractionAt: { toDate: () => new Date() } }),
       });
-      const interaction = await firestoreService.getLastListInteraction('l1');
+      const interaction = await repos.socialRepo.getLastListInteraction('l1');
       expect(interaction).toBeDefined();
 
       mockDocGet.mockResolvedValueOnce({ exists: false });
-      expect(await firestoreService.getLastListInteraction('l2')).toBeNull();
+      expect(await repos.socialRepo.getLastListInteraction('l2')).toBeNull();
 
       mockQueryGet.mockResolvedValueOnce({
         docs: [
@@ -749,28 +696,28 @@ describe('Firestore Service Unit Tests', () => {
           { id: 'u2', data: () => ({ userId: 'u2', lastInteractionAt: '' }) },
         ],
       });
-      const allInteractions = await firestoreService.getAllListInteractions();
+      const allInteractions = await repos.socialRepo.getAllListInteractions();
       expect(allInteractions.size).toBe(1);
       expect(allInteractions.get('u1')).toEqual(new Date('2026-01-10T00:00:00.000Z'));
       expect(allInteractions.has('u2')).toBe(false);
 
-      await firestoreService.updateLastListInteraction('l1');
+      await repos.socialRepo.updateLastListInteraction('l1');
       expect(mockDocSet).toHaveBeenCalled();
 
       // getProcessedFollowersCount & updateTotalFollowers
       (mockCollection as any).count = jest.fn().mockReturnValue({
         get: jest.fn().mockResolvedValueOnce({ data: () => ({ count: 120 }) })
       });
-      const followerCount = await firestoreService.getProcessedFollowersCount();
+      const followerCount = await repos.socialRepo.getProcessedFollowersCount();
       expect(followerCount).toBe(120);
 
       (mockCollection as any).count = jest.fn().mockReturnValue({
         get: jest.fn().mockRejectedValueOnce(new Error('Count query error'))
       });
-      const errorCount = await firestoreService.getProcessedFollowersCount();
+      const errorCount = await repos.socialRepo.getProcessedFollowersCount();
       expect(errorCount).toBe(0);
 
-      await firestoreService.updateTotalFollowers(120);
+      await repos.socialRepo.updateTotalFollowers(120);
       expect(mockDocSet).toHaveBeenCalled();
     });
   });
@@ -784,7 +731,7 @@ describe('Firestore Service Unit Tests', () => {
         ],
       });
 
-      const result = await firestoreService.getListMembersFromCache();
+      const result = await repos.socialRepo.getListMembersFromCache();
 
       expect(result).toEqual([{ id: 'user1' }, { id: 'user2' }]);
     });
@@ -792,7 +739,7 @@ describe('Firestore Service Unit Tests', () => {
     it('should return an empty array when the processed_followers collection is empty', async () => {
       mockQueryGet.mockResolvedValueOnce({ docs: [] });
 
-      const result = await firestoreService.getListMembersFromCache();
+      const result = await repos.socialRepo.getListMembersFromCache();
 
       expect(result).toEqual([]);
     });
@@ -805,16 +752,16 @@ describe('Firestore Service Unit Tests', () => {
         id: 'tx_123',
         data: () => ({ amount: 1000, rawName: 'たろう' }),
       });
-      const tx = await firestoreService.getSupportTransactionById('tx_123');
+      const tx = await repos.supportRepo.getSupportTransactionById('tx_123');
       expect(tx).toEqual({ id: 'tx_123', amount: 1000, rawName: 'たろう' });
 
       mockDocGet.mockResolvedValueOnce({ exists: false });
-      const missing = await firestoreService.getSupportTransactionById('tx_none');
+      const missing = await repos.supportRepo.getSupportTransactionById('tx_none');
       expect(missing).toBeNull();
     });
 
     it('updateSupportTransaction should merge updated data with updatedAt timestamp', async () => {
-      await firestoreService.updateSupportTransaction('tx_123', { status: 'completed' });
+      await repos.supportRepo.updateSupportTransaction('tx_123', { status: 'completed' });
       expect(mockDocSet).toHaveBeenCalledWith(
         expect.objectContaining({
           status: 'completed',
@@ -826,16 +773,16 @@ describe('Firestore Service Unit Tests', () => {
 
     it('createSupportTransaction should atomically create document, return false on ALREADY_EXISTS, and rethrow other errors', async () => {
       const dummyTx = { id: 'tx_new', amount: 500 } as any;
-      const created = await firestoreService.createSupportTransaction(dummyTx);
+      const created = await repos.supportRepo.createSupportTransaction(dummyTx);
       expect(created).toBe(true);
       expect(mockDocCreate).toHaveBeenCalledWith(dummyTx);
 
       mockDocCreate.mockRejectedValueOnce({ code: 6, message: 'ALREADY_EXISTS' });
-      const duplicate = await firestoreService.createSupportTransaction(dummyTx);
+      const duplicate = await repos.supportRepo.createSupportTransaction(dummyTx);
       expect(duplicate).toBe(false);
 
       mockDocCreate.mockRejectedValueOnce(new Error('UNAVAILABLE'));
-      await expect(firestoreService.createSupportTransaction(dummyTx)).rejects.toThrow(
+      await expect(repos.supportRepo.createSupportTransaction(dummyTx)).rejects.toThrow(
         'Failed to create support transaction tx_new',
       );
     });
@@ -849,7 +796,7 @@ describe('Firestore Service Unit Tests', () => {
           }),
         }),
       });
-      const found = await firestoreService.getSupportTransactionBySessionId('cs_123');
+      const found = await repos.supportRepo.getSupportTransactionBySessionId('cs_123');
       expect(found).toEqual({ id: 'tx_sess', stripeSessionId: 'cs_123', amount: 500 });
 
       mockQueryWhere.mockReturnValueOnce({
@@ -860,7 +807,7 @@ describe('Firestore Service Unit Tests', () => {
           }),
         }),
       });
-      const notFound = await firestoreService.getSupportTransactionBySessionId('cs_missing');
+      const notFound = await repos.supportRepo.getSupportTransactionBySessionId('cs_missing');
       expect(notFound).toBeNull();
     });
 
@@ -873,7 +820,7 @@ describe('Firestore Service Unit Tests', () => {
         get: getFnSuccess,
         limit: jest.fn().mockReturnValueOnce({ get: getFnSuccess }),
       });
-      const active = await firestoreService.getActiveRewardImage();
+      const active = await repos.supportRepo.getActiveRewardImage();
       expect(active).toEqual({ id: 'rew_active', title: 'Special Reward', isActive: true });
 
       const getFnEmpty = jest.fn().mockResolvedValueOnce({
@@ -884,31 +831,31 @@ describe('Firestore Service Unit Tests', () => {
         get: getFnEmpty,
         limit: jest.fn().mockReturnValueOnce({ get: getFnEmpty }),
       });
-      const none = await firestoreService.getActiveRewardImage();
+      const none = await repos.supportRepo.getActiveRewardImage();
       expect(none).toBeNull();
     });
 
     it('getRewardImageById should return reward doc or null', async () => {
-      expect(await firestoreService.getRewardImageById('')).toBeNull();
-      expect(await firestoreService.getRewardImageById('none')).toBeNull();
+      expect(await repos.supportRepo.getRewardImageById('')).toBeNull();
+      expect(await repos.supportRepo.getRewardImageById('none')).toBeNull();
 
       mockDocGet.mockResolvedValueOnce({
         exists: true,
         id: 'rew_found',
         data: () => ({ title: 'Found Reward', isActive: true }),
       });
-      const found = await firestoreService.getRewardImageById('rew_found');
+      const found = await repos.supportRepo.getRewardImageById('rew_found');
       expect(found).toEqual({ id: 'rew_found', title: 'Found Reward', isActive: true });
 
       mockDocGet.mockResolvedValueOnce({
         exists: false,
       });
-      const notFound = await firestoreService.getRewardImageById('rew_missing');
+      const notFound = await repos.supportRepo.getRewardImageById('rew_missing');
       expect(notFound).toBeNull();
     });
 
     it('incrementRewardImageDistributedCount should increment counter and set updatedAt', async () => {
-      await firestoreService.incrementRewardImageDistributedCount('rew_1');
+      await repos.supportRepo.incrementRewardImageDistributedCount('rew_1');
       expect(mockDocSet).toHaveBeenCalledWith(
         expect.objectContaining({
           distributedCount: expect.any(Object),
@@ -949,7 +896,7 @@ describe('Firestore Service Unit Tests', () => {
 
       mockQueryWhere.mockReturnValueOnce(mockQueryChain);
 
-      const result = await firestoreService.getPublicSupporters(1, 120);
+      const result = await repos.supportRepo.getPublicSupporters(1, 120);
       expect(result.credits).toHaveLength(4);
       expect(result.total).toBe(4);
       expect(result.page).toBe(1);

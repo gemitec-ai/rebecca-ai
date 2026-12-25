@@ -9,7 +9,7 @@ This repository operates under a strict separation between **Software Source Cod
 
 2. **Character IP & Brand Assets (All Rights Reserved)**  
    The MIT License does **NOT** grant rights to exploit the character identity, brand marks, lore, or visual/creative assets of **"Rebecca" (レベッカ / Unit-001)** or **"Gemitec"**, including without limitation:
-   - Character definitions, lore, dialogue datasets, and precomputed persona embeddings (`packages/persona/src/personas/rebecca.ts`, `packages/persona/src/data/personaPatterns.json`, `packages/persona/src/personaPatternVectors.ts`)
+   - Character definitions, lore, dialogue datasets, and precomputed persona embeddings (`packages/persona/src/personas/rebecca.ts`, `packages/persona/src/data/personaPatterns.json`, `packages/persona/src/data/personaPatternVectors.json`, `packages/persona/src/personaPatternVectors.ts`)
    - Official illustrations, character portraits, icons, favicons, badges, screenshots, audio/video works, and brand logos (including assets under `apps/portal-web/public/`, `apps/dashboard-frontend/public/`, `docs/rebecca_landscape.jpg`, and `screenshots/`)
    - Official character names, trademarks, social handles, character-specific portal narrative copy, and officially shared LoRA model weights
 

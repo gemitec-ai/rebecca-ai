@@ -1,38 +1,27 @@
 /**
- * @fileoverview Express router configuring public API endpoints for the Rebecca AI bot.
- *
- * Includes:
- * - Public support session verification: GET /api/v1/support/verify-session
- * - Public special thanks credits: GET /api/v1/support/credits
- * - Public Stripe webhooks: POST /api/v1/webhooks/stripe
+ * @fileoverview Express router configuring public API endpoints for the bot backend.
  */
 
 import { Router } from 'express';
 import { AppDependencies } from '../types';
-import config from '../config';
 import { PublicSupportController } from '../features/support/publicController';
+import type { PublicSupportConfig } from '../features/support/types';
 
 /**
- * Creates and mounts public API routes.
- *
- * @param deps - Injected application dependencies.
- * @param controller - Optional pre-instantiated PublicSupportController for testing.
- * @returns Configured Express Router.
+ * Creates and mounts public API routes with injected support configuration.
  */
 export const createPublicRoutes = (
   deps: AppDependencies,
+  supportConfig: PublicSupportConfig,
   controller?: PublicSupportController,
 ): Router => {
   const router = Router();
-  const supportController = controller || new PublicSupportController(deps, config.support);
+  const supportController = controller ?? new PublicSupportController(deps, supportConfig);
 
-  // Support Verification, Credits & Plans
   router.get('/support/verify-session', supportController.verifySession);
   router.get('/support/credits', supportController.getCredits);
   router.get('/support/plans', supportController.getSupportPlans);
   router.get('/support/rewards/download', supportController.downloadReward);
-
-  // Stripe Webhook Endpoint
   router.post('/webhooks/stripe', supportController.handleWebhook);
 
   return router;

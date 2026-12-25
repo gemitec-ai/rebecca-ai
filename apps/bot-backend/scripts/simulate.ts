@@ -12,10 +12,13 @@ import { buildSystemPrompt } from '../src/core/contextInjector';
 const ai = new GoogleGenAI({ apiKey: config.gemini.apiKey });
 
 // Import active persona generation logic
-import { GeminiService } from '../src/services/gemini';
+import { createGeminiServices } from '../src/services/gemini';
 import { getWorkingMemory  } from '../src/core/memory';
 
-const gemini = new GeminiService(config.gemini);
+const { geminiDialogue, geminiEmbedding } = createGeminiServices({
+    ...config.gemini,
+    appTimezone: config.appTimezone,
+});
 const activePersona = getActivePersona();
 
 interface SimulationUserPersona {
@@ -123,13 +126,13 @@ const runSimulation = async () => {
                 persona: activePersona,
                 promptContext: 'reply',
                 lang: promptLang,
-                gemini,
+                gemini: geminiEmbedding,
                 anchoringContext: [userText],
                 platformGuidelines: buildBotReplyPlatformGuidelines(promptLang),
             });
             
             const structured = await withRetry(() =>
-                gemini.generateStructuredReply({
+                geminiDialogue.generateStructuredReply({
                     systemInstruction: systemPrompt,
                     history: workingMemory,
                     userInput: userText,

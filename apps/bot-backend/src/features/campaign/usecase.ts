@@ -1,7 +1,7 @@
+import { getZonedDateParts } from '@rebecca/prompt';
 import { AppDependencies } from '../../types';
 import { CampaignSlot, SlotTimePeriod } from '@rebecca/types';
 import { CampaignPostResult } from './types';
-import { getZonedDateParts } from '../../utils/time';
 import { downloadImage } from '../../utils/image';
 import { buildSystemPrompt } from '../../core/contextInjector';
 import { logger } from '../../utils/logger';
@@ -58,9 +58,9 @@ export class CampaignPostUseCase {
   async execute(): Promise<CampaignPostResult> {
     logger.info('[CampaignPostUseCase] Starting Narrative Event Campaign Slot Execution');
 
-    let campaign = await this.deps.firestore.getActiveCampaign();
+    let campaign = await this.deps.socialRepo.getActiveCampaign();
     if (!campaign) {
-      const scheduledCampaign = await this.deps.firestore.getScheduledCampaignDueToday();
+      const scheduledCampaign = await this.deps.socialRepo.getScheduledCampaignDueToday();
       if (scheduledCampaign && !scheduledCampaign.isPaused) {
         campaign = scheduledCampaign;
       }
@@ -141,7 +141,7 @@ export class CampaignPostUseCase {
       });
       campaign.status = 'active';
       if (campaign.id) {
-        await this.deps.firestore.updateCampaign(campaign.id, {
+        await this.deps.socialRepo.updateCampaign(campaign.id, {
           status: 'active',
           updatedAt: new Date().toISOString(),
         });
@@ -179,14 +179,14 @@ export class CampaignPostUseCase {
         const personaName = this.deps.persona.metadata.displayName;
         const userCallsign = this.deps.persona.metadata.userCallsign.ja;
 
-        const timelineSummary = await this.deps.firestore.getTimelineSummary();
-        const extendedPrompt = await this.deps.firestore.getExtendedPrompt();
+        const timelineSummary = await this.deps.timelineRepo.getTimelineSummary();
+        const extendedPrompt = await this.deps.timelineRepo.getExtendedPrompt();
 
         const { systemInstruction } = await buildSystemPrompt({
           persona: this.deps.persona,
           promptContext: 'timeline',
           lang: 'ja',
-          gemini: this.deps.gemini,
+          gemini: this.deps.geminiEmbedding,
           anchoringContext: [
             `【イベント・ストーリー設定】${campaign.masterContext}`,
             `【本日のテーマ】${targetSlot.theme}`,
@@ -224,7 +224,7 @@ ${targetSlot.mediaUrl ? '- 本投稿にはイラスト写真が添付されま�
 - reply（ツイート本文）は【絶対に${maxBodyChars}文字以内の短文】にしてください。
 - ハッシュタグはシステムが自動付与するため、本文中には絶対に含めないでください。`;
 
-        const structuredPost = await this.deps.gemini.generateStructuredTimelinePost(
+        const structuredPost = await this.deps.geminiDialogue.generateStructuredTimelinePost(
           systemInstruction,
           campaignPrompt,
         );
@@ -265,7 +265,7 @@ ${targetSlot.mediaUrl ? '- 本投稿にはイラスト写真が添付されま�
       const tweetId = tweetResponse.data?.id;
 
       // Record to timeline history
-      await this.deps.firestore.saveTimelinePost({
+      await this.deps.timelineRepo.saveTimelinePost({
         text: postText,
         thought,
         mediaUrls: targetSlot.mediaUrl ? [targetSlot.mediaUrl] : [],
@@ -285,7 +285,7 @@ ${targetSlot.mediaUrl ? '- 本投稿にはイラスト写真が添付されま�
       const newStatus = allSlotsFinished ? 'completed' : campaign.status;
 
       if (campaign.id) {
-        await this.deps.firestore.updateCampaign(campaign.id, {
+        await this.deps.socialRepo.updateCampaign(campaign.id, {
           slots: campaign.slots,
           completedSlotsCount,
           status: newStatus,
@@ -316,7 +316,7 @@ ${targetSlot.mediaUrl ? '- 本投稿にはイラスト写真が添付されま�
       targetSlot.errorReason = err instanceof Error ? err.message : 'Unknown error occurred during posting';
       if (campaign.id) {
         try {
-          await this.deps.firestore.updateCampaign(campaign.id, {
+          await this.deps.socialRepo.updateCampaign(campaign.id, {
             slots: campaign.slots,
             updatedAt: new Date().toISOString(),
           });

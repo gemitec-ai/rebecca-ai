@@ -9,6 +9,7 @@ import { CopilotContextService } from './copilot-context.service';
 import { ToastService } from '../../shared/services/toast.service';
 import { SettingsService } from './settings.service';
 import { TranslationService } from './translation.service';
+import { FrontendLoggerService } from './frontend-logger.service';
 import { CopilotChatMessage, CopilotAction, UserStatus } from '@rebecca/types';
 
 /**
@@ -24,6 +25,7 @@ export class CopilotService {
   private toastService = inject(ToastService);
   private settingsService = inject(SettingsService);
   private translationService = inject(TranslationService);
+  private readonly logger = inject(FrontendLoggerService);
   private router = inject(Router);
 
   private usersRepo = inject(USERS_REPOSITORY);
@@ -82,7 +84,7 @@ export class CopilotService {
             return;
           }
         } catch (e) {
-          console.warn('Could not restore copilot session:', e);
+          this.logger.warn('CopilotService', 'Could not restore copilot session', e);
         }
       }
     }
@@ -151,7 +153,7 @@ export class CopilotService {
         this.isLoading.set(false);
       },
       error: (err) => {
-        console.error('Copilot request failed:', err);
+        this.logger.error('CopilotService', 'Copilot request failed', err);
         const isEn = this.translationService.currentLang() === 'en';
         const errorMsg: CopilotChatMessage = {
           id: `msg-${Date.now()}-error`,
@@ -314,7 +316,7 @@ export class CopilotService {
 
 
       default:
-        console.warn('Unknown action type:', action.type);
+        this.logger.warn('CopilotService', 'Unknown action type', action.type);
     }
   }
 

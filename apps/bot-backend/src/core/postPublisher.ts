@@ -139,7 +139,7 @@ export const publishPost = async (
 
   if (mediaIds.length > 0 && bestImage) {
     try {
-      await deps.firestore.updateImageLastUsed(bestImage.id);
+      await deps.assetRepo.updateImageLastUsed(bestImage.id);
     } catch (cooldownErr) {
       logger.warn('[PostPublisher] Failed to update image last-used cooldown after tweet publish (best-effort)', {
         assetId: bestImage.id,

@@ -37,10 +37,10 @@ describe('SupportTaskUseCase Unit Tests', () => {
     deps = createMockDeps();
     useCase = new SupportTaskUseCase(deps, config.support);
 
-    deps.firestore.getTimelineSummary.mockResolvedValue('今日のタイムラインは穏やか');
-    deps.firestore.getExtendedPrompt.mockResolvedValue('サーバー監視に熱中している');
-    deps.firestore.getSupportTransactionById.mockResolvedValue(mockPendingTransaction);
-    deps.gemini.generateStructuredSupportPost.mockResolvedValue({
+    deps.timelineRepo.getTimelineSummary.mockResolvedValue('今日のタイムラインは穏やか');
+    deps.timelineRepo.getExtendedPrompt.mockResolvedValue('サーバー監視に熱中している');
+    deps.supportRepo.getSupportTransactionById.mockResolvedValue(mockPendingTransaction);
+    deps.geminiDialogue.generateStructuredSupportPost.mockResolvedValue({
       thought: 'サーバーリソースのおかげで処理負荷が下がった！お礼を言わなきゃ',
       replyBody: 'たろうマスター、サーバーリソースありがと！これで処理速度爆上がりよ⚡️',
     });
@@ -54,18 +54,18 @@ describe('SupportTaskUseCase Unit Tests', () => {
   });
 
   it('should return failed if transaction document is not found', async () => {
-    deps.firestore.getSupportTransactionById.mockResolvedValue(null);
+    deps.supportRepo.getSupportTransactionById.mockResolvedValue(null);
 
     const result = await useCase.execute({ transactionId: 'tx_missing' });
 
     expect(result.status).toBe('failed');
     expect(result.reason).toBe('Transaction document not found');
-    expect(deps.gemini.generateStructuredSupportPost).not.toHaveBeenCalled();
+    expect(deps.geminiDialogue.generateStructuredSupportPost).not.toHaveBeenCalled();
     expect(publishPost).not.toHaveBeenCalled();
   });
 
   it('should skip if transaction has already been completed (idempotency)', async () => {
-    deps.firestore.getSupportTransactionById.mockResolvedValue({
+    deps.supportRepo.getSupportTransactionById.mockResolvedValue({
       ...mockPendingTransaction,
       status: 'completed',
       tweetId: 'tweet_existing_123',
@@ -75,12 +75,12 @@ describe('SupportTaskUseCase Unit Tests', () => {
 
     expect(result.status).toBe('skipped');
     expect(result.reason).toContain('already processed');
-    expect(deps.gemini.generateStructuredSupportPost).not.toHaveBeenCalled();
+    expect(deps.geminiDialogue.generateStructuredSupportPost).not.toHaveBeenCalled();
     expect(publishPost).not.toHaveBeenCalled();
   });
 
   it('should skip if transaction is marked manual (idempotency)', async () => {
-    deps.firestore.getSupportTransactionById.mockResolvedValue({
+    deps.supportRepo.getSupportTransactionById.mockResolvedValue({
       ...mockPendingTransaction,
       status: 'manual',
     });
@@ -89,7 +89,7 @@ describe('SupportTaskUseCase Unit Tests', () => {
 
     expect(result.status).toBe('skipped');
     expect(result.reason).toContain('already processed');
-    expect(deps.gemini.generateStructuredSupportPost).not.toHaveBeenCalled();
+    expect(deps.geminiDialogue.generateStructuredSupportPost).not.toHaveBeenCalled();
   });
 
   it('should execute full appreciation flow successfully on happy path', async () => {
@@ -102,11 +102,11 @@ describe('SupportTaskUseCase Unit Tests', () => {
     expect(result.attachedMedia).toBe(false);
 
     // Verify Gemini prompt formation
-    expect(deps.gemini.generateStructuredSupportPost).toHaveBeenCalledWith(
+    expect(deps.geminiDialogue.generateStructuredSupportPost).toHaveBeenCalledWith(
       expect.stringContaining('レベッカ'),
       expect.stringContaining('たろう'),
     );
-    expect(deps.gemini.generateStructuredSupportPost).toHaveBeenCalledWith(
+    expect(deps.geminiDialogue.generateStructuredSupportPost).toHaveBeenCalledWith(
       expect.any(String),
       expect.stringContaining('サーバーリソース差し入れ'),
     );
@@ -121,7 +121,7 @@ describe('SupportTaskUseCase Unit Tests', () => {
     );
 
     // Verify persistence to timeline history
-    expect(deps.firestore.saveTimelinePost).toHaveBeenCalledWith(
+    expect(deps.timelineRepo.saveTimelinePost).toHaveBeenCalledWith(
       expect.objectContaining({
         text: expect.stringContaining('たろうマスター'),
         thought: expect.stringContaining('処理負荷が下がった'),
@@ -133,7 +133,7 @@ describe('SupportTaskUseCase Unit Tests', () => {
     );
 
     // Verify transaction document update in DB
-    expect(deps.firestore.updateSupportTransaction).toHaveBeenCalledWith(
+    expect(deps.supportRepo.updateSupportTransaction).toHaveBeenCalledWith(
       'tx_123',
       expect.objectContaining({
         status: 'completed',
@@ -145,7 +145,7 @@ describe('SupportTaskUseCase Unit Tests', () => {
   });
 
   it('should sanitize rawName containing an unsolicited @ mention and use fallback name', async () => {
-    deps.firestore.getSupportTransactionById.mockResolvedValue({
+    deps.supportRepo.getSupportTransactionById.mockResolvedValue({
       ...mockPendingTransaction,
       rawName: '@spammer_account',
     });
@@ -157,16 +157,16 @@ describe('SupportTaskUseCase Unit Tests', () => {
     expect(result.isNameSanitized).toBe(true);
 
     // Verify Gemini was instructed with fallback name, not raw mention
-    expect(deps.gemini.generateStructuredSupportPost).toHaveBeenCalledWith(
+    expect(deps.geminiDialogue.generateStructuredSupportPost).toHaveBeenCalledWith(
       expect.any(String),
       expect.stringContaining('Anonymous Master'),
     );
-    expect(deps.gemini.generateStructuredSupportPost).toHaveBeenCalledWith(
+    expect(deps.geminiDialogue.generateStructuredSupportPost).toHaveBeenCalledWith(
       expect.any(String),
       expect.not.stringContaining('@spammer_account'),
     );
 
-    expect(deps.firestore.updateSupportTransaction).toHaveBeenCalledWith(
+    expect(deps.supportRepo.updateSupportTransaction).toHaveBeenCalledWith(
       'tx_123',
       expect.objectContaining({
         safeName: 'Anonymous Master',
@@ -176,7 +176,7 @@ describe('SupportTaskUseCase Unit Tests', () => {
   });
 
   it('should catch Gemini errors, mark transaction failed, and not throw', async () => {
-    deps.gemini.generateStructuredSupportPost.mockRejectedValue(
+    deps.geminiDialogue.generateStructuredSupportPost.mockRejectedValue(
       new Error('Gemini 500: Internal Server Error'),
     );
 
@@ -185,7 +185,7 @@ describe('SupportTaskUseCase Unit Tests', () => {
     expect(result.status).toBe('failed');
     expect(result.reason).toContain('Gemini 500');
 
-    expect(deps.firestore.updateSupportTransaction).toHaveBeenCalledWith(
+    expect(deps.supportRepo.updateSupportTransaction).toHaveBeenCalledWith(
       'tx_123',
       expect.objectContaining({
         status: 'failed',
@@ -202,7 +202,7 @@ describe('SupportTaskUseCase Unit Tests', () => {
     expect(result.status).toBe('failed');
     expect(result.reason).toContain('X API rate limit exceeded');
 
-    expect(deps.firestore.updateSupportTransaction).toHaveBeenCalledWith(
+    expect(deps.supportRepo.updateSupportTransaction).toHaveBeenCalledWith(
       'tx_123',
       expect.objectContaining({
         status: 'failed',
@@ -212,15 +212,15 @@ describe('SupportTaskUseCase Unit Tests', () => {
   });
 
   it('should handle empty extendedPrompt, empty timelineSummary, and non-Error exception', async () => {
-    deps.firestore.getTimelineSummary.mockResolvedValue(null);
-    deps.firestore.getExtendedPrompt.mockResolvedValue(null);
-    deps.gemini.generateStructuredSupportPost.mockRejectedValue('String exception occurred');
+    deps.timelineRepo.getTimelineSummary.mockResolvedValue(null);
+    deps.timelineRepo.getExtendedPrompt.mockResolvedValue(null);
+    deps.geminiDialogue.generateStructuredSupportPost.mockRejectedValue('String exception occurred');
 
     const result = await useCase.execute({ transactionId: 'tx_123' });
 
     expect(result.status).toBe('failed');
     expect(result.reason).toBe('String exception occurred');
-    expect(deps.firestore.updateSupportTransaction).toHaveBeenCalledWith(
+    expect(deps.supportRepo.updateSupportTransaction).toHaveBeenCalledWith(
       'tx_123',
       expect.objectContaining({
         status: 'failed',
@@ -233,12 +233,12 @@ describe('SupportTaskUseCase Unit Tests', () => {
     const originalHashtag = deps.persona.metadata.defaultHashtag;
     try {
       deps.persona.metadata.defaultHashtag = '';
-      deps.gemini.generateEmbedding.mockResolvedValueOnce([]);
+      deps.geminiEmbedding.generateEmbedding.mockResolvedValueOnce([]);
 
       const result = await useCase.execute({ transactionId: 'tx_123' });
 
       expect(result.status).toBe('completed');
-      expect(deps.gemini.generateStructuredSupportPost).toHaveBeenCalledWith(
+      expect(deps.geminiDialogue.generateStructuredSupportPost).toHaveBeenCalledWith(
         expect.any(String),
         expect.not.stringContaining('【ペルソナ表現・アンカー例】'),
       );
@@ -262,7 +262,7 @@ describe('SupportTaskUseCase Unit Tests', () => {
     const customUseCase = new SupportTaskUseCase(deps, customConfig);
 
     // Provide a name exceeding 10 characters (11 characters)
-    deps.firestore.getSupportTransactionById.mockResolvedValueOnce({
+    deps.supportRepo.getSupportTransactionById.mockResolvedValueOnce({
       ...mockPendingTransaction,
       rawName: '12345678901',
     });
@@ -280,16 +280,16 @@ describe('SupportTaskUseCase Unit Tests', () => {
     );
   });
 
-  it('should support injecting custom ISupportRepository instance', async () => {
+  it('should support injecting custom SupportTransactionRepository instance', async () => {
     const mockCustomRepo = {
-      getTransactionById: jest.fn().mockResolvedValue(null),
-      updateTransaction: jest.fn().mockResolvedValue(undefined),
+      getSupportTransactionById: jest.fn().mockResolvedValue(null),
+      updateSupportTransaction: jest.fn().mockResolvedValue(undefined),
     };
     const customUseCase = new SupportTaskUseCase(deps, config.support, mockCustomRepo);
     const result = await customUseCase.execute({ transactionId: 'tx_custom' });
 
     expect(result.status).toBe('failed');
-    expect(mockCustomRepo.getTransactionById).toHaveBeenCalledWith('tx_custom');
+    expect(mockCustomRepo.getSupportTransactionById).toHaveBeenCalledWith('tx_custom');
   });
 });
 

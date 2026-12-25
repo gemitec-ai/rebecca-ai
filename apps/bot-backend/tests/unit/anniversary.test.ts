@@ -153,10 +153,10 @@ describe('ProactiveAnniversaryUseCase Unit Tests', () => {
     jest.clearAllMocks();
     deps = createMockDeps();
 
-    deps.firestore.getTimelineSummary.mockResolvedValue('Timeline is calm.');
-    deps.firestore.getExtendedPrompt.mockResolvedValue('Excited for autumn.');
-    deps.gemini.generateEmbedding.mockResolvedValue(new Array(768).fill(0.1));
-    deps.firestore.findImagesByVector.mockResolvedValue([]);
+    deps.timelineRepo.getTimelineSummary.mockResolvedValue('Timeline is calm.');
+    deps.timelineRepo.getExtendedPrompt.mockResolvedValue('Excited for autumn.');
+    deps.geminiEmbedding.generateEmbedding.mockResolvedValue(new Array(768).fill(0.1));
+    deps.assetRepo.findImagesByVector.mockResolvedValue([]);
     deps.xApi.tweet.mockResolvedValue({ data: { id: 'tweet_anni_123' } });
   });
 
@@ -170,7 +170,7 @@ describe('ProactiveAnniversaryUseCase Unit Tests', () => {
 
     expect(result.status).toBe('skipped');
     expect(result.reason).toBe('no_anniversaries');
-    expect(deps.gemini.generateStructuredTimelinePostWithIllustration).not.toHaveBeenCalled();
+    expect(deps.geminiDialogue.generateStructuredTimelinePostWithIllustration).not.toHaveBeenCalled();
   });
 
   it('should select anniversary, generate post, and publish to X', async () => {
@@ -182,7 +182,7 @@ describe('ProactiveAnniversaryUseCase Unit Tests', () => {
       getAnniversaries: jest.fn().mockResolvedValue(mockItems),
     };
 
-    deps.gemini.generateStructuredTimelinePostWithIllustration.mockResolvedValue({
+    deps.geminiDialogue.generateStructuredTimelinePostWithIllustration.mockResolvedValue({
       thought: 'クレバの日はビートに乗ってノリノリでいくわよ',
       reply: '今日はクレバの日ね！最高のリズムで心拍数あげてこ♡',
       matchedIllustration: {
@@ -202,12 +202,12 @@ describe('ProactiveAnniversaryUseCase Unit Tests', () => {
     expect(result.post).toContain('今日はクレバの日ね！');
     expect(result.post).toContain('#全肯定AIレベッカ');
     expect(result.attachedMedia).toBe(true);
-    expect(deps.gemini.generateStructuredTimelinePostWithIllustration).toHaveBeenCalledWith(
+    expect(deps.geminiDialogue.generateStructuredTimelinePostWithIllustration).toHaveBeenCalledWith(
       expect.any(String),
       expect.stringContaining('find_illustration'),
       expect.any(Function),
     );
-    expect(deps.firestore.saveTimelinePost).toHaveBeenCalledWith(
+    expect(deps.timelineRepo.saveTimelinePost).toHaveBeenCalledWith(
       expect.objectContaining({
         postType: 'anniversary',
         anniversaryTitle: 'クレバの日',

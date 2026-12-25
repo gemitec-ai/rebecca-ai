@@ -1,97 +1,103 @@
-import { enqueueReplyTask, enqueueSupportTask } from '../../src/services/tasks';
-import config from '../../src/config';
+import type { CloudTasksClient } from '@google-cloud/tasks';
+import { CloudTasksService, type CloudTasksConfig } from '../../src/services/tasks';
 
-// Mock CloudTasksClient
-const mockCreateTask = jest.fn();
-const mockQueuePath = jest.fn();
+describe('CloudTasksService', () => {
+  const mockCreateTask = jest.fn();
+  const mockQueuePath = jest.fn();
+  const mockClient = {
+    createTask: mockCreateTask,
+    queuePath: mockQueuePath,
+  } as unknown as CloudTasksClient;
 
-jest.mock('@google-cloud/tasks', () => {
-    return {
-        CloudTasksClient: jest.fn().mockImplementation(() => {
-            return {
-                createTask: mockCreateTask,
-                queuePath: mockQueuePath
-            };
-        })
-    };
-});
+  const baseConfig: CloudTasksConfig = {
+    projectId: 'test-project',
+    location: 'test-location',
+    queueName: 'test-queue',
+    workerUrl: 'http://test-url',
+    serviceAccountEmail: 'sa@example.iam.gserviceaccount.com',
+  };
 
-describe('Cloud Tasks Service', () => {
-    let originalConfig: any;
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockQueuePath.mockReturnValue('mock/queue/path');
+  });
 
-    beforeEach(() => {
-        originalConfig = { ...config.gcp };
-        jest.clearAllMocks();
-        mockQueuePath.mockReturnValue('mock/queue/path');
-        
-        // Ensure config has dummy values so it doesn't fall back to mock implementation in CI
-        config.gcp.projectId = 'test-project';
-        config.gcp.location = 'test-location';
-        config.gcp.queueName = 'test-queue';
-        config.gcp.workerUrl = 'http://test-url';
-    });
+  it('should throw Error if required config is missing', async () => {
+    const service = new CloudTasksService({ ...baseConfig, projectId: '' }, mockClient);
+    await expect(service.enqueueReplyTask({ test: 'payload' })).rejects.toThrow(
+      'Cloud Tasks configuration missing',
+    );
+  });
 
-    afterEach(() => {
-        config.gcp = originalConfig;
-    });
+  it('should create reply task without delay and attach configured serviceAccountEmail', async () => {
+    mockCreateTask.mockResolvedValue([{ name: 'real_task_id' }]);
+    const service = new CloudTasksService(baseConfig, mockClient);
+    const result = await service.enqueueReplyTask({ test: 'payload' });
+    expect(result).toEqual({ name: 'real_task_id' });
+    const callArgs = mockCreateTask.mock.calls[0][0];
+    expect(callArgs.task.scheduleTime).toBeUndefined();
+    expect(callArgs.task.httpRequest.url).toBe('http://test-url/worker/reply');
+    expect(callArgs.task.httpRequest.oidcToken.serviceAccountEmail).toBe(
+      'sa@example.iam.gserviceaccount.com',
+    );
+  });
 
+  it('should omit serviceAccountEmail when not configured instead of guessing appspot address', async () => {
+    mockCreateTask.mockResolvedValue([{ name: 'real_task_id' }]);
+    const service = new CloudTasksService({ ...baseConfig, serviceAccountEmail: undefined }, mockClient);
+    await service.enqueueReplyTask({ test: 'payload' });
+    const callArgs = mockCreateTask.mock.calls[0][0];
+    expect(callArgs.task.httpRequest.oidcToken.serviceAccountEmail).toBeUndefined();
+  });
+
+  it('should create reply task with delay', async () => {
+    mockCreateTask.mockResolvedValue([{ name: 'delayed_task_id' }]);
+    const service = new CloudTasksService(baseConfig, mockClient);
+    const result = await service.enqueueReplyTask({ test: 'payload' }, 60);
+    expect(result).toEqual({ name: 'delayed_task_id' });
+    const callArgs = mockCreateTask.mock.calls[0][0];
+    expect(callArgs.task.scheduleTime).toBeDefined();
+    expect(callArgs.task.scheduleTime.seconds).toBeGreaterThan(Date.now() / 1000);
+  });
+
+  it('should propagate errors if createTask fails', async () => {
+    mockCreateTask.mockRejectedValue(new Error('Task Error'));
+    const service = new CloudTasksService(baseConfig, mockClient);
+    await expect(service.enqueueReplyTask({ test: 'payload' })).rejects.toThrow('Task Error');
+  });
+
+  describe('enqueueSupportTask', () => {
     it('should throw Error if config is missing', async () => {
-        config.gcp.projectId = '';
-        await expect(enqueueReplyTask({ test: 'payload' })).rejects.toThrow('Cloud Tasks configuration missing');
+      const service = new CloudTasksService({ ...baseConfig, projectId: '' }, mockClient);
+      await expect(service.enqueueSupportTask({ transactionId: 'tx_123' })).rejects.toThrow(
+        'Cloud Tasks configuration missing',
+      );
     });
 
-    it('should create task without delay', async () => {
-        mockCreateTask.mockResolvedValue([{ name: 'real_task_id' }]);
-        const result = await enqueueReplyTask({ test: 'payload' });
-        expect(result).toEqual({ name: 'real_task_id' });
-        expect(mockCreateTask).toHaveBeenCalled();
-        const callArgs = mockCreateTask.mock.calls[0][0];
-        expect(callArgs.task.scheduleTime).toBeUndefined();
+    it('should create support task without delay', async () => {
+      mockCreateTask.mockResolvedValue([{ name: 'support_task_id' }]);
+      const service = new CloudTasksService(baseConfig, mockClient);
+      const result = await service.enqueueSupportTask({ transactionId: 'tx_123' });
+      expect(result).toEqual({ name: 'support_task_id' });
+      const callArgs = mockCreateTask.mock.calls[0][0];
+      expect(callArgs.task.scheduleTime).toBeUndefined();
+      expect(callArgs.task.httpRequest.url).toBe('http://test-url/worker/support-post');
     });
 
-    it('should create task with delay', async () => {
-        mockCreateTask.mockResolvedValue([{ name: 'delayed_task_id' }]);
-        const result = await enqueueReplyTask({ test: 'payload' }, 60);
-        expect(result).toEqual({ name: 'delayed_task_id' });
-        expect(mockCreateTask).toHaveBeenCalled();
-        const callArgs = mockCreateTask.mock.calls[0][0];
-        expect(callArgs.task.scheduleTime).toBeDefined();
-        expect(callArgs.task.scheduleTime.seconds).toBeGreaterThan(Date.now() / 1000);
+    it('should create support task with delay', async () => {
+      mockCreateTask.mockResolvedValue([{ name: 'support_delayed_id' }]);
+      const service = new CloudTasksService(baseConfig, mockClient);
+      const result = await service.enqueueSupportTask({ transactionId: 'tx_123' }, 30);
+      expect(result).toEqual({ name: 'support_delayed_id' });
+      expect(mockCreateTask.mock.calls[0][0].task.scheduleTime).toBeDefined();
     });
 
-    it('should throw an error if createTask fails', async () => {
-        mockCreateTask.mockRejectedValue(new Error('Task Error'));
-        await expect(enqueueReplyTask({ test: 'payload' })).rejects.toThrow('Task Error');
+    it('should propagate errors if createTask fails for support task', async () => {
+      mockCreateTask.mockRejectedValue(new Error('Cloud Tasks Failed'));
+      const service = new CloudTasksService(baseConfig, mockClient);
+      await expect(service.enqueueSupportTask({ transactionId: 'tx_123' })).rejects.toThrow(
+        'Cloud Tasks Failed',
+      );
     });
-
-    describe('enqueueSupportTask', () => {
-        it('should throw Error if config is missing', async () => {
-            config.gcp.projectId = '';
-            await expect(enqueueSupportTask({ transactionId: 'tx_123' })).rejects.toThrow('Cloud Tasks configuration missing');
-        });
-
-        it('should create support task without delay', async () => {
-            mockCreateTask.mockResolvedValue([{ name: 'support_task_id' }]);
-            const result = await enqueueSupportTask({ transactionId: 'tx_123' });
-            expect(result).toEqual({ name: 'support_task_id' });
-            expect(mockCreateTask).toHaveBeenCalled();
-            const callArgs = mockCreateTask.mock.calls[0][0];
-            expect(callArgs.task.scheduleTime).toBeUndefined();
-            expect(callArgs.task.httpRequest.url).toContain('/worker/support-post');
-        });
-
-        it('should create support task with delay', async () => {
-            mockCreateTask.mockResolvedValue([{ name: 'support_delayed_id' }]);
-            const result = await enqueueSupportTask({ transactionId: 'tx_123' }, 30);
-            expect(result).toEqual({ name: 'support_delayed_id' });
-            expect(mockCreateTask).toHaveBeenCalled();
-            const callArgs = mockCreateTask.mock.calls[0][0];
-            expect(callArgs.task.scheduleTime).toBeDefined();
-        });
-
-        it('should throw an error if createTask fails for support task', async () => {
-            mockCreateTask.mockRejectedValue(new Error('Cloud Tasks Failed'));
-            await expect(enqueueSupportTask({ transactionId: 'tx_123' })).rejects.toThrow('Cloud Tasks Failed');
-        });
-    });
+  });
 });

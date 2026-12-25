@@ -33,7 +33,7 @@ export class PollMentionsUseCase {
      */
     async execute(): Promise<{ count: number, newestId?: string }> {
         logger.info('[PollMentionsUseCase] Polling mentions from X API');
-        const sinceId = await this.deps.firestore.getLastMentionId();
+        const sinceId = await this.deps.socialRepo.getLastMentionId();
         
         const mentionsRes = await this.deps.xApi.getMentions(sinceId || undefined);
         
@@ -116,7 +116,7 @@ export class PollMentionsUseCase {
         }
 
         if (newestId && newestId !== sinceId) {
-            await this.deps.firestore.setLastMentionId(newestId);
+            await this.deps.socialRepo.setLastMentionId(newestId);
             logger.info('[PollMentionsUseCase] Updated last_mention_id', { newestId });
         }
 

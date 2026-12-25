@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { DrawerService } from '../../../../core/services/drawer.service';
 import { ToastService } from '../../../services/toast.service';
 import { TranslationService } from '../../../../core/services/translation.service';
+import { FrontendLoggerService } from '../../../../core/services/frontend-logger.service';
 import { USERS_REPOSITORY } from '../../../../core/ports/users.repository';
 import { ChatMessage, UserDetail, UserStatus } from '@rebecca/types';
 import { TzDatePipe } from '../../../pipes/tz-date.pipe';
@@ -31,6 +32,7 @@ export class UserDrawerComponent implements OnChanges {
   /** Injected service for displaying toast notifications. */
   toastService = inject(ToastService);
   private readonly translationService = inject(TranslationService);
+  private readonly logger = inject(FrontendLoggerService);
 
   /** Injected context service for AI copilot context tracking. */
   contextService = inject(CopilotContextService);
@@ -131,12 +133,12 @@ export class UserDrawerComponent implements OnChanges {
           });
           this.parsedProfile.set(parsed);
         } catch (error) {
-          console.error('Failed to parse coreProfile JSON', error);
+          this.logger.error('UserDrawer', 'Failed to parse coreProfile JSON', error);
           this.parsedProfile.set({ attributes: [], preferences: [], concerns: [], important_memories: [] });
         }
       },
       error: (err) => {
-        console.error('Failed to fetch user details:', err);
+        this.logger.error('UserDrawer', 'Failed to fetch user details', err);
       }
     });
   }
@@ -216,7 +218,7 @@ export class UserDrawerComponent implements OnChanges {
         this.isLoadingMoreConversations.set(false);
       },
       error: (err) => {
-        console.error('Failed to fetch user conversations:', err);
+        this.logger.error('UserDrawer', 'Failed to fetch user conversations', err);
         this.isLoadingConversations.set(false);
         this.isLoadingMoreConversations.set(false);
       }
@@ -325,7 +327,7 @@ export class UserDrawerComponent implements OnChanges {
         this.isSavingProfile.set(false);
       },
       error: (err) => {
-        console.error('Failed to save core profile:', err);
+        this.logger.error('UserDrawer', 'Failed to save core profile', err);
         this.toastService.show(this.translationService.t('toast.user_profile_save_failed'), 'error');
         this.isSavingProfile.set(false);
       }
@@ -361,7 +363,7 @@ export class UserDrawerComponent implements OnChanges {
         this.toastService.show(this.translationService.t(toastKey, { id: targetId }), 'success');
       },
       error: (err) => {
-        console.error('Failed to update user status:', err);
+        this.logger.error('UserDrawer', 'Failed to update user status', err);
         this.toastService.show(this.translationService.t('toast.user_status_update_failed'), 'error');
         this.isActionLoading.set(false);
       }

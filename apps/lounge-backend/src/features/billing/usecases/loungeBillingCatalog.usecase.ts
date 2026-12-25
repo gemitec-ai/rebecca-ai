@@ -25,7 +25,7 @@ import {
 import { LOUNGE_PRODUCT_CATALOG_SPECS } from '../domain/loungeCatalog.constants';
 import { buildQuotaBreakdownAndWarning } from '../domain/loungeQuota.engine';
 import type { ILoungeStripeGatewayPort } from '../ports/loungeStripe.port';
-import type { ILoungeBillingRepository } from '../repositories/loungeBilling.repository';
+import type { ILoungeBillingQueryRepository } from '../repositories/loungeBillingRepository.types';
 
 /**
  * Use case handling read-only Private Lounge catalog, subscription quota projection,
@@ -33,7 +33,7 @@ import type { ILoungeBillingRepository } from '../repositories/loungeBilling.rep
  */
 export class LoungeBillingCatalogUseCase {
   constructor(
-    private readonly billingRepository: ILoungeBillingRepository,
+    private readonly billingRepository: ILoungeBillingQueryRepository,
     private readonly stripeGateway: ILoungeStripeGatewayPort,
     private readonly config: LoungeBillingUseCaseConfig,
   ) {}

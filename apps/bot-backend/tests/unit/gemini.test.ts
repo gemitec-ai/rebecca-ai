@@ -1,8 +1,8 @@
 import { FinishReason, GoogleGenAI, ThinkingLevel } from '@google/genai';
 import { UpstreamApiError } from '@rebecca/types';
-import { GeminiService, GeminiServiceConfig } from '../../src/services/gemini';
+import { createGeminiServices, GeminiServiceConfig } from '../../src/services/gemini';
 
-describe('GeminiService Unit Tests', () => {
+describe('Gemini Domain Services Unit Tests', () => {
   let mockGenerateContent: jest.Mock;
   let mockEmbedContent: jest.Mock;
   let mockAiClient: GoogleGenAI;
@@ -34,14 +34,14 @@ describe('GeminiService Unit Tests', () => {
   });
 
   const getGeminiService = (configOverride?: Partial<GeminiServiceConfig>, client = mockAiClient) => {
-    return new GeminiService({ ...defaultConfig, ...configOverride }, client);
+    return createGeminiServices({ ...defaultConfig, ...configOverride }, client);
   };
 
   describe('generateDreaming', () => {
     it('should generate dreaming data successfully', async () => {
       const gemini = getGeminiService();
       mockGenerateContent.mockResolvedValueOnce({ text: '{"attributes":["test"]}' });
-      const result = await gemini.generateDreaming('sys', [{ role: 'user', content: 'test' }], {});
+      const result = await gemini.geminiMemory.generateDreaming('sys', [{ role: 'user', content: 'test' }], {});
       expect(result).toEqual({ attributes: ['test'] });
     });
 
@@ -52,9 +52,9 @@ describe('GeminiService Unit Tests', () => {
         .mockResolvedValueOnce({ text: '{"preferences":["coffee"]}' })
         .mockResolvedValueOnce({ text: 'Recent timeline summary' });
 
-      const dreaming = await gemini.generateDreaming('sys', [{ role: 'user', content: 'hi' }], {});
-      const profile = await gemini.analyzeUserProfile('bio prompt');
-      const summary = await gemini.generateTimelineSummary('timeline prompt');
+      const dreaming = await gemini.geminiMemory.generateDreaming('sys', [{ role: 'user', content: 'hi' }], {});
+      const profile = await gemini.geminiMemory.analyzeUserProfile('bio prompt');
+      const summary = await gemini.geminiMemory.generateTimelineSummary('timeline prompt');
 
       expect(dreaming).toEqual({ attributes: ['night-owl'] });
       expect(profile).toEqual({ preferences: ['coffee'] });
@@ -76,13 +76,13 @@ describe('GeminiService Unit Tests', () => {
     it('should throw error if JSON parsing fails', async () => {
       const gemini = getGeminiService();
       mockGenerateContent.mockResolvedValueOnce({ text: 'invalid json' });
-      await expect(gemini.generateDreaming('sys', [], {})).rejects.toThrow(SyntaxError);
+      await expect(gemini.geminiMemory.generateDreaming('sys', [], {})).rejects.toThrow(SyntaxError);
     });
 
     it('should fail fast if response text is empty', async () => {
       const gemini = getGeminiService();
       mockGenerateContent.mockResolvedValueOnce({ text: '   ' });
-      await expect(gemini.generateDreaming('sys', [], {})).rejects.toThrow(
+      await expect(gemini.geminiMemory.generateDreaming('sys', [], {})).rejects.toThrow(
         'Gemini API returned empty Dreaming consolidation response',
       );
     });
@@ -90,11 +90,11 @@ describe('GeminiService Unit Tests', () => {
     it('should fail fast if parsed response is null or array', async () => {
       const gemini = getGeminiService();
       mockGenerateContent.mockResolvedValueOnce({ text: 'null' });
-      await expect(gemini.generateDreaming('sys', [], {})).rejects.toThrow(
+      await expect(gemini.geminiMemory.generateDreaming('sys', [], {})).rejects.toThrow(
         'Gemini API returned non-object Dreaming consolidation response',
       );
       mockGenerateContent.mockResolvedValueOnce({ text: '[]' });
-      await expect(gemini.generateDreaming('sys', [], {})).rejects.toThrow(
+      await expect(gemini.geminiMemory.generateDreaming('sys', [], {})).rejects.toThrow(
         'Gemini API returned non-object Dreaming consolidation response',
       );
     });
@@ -106,7 +106,7 @@ describe('GeminiService Unit Tests', () => {
       mockGenerateContent.mockResolvedValueOnce({
         text: '{"selectedTitle":"Headlines","thought":"News thought","reply":"News tweet","selectedIllustrationKey":""}',
       });
-      const result = await gemini.generateStructuredNewsPost('mock instruction', 'prompt with headlines', ['Headlines']);
+      const result = await gemini.geminiDialogue.generateStructuredNewsPost('mock instruction', 'prompt with headlines', ['Headlines']);
       expect(result).toEqual({
         selectedTitle: 'Headlines',
         thought: 'News thought',
@@ -145,7 +145,7 @@ describe('GeminiService Unit Tests', () => {
           }),
         });
 
-      const result = await gemini.generateStructuredNewsPost(
+      const result = await gemini.geminiDialogue.generateStructuredNewsPost(
         'mock instruction',
         'prompt with headlines',
         ['Headlines'],
@@ -165,16 +165,16 @@ describe('GeminiService Unit Tests', () => {
       const gemini = getGeminiService();
       mockGenerateContent.mockRejectedValueOnce(new Error('Network error'));
       await expect(
-        gemini.generateStructuredNewsPost('mock instruction', 'prompt with headlines', ['Headlines']),
+        gemini.geminiDialogue.generateStructuredNewsPost('mock instruction', 'prompt with headlines', ['Headlines']),
       ).rejects.toThrow('Network error');
     });
 
     it('should throw error if prompt or headlines are empty (boundary case)', async () => {
       const gemini = getGeminiService();
-      await expect(gemini.generateStructuredNewsPost('mock instruction', '', ['Headlines'])).rejects.toThrow(
+      await expect(gemini.geminiDialogue.generateStructuredNewsPost('mock instruction', '', ['Headlines'])).rejects.toThrow(
         'Prompt cannot be empty',
       );
-      await expect(gemini.generateStructuredNewsPost('mock instruction', 'prompt', [])).rejects.toThrow(
+      await expect(gemini.geminiDialogue.generateStructuredNewsPost('mock instruction', 'prompt', [])).rejects.toThrow(
         'Candidate headlines cannot be empty',
       );
       expect(mockGenerateContent).not.toHaveBeenCalled();
@@ -185,14 +185,14 @@ describe('GeminiService Unit Tests', () => {
     it('should return pass if audit is successful', async () => {
       const gemini = getGeminiService();
       mockGenerateContent.mockResolvedValueOnce({ text: '```json\n{"pass":true}\n```' });
-      const result = await gemini.auditEvolutionPrompt('test prompt', 'audit instruction');
+      const result = await gemini.geminiMemory.auditEvolutionPrompt('test prompt', 'audit instruction');
       expect(result).toEqual({ pass: true });
     });
 
     it('should return pass: false on API error (fail-safe)', async () => {
       const gemini = getGeminiService();
       mockGenerateContent.mockRejectedValueOnce(new Error('Error'));
-      const result = await gemini.auditEvolutionPrompt('test prompt', 'audit instruction');
+      const result = await gemini.geminiMemory.auditEvolutionPrompt('test prompt', 'audit instruction');
       expect(result.pass).toBe(false);
       expect(result.reason).toBe('Audit API Error');
     });
@@ -200,7 +200,7 @@ describe('GeminiService Unit Tests', () => {
     it('should handle markdown code block without language', async () => {
       const gemini = getGeminiService();
       mockGenerateContent.mockResolvedValueOnce({ text: '```\n{"pass":true}\n```' });
-      const result = await gemini.auditEvolutionPrompt('test prompt', 'audit instruction');
+      const result = await gemini.geminiMemory.auditEvolutionPrompt('test prompt', 'audit instruction');
       expect(result).toEqual({ pass: true });
     });
   });
@@ -209,14 +209,14 @@ describe('GeminiService Unit Tests', () => {
     it('should generate timeline summary', async () => {
       const gemini = getGeminiService();
       mockGenerateContent.mockResolvedValueOnce({ text: 'Summary' });
-      const result = await gemini.generateTimelineSummary(['post1']);
+      const result = await gemini.geminiMemory.generateTimelineSummary(['post1']);
       expect(result).toBe('Summary');
     });
 
     it('should throw error when Gemini API generation fails', async () => {
       const gemini = getGeminiService();
       mockGenerateContent.mockRejectedValueOnce(new Error('API quota exceeded'));
-      await expect(gemini.generateTimelineSummary(['post1'])).rejects.toThrow('API quota exceeded');
+      await expect(gemini.geminiMemory.generateTimelineSummary(['post1'])).rejects.toThrow('API quota exceeded');
     });
   });
 
@@ -224,14 +224,14 @@ describe('GeminiService Unit Tests', () => {
     it('should return embeddings', async () => {
       const gemini = getGeminiService();
       mockEmbedContent.mockResolvedValueOnce({ embeddings: [{ values: [0.1, 0.2] }] });
-      const result = await gemini.generateEmbedding('test');
+      const result = await gemini.geminiEmbedding.generateEmbedding('test');
       expect(result).toEqual([0.1, 0.2]);
     });
 
     it('should return empty array on error', async () => {
       const gemini = getGeminiService();
       mockEmbedContent.mockRejectedValueOnce(new Error('Error'));
-      const result = await gemini.generateEmbedding('test');
+      const result = await gemini.geminiEmbedding.generateEmbedding('test');
       expect(result).toEqual([]);
     });
   });
@@ -243,7 +243,7 @@ describe('GeminiService Unit Tests', () => {
       const validVector = Array.from({ length: 768 }, (_, i) => (i + 1) * 0.001);
       mockEmbedContent.mockResolvedValueOnce({ embeddings: [{ values: validVector }] });
 
-      const result = await gemini.generateMultimodalEmbedding('  忍者イラスト  ', buf, 'image/jpeg');
+      const result = await gemini.geminiEmbedding.generateMultimodalEmbedding('  忍者イラスト  ', buf, 'image/jpeg');
       expect(result).toEqual(validVector);
       expect(mockEmbedContent).toHaveBeenCalledWith({
         model: 'test-embedding-model',
@@ -272,21 +272,21 @@ describe('GeminiService Unit Tests', () => {
         .mockResolvedValueOnce({ embeddings: [{ values: new Array(768).fill(0) }] })
         .mockResolvedValueOnce({ embeddings: [{ values: nanVector }] });
 
-      expect(await gemini.generateMultimodalEmbedding('cap', buf, 'image/jpeg')).toEqual([]);
-      expect(await gemini.generateMultimodalEmbedding('cap', buf, 'image/jpeg')).toEqual([]);
-      expect(await gemini.generateMultimodalEmbedding('cap', buf, 'image/jpeg')).toEqual([]);
-      expect(await gemini.generateMultimodalEmbedding('cap', buf, 'image/jpeg')).toEqual([]);
+      expect(await gemini.geminiEmbedding.generateMultimodalEmbedding('cap', buf, 'image/jpeg')).toEqual([]);
+      expect(await gemini.geminiEmbedding.generateMultimodalEmbedding('cap', buf, 'image/jpeg')).toEqual([]);
+      expect(await gemini.geminiEmbedding.generateMultimodalEmbedding('cap', buf, 'image/jpeg')).toEqual([]);
+      expect(await gemini.geminiEmbedding.generateMultimodalEmbedding('cap', buf, 'image/jpeg')).toEqual([]);
     });
 
     it('returns empty array without calling API on missing client, blank caption, empty buffer, or blank mimeType', async () => {
       const gemini = getGeminiService();
       const buf = Buffer.from([0xff, 0xd8, 0xff, 0xe0]);
-      expect(await gemini.generateMultimodalEmbedding('   ', buf, 'image/jpeg')).toEqual([]);
-      expect(await gemini.generateMultimodalEmbedding('cap', Buffer.alloc(0), 'image/jpeg')).toEqual([]);
-      expect(await gemini.generateMultimodalEmbedding('cap', buf, '   ')).toEqual([]);
+      expect(await gemini.geminiEmbedding.generateMultimodalEmbedding('   ', buf, 'image/jpeg')).toEqual([]);
+      expect(await gemini.geminiEmbedding.generateMultimodalEmbedding('cap', Buffer.alloc(0), 'image/jpeg')).toEqual([]);
+      expect(await gemini.geminiEmbedding.generateMultimodalEmbedding('cap', buf, '   ')).toEqual([]);
 
-      const noClientGemini = new GeminiService({ ...defaultConfig, apiKey: '' });
-      expect(await noClientGemini.generateMultimodalEmbedding('cap', buf, 'image/jpeg')).toEqual([]);
+      const noClientGemini = createGeminiServices({ ...defaultConfig, apiKey: '' });
+      expect(await noClientGemini.geminiEmbedding.generateMultimodalEmbedding('cap', buf, 'image/jpeg')).toEqual([]);
       expect(mockEmbedContent).not.toHaveBeenCalled();
     });
 
@@ -298,12 +298,12 @@ describe('GeminiService Unit Tests', () => {
       const buf = Buffer.from([0xff, 0xd8, 0xff, 0xe0]);
 
       mockEmbedContent.mockRejectedValueOnce({ status: 429, message: 'Quota\nexceeded\r\nnow' });
-      expect(await gemini.generateMultimodalEmbedding('cap', buf, 'image/jpeg')).toEqual([]);
+      expect(await gemini.geminiEmbedding.generateMultimodalEmbedding('cap', buf, 'image/jpeg')).toEqual([]);
       expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Quota exceeded now'));
       expect(errorSpy).not.toHaveBeenCalled();
 
       mockEmbedContent.mockRejectedValueOnce(new Error('Internal error'));
-      expect(await gemini.generateMultimodalEmbedding('cap', buf, 'image/jpeg')).toEqual([]);
+      expect(await gemini.geminiEmbedding.generateMultimodalEmbedding('cap', buf, 'image/jpeg')).toEqual([]);
       expect(errorSpy).toHaveBeenCalledWith('Error generating multimodal embedding', expect.any(Error));
 
       warnSpy.mockRestore();
@@ -315,10 +315,10 @@ describe('GeminiService Unit Tests', () => {
     it('should return profile data and return empty object on error', async () => {
       const gemini = getGeminiService();
       mockGenerateContent.mockResolvedValueOnce({ text: '{"attributes":["worker"]}' });
-      expect(await gemini.analyzeUserProfile('Bio')).toEqual({ attributes: ['worker'] });
+      expect(await gemini.geminiMemory.analyzeUserProfile('Bio')).toEqual({ attributes: ['worker'] });
 
       mockGenerateContent.mockRejectedValueOnce(new Error('Analysis failed'));
-      expect(await gemini.analyzeUserProfile('user bio')).toEqual({});
+      expect(await gemini.geminiMemory.analyzeUserProfile('user bio')).toEqual({});
     });
   });
 
@@ -326,13 +326,13 @@ describe('GeminiService Unit Tests', () => {
     it('should return caption successfully and empty string on error', async () => {
       const gemini = getGeminiService();
       mockGenerateContent.mockResolvedValueOnce({ text: 'A nice view' });
-      expect(await gemini.analyzeImageCaption(Buffer.from('test'), 'image/jpeg')).toBe('A nice view');
+      expect(await gemini.geminiEmbedding.analyzeImageCaption(Buffer.from('test'), 'image/jpeg')).toBe('A nice view');
       expect(mockGenerateContent).toHaveBeenLastCalledWith(
         expect.objectContaining({ model: 'test-vision-model' }),
       );
 
       mockGenerateContent.mockRejectedValueOnce(new Error('Error'));
-      expect(await gemini.analyzeImageCaption(Buffer.from('test'), 'image/jpeg')).toBe('');
+      expect(await gemini.geminiEmbedding.analyzeImageCaption(Buffer.from('test'), 'image/jpeg')).toBe('');
     });
   });
 
@@ -340,10 +340,10 @@ describe('GeminiService Unit Tests', () => {
     it('should return generated text and throw on error', async () => {
       const gemini = getGeminiService();
       mockGenerateContent.mockResolvedValueOnce({ text: 'New prompt' });
-      expect(await gemini.generateEvolutionPrompt('logs')).toBe('New prompt');
+      expect(await gemini.geminiMemory.generateEvolutionPrompt('logs')).toBe('New prompt');
 
       mockGenerateContent.mockRejectedValueOnce(new Error('Error'));
-      await expect(gemini.generateEvolutionPrompt('logs')).rejects.toThrow('Error');
+      await expect(gemini.geminiMemory.generateEvolutionPrompt('logs')).rejects.toThrow('Error');
     });
   });
 
@@ -356,7 +356,7 @@ describe('GeminiService Unit Tests', () => {
       });
 
       mockGenerateContent.mockResolvedValueOnce({ text: '{"thought":"t2","reply":"Soliloquy post content 2"}' });
-      const res1 = await gemini.generateStructuredTimelinePost('sys', 'single prompt');
+      const res1 = await gemini.geminiDialogue.generateStructuredTimelinePost('sys', 'single prompt');
       expect(res1).toEqual({ thought: 't2', reply: 'Soliloquy post content 2' });
       expect(mockGenerateContent).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -394,7 +394,7 @@ describe('GeminiService Unit Tests', () => {
           text: '{"thought":"t3","reply":"Coffee morning","selectedIllustrationKey":"cand_2"}',
         });
 
-      const res2 = await gemini.generateStructuredTimelinePostWithIllustration(
+      const res2 = await gemini.geminiDialogue.generateStructuredTimelinePostWithIllustration(
         'sys',
         'morning prompt',
         lookup,
@@ -422,21 +422,21 @@ describe('GeminiService Unit Tests', () => {
           options: ['  A  ', 'OptionExceedingTwentyFiveChars123456', 'C', ''],
         }),
       });
-      const poll = await gemini.generateStructuredPollPost('sys', 'poll prompt');
+      const poll = await gemini.geminiDialogue.generateStructuredPollPost('sys', 'poll prompt');
       expect(poll.options).toHaveLength(3);
       expect(Array.from(poll.options[1])).toHaveLength(25);
 
       mockGenerateContent.mockResolvedValueOnce({
         text: JSON.stringify({ thought: 'short', reply: 'q', options: ['A', 'B'] }),
       });
-      await expect(gemini.generateStructuredPollPost('sys', 'poll prompt')).rejects.toThrow(
+      await expect(gemini.geminiDialogue.generateStructuredPollPost('sys', 'poll prompt')).rejects.toThrow(
         'fewer than 3 valid poll options',
       );
 
       mockGenerateContent.mockResolvedValueOnce({
         text: JSON.stringify({ thought: 'warm', replyBody: '  ありがとう！  ' }),
       });
-      const support = await gemini.generateStructuredSupportPost('sys', 'support prompt');
+      const support = await gemini.geminiDialogue.generateStructuredSupportPost('sys', 'support prompt');
       expect(support.replyBody).toBe('ありがとう！');
 
       mockGenerateContent.mockResolvedValueOnce({
@@ -448,17 +448,17 @@ describe('GeminiService Unit Tests', () => {
         }),
       });
       await expect(
-        gemini.generateStructuredNewsPost('sys', 'news prompt', ['Real Headline']),
+        gemini.geminiDialogue.generateStructuredNewsPost('sys', 'news prompt', ['Real Headline']),
       ).rejects.toThrow('outside candidateHeadlines');
     });
 
     it('should handle auditEvolutionPrompt pass/fail and fail closed when uninitialized', async () => {
       const gemini = getGeminiService();
       mockGenerateContent.mockResolvedValueOnce({ text: '{"pass":true}' });
-      expect(await gemini.auditEvolutionPrompt('cand', 'audit')).toEqual({ pass: true });
+      expect(await gemini.geminiMemory.auditEvolutionPrompt('cand', 'audit')).toEqual({ pass: true });
 
       mockGenerateContent.mockRejectedValueOnce(Object.assign(new Error('Rate limit'), { status: 429 }));
-      expect(await gemini.auditEvolutionPrompt('cand', 'audit')).toEqual({
+      expect(await gemini.geminiMemory.auditEvolutionPrompt('cand', 'audit')).toEqual({
         pass: false,
         reason: 'Audit API Error',
       });
@@ -466,13 +466,13 @@ describe('GeminiService Unit Tests', () => {
 
     it('should throw explicit error if prompt, selectedIllustrationKey, or reply is malformed, empty, or truncated', async () => {
       const gemini = getGeminiService();
-      await expect(gemini.generateStructuredNewsPost('sys', '', ['h1'])).rejects.toThrow('Prompt cannot be empty');
-      await expect(gemini.generateStructuredTimelinePost('sys', '')).rejects.toThrow('Prompt cannot be empty');
+      await expect(gemini.geminiDialogue.generateStructuredNewsPost('sys', '', ['h1'])).rejects.toThrow('Prompt cannot be empty');
+      await expect(gemini.geminiDialogue.generateStructuredTimelinePost('sys', '')).rejects.toThrow('Prompt cannot be empty');
 
       mockGenerateContent.mockResolvedValueOnce({
         text: '{"thought":"t","reply":""}',
       });
-      await expect(gemini.generateStructuredTimelinePost('sys', 'prompt')).rejects.toThrow('empty reply');
+      await expect(gemini.geminiDialogue.generateStructuredTimelinePost('sys', 'prompt')).rejects.toThrow('empty reply');
 
       mockGenerateContent
         .mockResolvedValueOnce({
@@ -490,7 +490,7 @@ describe('GeminiService Unit Tests', () => {
           text: '{"thought":"t","reply":"hello"}',
         });
       await expect(
-        gemini.generateStructuredTimelinePostWithIllustration(
+        gemini.geminiDialogue.generateStructuredTimelinePostWithIllustration(
           'sys',
           'prompt',
           jest.fn().mockResolvedValue([
@@ -503,7 +503,7 @@ describe('GeminiService Unit Tests', () => {
         text: '{"thought":"t","reply":"truncated',
         candidates: [{ finishReason: FinishReason.MAX_TOKENS }],
       });
-      await expect(gemini.generateStructuredTimelinePostWithIllustration('sys', 'prompt')).rejects.toThrow(
+      await expect(gemini.geminiDialogue.generateStructuredTimelinePostWithIllustration('sys', 'prompt')).rejects.toThrow(
         'finishReason=MAX_TOKENS',
       );
 
@@ -521,7 +521,7 @@ describe('GeminiService Unit Tests', () => {
         })
         .mockResolvedValueOnce({ text: '   ' });
       await expect(
-        gemini.generateStructuredTimelinePostWithIllustration('sys', 'prompt', jest.fn().mockResolvedValue([])),
+        gemini.geminiDialogue.generateStructuredTimelinePostWithIllustration('sys', 'prompt', jest.fn().mockResolvedValue([])),
       ).rejects.toThrow('empty response for structured timeline post with illustration');
 
       mockGenerateContent
@@ -538,7 +538,7 @@ describe('GeminiService Unit Tests', () => {
         })
         .mockResolvedValueOnce({ text: 'not json' });
       await expect(
-        gemini.generateStructuredTimelinePostWithIllustration('sys', 'prompt', jest.fn().mockResolvedValue([])),
+        gemini.geminiDialogue.generateStructuredTimelinePostWithIllustration('sys', 'prompt', jest.fn().mockResolvedValue([])),
       ).rejects.toThrow('malformed response schema for structured timeline post with illustration');
     });
 
@@ -552,7 +552,7 @@ describe('GeminiService Unit Tests', () => {
         }),
       });
       await expect(
-        gemini.generateStructuredNewsPost('sys', 'news prompt', ['Real Headline']),
+        gemini.geminiDialogue.generateStructuredNewsPost('sys', 'news prompt', ['Real Headline']),
       ).rejects.toThrow('empty reply');
 
       const lookupWithAsset = jest.fn().mockResolvedValue([
@@ -578,7 +578,7 @@ describe('GeminiService Unit Tests', () => {
           }),
         });
       await expect(
-        gemini.generateStructuredNewsPost('sys', 'news prompt', ['Real Headline'], lookupWithAsset),
+        gemini.geminiDialogue.generateStructuredNewsPost('sys', 'news prompt', ['Real Headline'], lookupWithAsset),
       ).rejects.toThrow('malformed response schema for structured news post');
 
       const lookup = jest.fn().mockResolvedValue([]);
@@ -591,7 +591,7 @@ describe('GeminiService Unit Tests', () => {
             selectedTitle: 'Real Headline',
           }),
         });
-      const recovered = await gemini.generateStructuredNewsPost(
+      const recovered = await gemini.geminiDialogue.generateStructuredNewsPost(
         'sys',
         'news prompt',
         ['Real Headline'],
@@ -625,7 +625,7 @@ describe('GeminiService Unit Tests', () => {
           text: '{"thought":"t","reply":"Safe reply","selectedIllustrationKey":"cand_1"}',
         });
 
-      const res = await gemini.generateStructuredTimelinePostWithIllustration('sys', 'prompt', lookup);
+      const res = await gemini.geminiDialogue.generateStructuredTimelinePostWithIllustration('sys', 'prompt', lookup);
       expect(res.matchedIllustration?.id).toBe('img_inj');
       const sentToolStep = mockGenerateContent.mock.calls[1][0].contents;
       const fnResp = sentToolStep[sentToolStep.length - 1].parts[0].functionResponse.response;
@@ -653,7 +653,7 @@ describe('GeminiService Unit Tests', () => {
           candidates: [{ finishReason: FinishReason.MAX_TOKENS }],
         });
       await expect(
-        gemini.generateStructuredTimelinePostWithIllustration('sys', 'prompt', lookup),
+        gemini.geminiDialogue.generateStructuredTimelinePostWithIllustration('sys', 'prompt', lookup),
       ).rejects.toThrow('after tool execution (finishReason=MAX_TOKENS)');
     });
 
@@ -678,7 +678,7 @@ describe('GeminiService Unit Tests', () => {
           text: '{"thought":"t","reply":"Nice coffee","selectedIllustrationKey":"cand_99"}',
         });
 
-      const res = await gemini.generateStructuredTimelinePostWithIllustration('sys', 'prompt', lookup);
+      const res = await gemini.geminiDialogue.generateStructuredTimelinePostWithIllustration('sys', 'prompt', lookup);
       expect(res).toEqual({ thought: 't', reply: 'Nice coffee' });
       expect(res.matchedIllustration).toBeUndefined();
     });
@@ -717,7 +717,7 @@ describe('GeminiService Unit Tests', () => {
           }),
         });
 
-      const res = await gemini.generateStructuredReply({
+      const res = await gemini.geminiDialogue.generateStructuredReply({
         systemInstruction: 'System',
         history: [],
         userInput: '疲れた',
@@ -755,7 +755,7 @@ describe('GeminiService Unit Tests', () => {
             reply: 'Love the vibe!',
           }),
         });
-      const withoutSummary = await gemini.generateStructuredReply({
+      const withoutSummary = await gemini.geminiDialogue.generateStructuredReply({
         systemInstruction: 'System',
         history: [],
         userInput: 'Look',
@@ -812,7 +812,7 @@ describe('GeminiService Unit Tests', () => {
           }),
         });
 
-      const res = await gemini.generateStructuredReply({
+      const res = await gemini.geminiDialogue.generateStructuredReply({
         systemInstruction: 'System',
         history: [],
         userInput: 'Quantum news?',
@@ -847,7 +847,7 @@ describe('GeminiService Unit Tests', () => {
           }),
         });
 
-      const withoutIllus = await gemini.generateStructuredReply({
+      const withoutIllus = await gemini.geminiDialogue.generateStructuredReply({
         systemInstruction: 'System',
         history: [],
         userInput: 'Latest news?',
@@ -878,7 +878,7 @@ describe('GeminiService Unit Tests', () => {
           }),
         });
       await expect(
-        gemini.generateStructuredReply({
+        gemini.geminiDialogue.generateStructuredReply({
           systemInstruction: 'System',
           history: [],
           userInput: 'Hello',
@@ -916,7 +916,7 @@ describe('GeminiService Unit Tests', () => {
           }),
         });
 
-      const res = await gemini.generateStructuredReply({
+      const res = await gemini.geminiDialogue.generateStructuredReply({
         systemInstruction: 'System',
         history: [],
         userInput: '量子コンピュータの最新動向教えて',
@@ -960,7 +960,7 @@ describe('GeminiService Unit Tests', () => {
           }),
         });
 
-      const res = await gemini.generateStructuredReply({
+      const res = await gemini.geminiDialogue.generateStructuredReply({
         systemInstruction: 'System',
         history: [],
         userInput: 'Weather in Tokyo?',
@@ -984,7 +984,7 @@ describe('GeminiService Unit Tests', () => {
         });
 
       await expect(
-        gemini.generateStructuredReply({
+        gemini.geminiDialogue.generateStructuredReply({
           systemInstruction: 'System',
           history: [],
           userInput: 'Hello',
@@ -1007,7 +1007,7 @@ describe('GeminiService Unit Tests', () => {
           }),
         });
 
-      const res = await gemini.generateStructuredReply({
+      const res = await gemini.geminiDialogue.generateStructuredReply({
         systemInstruction: 'System',
         history: [],
         userInput: '   ',
@@ -1029,7 +1029,7 @@ describe('GeminiService Unit Tests', () => {
           text: JSON.stringify({ detectedLanguage: 'en', thought: 'fixed', reply: 'Hello there!' }),
         });
 
-      const res = await gemini.generateStructuredReply({
+      const res = await gemini.geminiDialogue.generateStructuredReply({
         systemInstruction: 'System',
         history: [],
         userInput: 'Hello',
@@ -1046,7 +1046,7 @@ describe('GeminiService Unit Tests', () => {
         .mockResolvedValueOnce({ text: 'NO_TOOL' })
         .mockResolvedValueOnce({ text: '' });
       await expect(
-        gemini.generateStructuredReply({
+        gemini.geminiDialogue.generateStructuredReply({
           systemInstruction: 'System',
           history: [],
           userInput: 'Hello',
@@ -1059,7 +1059,7 @@ describe('GeminiService Unit Tests', () => {
         .mockResolvedValueOnce({ text: 'NO_TOOL' })
         .mockResolvedValueOnce({ text: '{"detectedLanguage":"ja","thought":"t","reply":"   "}' });
       await expect(
-        gemini.generateStructuredReply({
+        gemini.geminiDialogue.generateStructuredReply({
           systemInstruction: 'System',
           history: [],
           userInput: 'Hello',
@@ -1071,7 +1071,7 @@ describe('GeminiService Unit Tests', () => {
         .mockResolvedValueOnce({ text: 'NO_TOOL' })
         .mockResolvedValueOnce({ text: '{"detectedLanguage":"ja","thought":"t","reply":"ok","imageSummary":"   "}' });
       await expect(
-        gemini.generateStructuredReply({
+        gemini.geminiDialogue.generateStructuredReply({
           systemInstruction: 'System',
           history: [],
           userInput: 'Look at this photo',
@@ -1096,7 +1096,7 @@ describe('GeminiService Unit Tests', () => {
         { role: 'model' as const, content: 'AI reply no thought' },
       ];
 
-      const res = await gemini.generateStructuredReply({
+      const res = await gemini.geminiDialogue.generateStructuredReply({
         systemInstruction: 'System',
         history,
         userInput: 'Hello',
@@ -1113,7 +1113,7 @@ describe('GeminiService Unit Tests', () => {
         .mockResolvedValueOnce({
           text: JSON.stringify({ detectedLanguage: 'de', thought: 'Gedanke', reply: 'Hallo!' }),
         });
-      const resEn = await gemini.generateStructuredReply({
+      const resEn = await gemini.geminiDialogue.generateStructuredReply({
         systemInstruction: 'System',
         history,
         userInput: 'Hallo',
@@ -1135,7 +1135,7 @@ describe('GeminiService Unit Tests', () => {
       );
 
       await expect(
-        gemini.generateStructuredReply({
+        gemini.geminiDialogue.generateStructuredReply({
           systemInstruction: 'System',
           history: [],
           userInput: 'Hello',
@@ -1150,11 +1150,11 @@ describe('GeminiService Unit Tests', () => {
       mockGenerateContent.mockRejectedValueOnce(
         Object.assign(new Error('Resource exhausted'), { status: 429 }),
       );
-      await expect(gemini.generateTimelineSummary(['post'])).rejects.toBeInstanceOf(UpstreamApiError);
+      await expect(gemini.geminiMemory.generateTimelineSummary(['post'])).rejects.toBeInstanceOf(UpstreamApiError);
     });
 
     it('should throw explicit error for core generation operations when API key is missing', async () => {
-      const gemini = new GeminiService({
+      const gemini = createGeminiServices({
         model: 'm',
         embeddingModel: 'e',
         visionModel: 'v',
@@ -1163,41 +1163,41 @@ describe('GeminiService Unit Tests', () => {
       });
 
       await expect(
-        gemini.generateStructuredReply({
+        gemini.geminiDialogue.generateStructuredReply({
           systemInstruction: 'sys',
           history: [],
           userInput: 'test',
           promptLang: 'ja',
         }),
       ).rejects.toThrow('Gemini API client not initialized');
-      await expect(gemini.generateDreaming('sys', [], {})).rejects.toThrow(
+      await expect(gemini.geminiMemory.generateDreaming('sys', [], {})).rejects.toThrow(
         'Gemini API client not initialized',
       );
-      expect(await gemini.generateEvolutionPrompt('logs')).toBe('');
-      expect(await gemini.auditEvolutionPrompt('cand', 'audit')).toEqual({
+      expect(await gemini.geminiMemory.generateEvolutionPrompt('logs')).toBe('');
+      expect(await gemini.geminiMemory.auditEvolutionPrompt('cand', 'audit')).toEqual({
         pass: false,
         reason: 'Gemini API client not initialized',
       });
-      expect(await gemini.analyzeUserProfile('desc')).toEqual({});
-      await expect(gemini.generateStructuredNewsPost('sys', 'prompt', ['news'])).rejects.toThrow(
+      expect(await gemini.geminiMemory.analyzeUserProfile('desc')).toEqual({});
+      await expect(gemini.geminiDialogue.generateStructuredNewsPost('sys', 'prompt', ['news'])).rejects.toThrow(
         'Gemini API client not initialized',
       );
-      await expect(gemini.generateStructuredPollPost('sys', 'poll')).rejects.toThrow(
+      await expect(gemini.geminiDialogue.generateStructuredPollPost('sys', 'poll')).rejects.toThrow(
         'Gemini API client not initialized',
       );
-      await expect(gemini.generateStructuredSupportPost('sys', 'support')).rejects.toThrow(
+      await expect(gemini.geminiDialogue.generateStructuredSupportPost('sys', 'support')).rejects.toThrow(
         'Gemini API client not initialized',
       );
-      await expect(gemini.generateStructuredTimelinePost('sys', 'soliloquy')).rejects.toThrow(
+      await expect(gemini.geminiDialogue.generateStructuredTimelinePost('sys', 'soliloquy')).rejects.toThrow(
         'Gemini API client not initialized',
       );
-      await expect(gemini.generateStructuredTimelinePostWithIllustration('sys', 'soliloquy')).rejects.toThrow(
+      await expect(gemini.geminiDialogue.generateStructuredTimelinePostWithIllustration('sys', 'soliloquy')).rejects.toThrow(
         'Gemini API client not initialized',
       );
-      await expect(gemini.generateTimelineSummary(['post'])).rejects.toThrow(
+      await expect(gemini.geminiMemory.generateTimelineSummary(['post'])).rejects.toThrow(
         'Gemini API client not initialized',
       );
-      expect(await gemini.generateEmbedding('test')).toEqual([]);
+      expect(await gemini.geminiEmbedding.generateEmbedding('test')).toEqual([]);
     });
   });
 });

@@ -2,7 +2,7 @@ import request from 'supertest';
 import express from 'express';
 import { createWorkerRoutes } from '../../src/routes/workerRoutes';
 import { AppDependencies, IXApiService } from '../../src/types';
-import config from '../../src/config';
+import config, { type BotRuntimeConfig } from '../../src/config';
 
 describe('Worker Routes - Tweets Management', () => {
     let app: express.Application;
@@ -16,19 +16,29 @@ describe('Worker Routes - Tweets Management', () => {
         };
         mockDeps = {
             xApi: mockXApi as unknown as IXApiService,
-            firestore: {} as any,
-            gemini: {} as any,
+            userRepo: {} as any,
+            timelineRepo: {} as any,
+            assetRepo: {} as any,
+            socialRepo: {} as any,
+            supportRepo: {} as any,
+            geminiDialogue: {} as any,
+            geminiMemory: {} as any,
+            geminiEmbedding: {} as any,
             persona: {} as any,
             tasks: {} as any,
             storage: {} as any,
         };
 
-        config.batchSecret = 'test-secret';
-        config.gcp.workerUrl = undefined; // Secret-only mode for unit tests
+        // Secret-only mode for unit tests: explicit runtime config, never mutating the global singleton.
+        const runtimeConfig: BotRuntimeConfig = {
+            ...config,
+            batchSecret: 'test-secret',
+            gcp: { ...config.gcp, workerUrl: undefined },
+        };
 
         app = express();
         app.use(express.json());
-        app.use('/worker', createWorkerRoutes(mockDeps));
+        app.use('/worker', createWorkerRoutes(mockDeps, runtimeConfig));
     });
 
     it('DELETE /worker/tweets/:id should successfully delete a tweet when authenticated', async () => {

@@ -19,7 +19,7 @@ describe('SelfReflection Feature Tests', () => {
 
   describe('SelfReflectionUseCase', () => {
     it('should skip summarization when no recent timeline posts are found', async () => {
-      deps.firestore.getRecentTimelinePosts.mockResolvedValue([]);
+      deps.timelineRepo.getRecentTimelinePosts.mockResolvedValue([]);
 
       const useCase = new SelfReflectionUseCase(deps, { postLimit: 20 });
       const result = await useCase.execute();
@@ -27,17 +27,17 @@ describe('SelfReflection Feature Tests', () => {
       expect(result.status).toBe('skipped');
       expect(result.reason).toBe('no_recent_activities');
       expect(result.postsCount).toBe(0);
-      expect(deps.gemini.generateTimelineSummary).not.toHaveBeenCalled();
-      expect(deps.firestore.saveTimelineSummary).not.toHaveBeenCalled();
+      expect(deps.geminiMemory.generateTimelineSummary).not.toHaveBeenCalled();
+      expect(deps.timelineRepo.saveTimelineSummary).not.toHaveBeenCalled();
     });
 
     it('should generate timeline summary, format prompt with previous summary and posts, and persist to firestore', async () => {
-      deps.firestore.getRecentTimelinePosts.mockResolvedValue([
+      deps.timelineRepo.getRecentTimelinePosts.mockResolvedValue([
         { text: '最新の秋スイーツをチェックしたよ！', thought: '美味しそうだったな' },
         { text: '今日もお疲れ様〜！' },
       ]);
-      deps.firestore.getTimelineSummary.mockResolvedValue('以前のタイムライン要約');
-      deps.gemini.generateTimelineSummary.mockResolvedValue('新しく生成された客観的要約テキスト');
+      deps.timelineRepo.getTimelineSummary.mockResolvedValue('以前のタイムライン要約');
+      deps.geminiMemory.generateTimelineSummary.mockResolvedValue('新しく生成された客観的要約テキスト');
 
       const useCase = new SelfReflectionUseCase(deps);
       const result = await useCase.execute();
@@ -47,59 +47,59 @@ describe('SelfReflection Feature Tests', () => {
       expect(result.previousSummary).toBe('以前のタイムライン要約');
       expect(result.postsCount).toBe(2);
 
-      expect(deps.gemini.generateTimelineSummary).toHaveBeenCalledWith(
+      expect(deps.geminiMemory.generateTimelineSummary).toHaveBeenCalledWith(
         expect.stringContaining('【過去の要約】\n以前のタイムライン要約'),
         expect.any(String),
       );
-      expect(deps.gemini.generateTimelineSummary).toHaveBeenCalledWith(
+      expect(deps.geminiMemory.generateTimelineSummary).toHaveBeenCalledWith(
         expect.stringContaining('[1] 最新の秋スイーツをチェックしたよ！ (内心: 美味しそうだったな)'),
         expect.any(String),
       );
-      expect(deps.gemini.generateTimelineSummary).toHaveBeenCalledWith(
+      expect(deps.geminiMemory.generateTimelineSummary).toHaveBeenCalledWith(
         expect.stringContaining('[2] 今日もお疲れ様〜！'),
         expect.any(String),
       );
-      expect(deps.firestore.saveTimelineSummary).toHaveBeenCalledWith('新しく生成された客観的要約テキスト');
+      expect(deps.timelineRepo.saveTimelineSummary).toHaveBeenCalledWith('新しく生成された客観的要約テキスト');
     });
 
     it('should handle missing previous summary with default indicator', async () => {
-      deps.firestore.getRecentTimelinePosts.mockResolvedValue([{ text: '初ツイート' }]);
-      deps.firestore.getTimelineSummary.mockResolvedValue('');
-      deps.gemini.generateTimelineSummary.mockResolvedValue('初回の要約');
+      deps.timelineRepo.getRecentTimelinePosts.mockResolvedValue([{ text: '初ツイート' }]);
+      deps.timelineRepo.getTimelineSummary.mockResolvedValue('');
+      deps.geminiMemory.generateTimelineSummary.mockResolvedValue('初回の要約');
 
       const useCase = new SelfReflectionUseCase(deps);
       const result = await useCase.execute();
 
       expect(result.status).toBe('success');
-      expect(deps.gemini.generateTimelineSummary).toHaveBeenCalledWith(
+      expect(deps.geminiMemory.generateTimelineSummary).toHaveBeenCalledWith(
         expect.stringContaining('（まだ要約なし）'),
         expect.any(String),
       );
-      expect(deps.firestore.saveTimelineSummary).toHaveBeenCalledWith('初回の要約');
+      expect(deps.timelineRepo.saveTimelineSummary).toHaveBeenCalledWith('初回の要約');
     });
 
     it('should throw error and NOT call saveTimelineSummary if Gemini returns empty string', async () => {
-      deps.firestore.getRecentTimelinePosts.mockResolvedValue([{ text: 'ツイート' }]);
-      deps.firestore.getTimelineSummary.mockResolvedValue('既存の要約');
-      deps.gemini.generateTimelineSummary.mockResolvedValue('   ');
+      deps.timelineRepo.getRecentTimelinePosts.mockResolvedValue([{ text: 'ツイート' }]);
+      deps.timelineRepo.getTimelineSummary.mockResolvedValue('既存の要約');
+      deps.geminiMemory.generateTimelineSummary.mockResolvedValue('   ');
 
       const useCase = new SelfReflectionUseCase(deps);
       await expect(useCase.execute()).rejects.toThrow(
         '[SelfReflectionUseCase] Generated summary was empty.',
       );
 
-      expect(deps.firestore.saveTimelineSummary).not.toHaveBeenCalled();
+      expect(deps.timelineRepo.saveTimelineSummary).not.toHaveBeenCalled();
     });
 
     it('should throw error and NOT call saveTimelineSummary if Gemini throws an error (e.g. 429 quota)', async () => {
-      deps.firestore.getRecentTimelinePosts.mockResolvedValue([{ text: 'ツイート' }]);
-      deps.firestore.getTimelineSummary.mockResolvedValue('既存の要約');
-      deps.gemini.generateTimelineSummary.mockRejectedValue(new Error('429 Quota Exceeded'));
+      deps.timelineRepo.getRecentTimelinePosts.mockResolvedValue([{ text: 'ツイート' }]);
+      deps.timelineRepo.getTimelineSummary.mockResolvedValue('既存の要約');
+      deps.geminiMemory.generateTimelineSummary.mockRejectedValue(new Error('429 Quota Exceeded'));
 
       const useCase = new SelfReflectionUseCase(deps);
       await expect(useCase.execute()).rejects.toThrow('429 Quota Exceeded');
 
-      expect(deps.firestore.saveTimelineSummary).not.toHaveBeenCalled();
+      expect(deps.timelineRepo.saveTimelineSummary).not.toHaveBeenCalled();
     });
   });
 

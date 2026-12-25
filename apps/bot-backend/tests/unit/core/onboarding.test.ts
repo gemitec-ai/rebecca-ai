@@ -26,7 +26,7 @@ describe('Stealth Onboarding Batch', () => {
             ]
         });
 
-        deps.firestore.hasProcessedFollower.mockImplementation(async (id: string) => {
+        deps.socialRepo.hasProcessedFollower.mockImplementation(async (id: string) => {
             return id === 'user2';
         });
 
@@ -39,15 +39,15 @@ describe('Stealth Onboarding Batch', () => {
         expect(result.status).toBe('success');
         expect(result.processed).toBe(1);
 
-        expect(deps.firestore.hasProcessedFollower).toHaveBeenCalledTimes(2);
+        expect(deps.socialRepo.hasProcessedFollower).toHaveBeenCalledTimes(2);
         
         // user1 should be added and marked
         expect(deps.xApi.addListMember).toHaveBeenCalledWith('list_abc', 'user1');
-        expect(deps.firestore.markFollowerProcessed).toHaveBeenCalledWith('user1', 'ADDED');
+        expect(deps.socialRepo.markFollowerProcessed).toHaveBeenCalledWith('user1', 'ADDED');
         
         // user2 should be skipped
         expect(deps.xApi.addListMember).not.toHaveBeenCalledWith('list_abc', 'user2');
-        expect(deps.firestore.markFollowerProcessed).not.toHaveBeenCalledWith('user2', 'ADDED');
+        expect(deps.socialRepo.markFollowerProcessed).not.toHaveBeenCalledWith('user2', 'ADDED');
     });
 
     it('should skip adding follower to list if follower is blocked by admin', async () => {
@@ -56,15 +56,15 @@ describe('Stealth Onboarding Batch', () => {
                 { id: 'blocked_user', username: 'badactor' }
             ]
         });
-        deps.firestore.hasProcessedFollower.mockResolvedValue(false);
-        deps.firestore.getUserDoc.mockResolvedValue({ status: 'BLOCKED' });
+        deps.socialRepo.hasProcessedFollower.mockResolvedValue(false);
+        deps.userRepo.getUserDoc.mockResolvedValue({ status: 'BLOCKED' });
 
         const result = await new StealthOnboardingUseCase(deps, testConfig).execute();
 
         expect(result.status).toBe('success');
         expect(result.processed).toBe(0);
         expect(deps.xApi.addListMember).not.toHaveBeenCalled();
-        expect(deps.firestore.markFollowerProcessed).toHaveBeenCalledWith('blocked_user', 'REJECTED');
+        expect(deps.socialRepo.markFollowerProcessed).toHaveBeenCalledWith('blocked_user', 'REJECTED');
     });
 
     it('should return successfully with 0 processed if there are no followers', async () => {
@@ -88,11 +88,11 @@ describe('Stealth Onboarding Batch', () => {
                 { id: 'user_blocked', username: 'mallory' },
             ],
         });
-        deps.firestore.hasProcessedFollower.mockResolvedValue(false);
-        deps.firestore.getUserDoc.mockImplementation(async (id: string) =>
+        deps.socialRepo.hasProcessedFollower.mockResolvedValue(false);
+        deps.userRepo.getUserDoc.mockImplementation(async (id: string) =>
             id === 'user_blocked' ? { status: 'BLOCKED' } : { status: 'ACTIVE' },
         );
-        deps.firestore.getProcessedFollowersCount.mockResolvedValue(42);
+        deps.socialRepo.getProcessedFollowersCount.mockResolvedValue(42);
 
         const result = await new StealthOnboardingUseCase(deps, {
             ...testConfig,
@@ -101,18 +101,18 @@ describe('Stealth Onboarding Batch', () => {
 
         expect(result.status).toBe('success');
         expect(result.processed).toBe(1);
-        expect(deps.firestore.getFailedFollowers).not.toHaveBeenCalled();
+        expect(deps.socialRepo.getFailedFollowers).not.toHaveBeenCalled();
         expect(deps.xApi.addListMember).not.toHaveBeenCalled();
-        expect(deps.firestore.markFollowerProcessed).toHaveBeenCalledWith('user_new', 'SKIPPED');
-        expect(deps.firestore.markFollowerProcessed).toHaveBeenCalledWith('user_blocked', 'REJECTED');
-        expect(deps.firestore.updateTotalFollowers).toHaveBeenCalledWith(42);
+        expect(deps.socialRepo.markFollowerProcessed).toHaveBeenCalledWith('user_new', 'SKIPPED');
+        expect(deps.socialRepo.markFollowerProcessed).toHaveBeenCalledWith('user_blocked', 'REJECTED');
+        expect(deps.socialRepo.updateTotalFollowers).toHaveBeenCalledWith(42);
     });
 
     it('should also treat blank targetListId as optional and skip list API calls', async () => {
         deps.xApi.getFollowers.mockResolvedValue({
             data: [{ id: 'user_blank_cfg', username: 'bob' }],
         });
-        deps.firestore.hasProcessedFollower.mockResolvedValue(false);
+        deps.socialRepo.hasProcessedFollower.mockResolvedValue(false);
 
         const result = await new StealthOnboardingUseCase(deps, {
             ...testConfig,
@@ -121,20 +121,20 @@ describe('Stealth Onboarding Batch', () => {
 
         expect(result.status).toBe('success');
         expect(result.processed).toBe(1);
-        expect(deps.firestore.getFailedFollowers).not.toHaveBeenCalled();
+        expect(deps.socialRepo.getFailedFollowers).not.toHaveBeenCalled();
         expect(deps.xApi.addListMember).not.toHaveBeenCalled();
-        expect(deps.firestore.markFollowerProcessed).toHaveBeenCalledWith('user_blank_cfg', 'SKIPPED');
+        expect(deps.socialRepo.markFollowerProcessed).toHaveBeenCalledWith('user_blank_cfg', 'SKIPPED');
     });
 
     it('should mark follower as FAILED if addListMember fails', async () => {
         deps.xApi.getFollowers.mockResolvedValue({ data: [{ id: 'user3', username: 'smith' }] });
-        deps.firestore.hasProcessedFollower.mockResolvedValue(false);
+        deps.socialRepo.hasProcessedFollower.mockResolvedValue(false);
         deps.xApi.addListMember.mockResolvedValue(false); // fails!
 
         const result = await new StealthOnboardingUseCase(deps, testConfig).execute();
 
         expect(result.processed).toBe(0);
-        expect(deps.firestore.markFollowerProcessed).toHaveBeenCalledWith('user3', 'FAILED');
+        expect(deps.socialRepo.markFollowerProcessed).toHaveBeenCalledWith('user3', 'FAILED');
     });
 
     it('should paginate with nextToken, skip processed followers in mixed batch, and stop when an entire batch is already processed', async () => {
@@ -155,11 +155,11 @@ describe('Stealth Onboarding Batch', () => {
             meta: { nextToken: 'should_not_reach_token' }
         });
 
-        deps.firestore.hasProcessedFollower.mockImplementation(async (id: string) => {
+        deps.socialRepo.hasProcessedFollower.mockImplementation(async (id: string) => {
             return id !== 'user_p1_new';
         });
         deps.xApi.addListMember.mockResolvedValue(true);
-        deps.firestore.getProcessedFollowersCount.mockResolvedValue(10);
+        deps.socialRepo.getProcessedFollowersCount.mockResolvedValue(10);
 
         const result = await new StealthOnboardingUseCase(deps, testConfig).execute();
 
@@ -168,8 +168,8 @@ describe('Stealth Onboarding Batch', () => {
         expect(deps.xApi.getFollowers).toHaveBeenCalledTimes(2);
         expect(deps.xApi.getFollowers).toHaveBeenNthCalledWith(2, '123', 'next_page_token', 10);
         expect(deps.xApi.addListMember).toHaveBeenCalledWith('list_abc', 'user_p1_new');
-        expect(deps.firestore.markFollowerProcessed).toHaveBeenCalledWith('user_p1_new', 'ADDED');
-        expect(deps.firestore.updateTotalFollowers).toHaveBeenCalledWith(10);
+        expect(deps.socialRepo.markFollowerProcessed).toHaveBeenCalledWith('user_p1_new', 'ADDED');
+        expect(deps.socialRepo.updateTotalFollowers).toHaveBeenCalledWith(10);
     });
 
     it('should mark follower as REJECTED when addListMember throws 403 Forbidden', async () => {
@@ -180,7 +180,7 @@ describe('Stealth Onboarding Batch', () => {
             ]
         });
 
-        deps.firestore.hasProcessedFollower.mockResolvedValue(false);
+        deps.socialRepo.hasProcessedFollower.mockResolvedValue(false);
         deps.xApi.addListMember.mockImplementation(async (_listId: string, userId: string) => {
             if (userId === 'user_403') {
                 throw new UpstreamApiError('You are not allowed to add members to this List.', 403);
@@ -192,8 +192,8 @@ describe('Stealth Onboarding Batch', () => {
 
         expect(result.status).toBe('success');
         expect(result.processed).toBe(1); // user_ok succeeded
-        expect(deps.firestore.markFollowerProcessed).toHaveBeenCalledWith('user_403', 'REJECTED');
-        expect(deps.firestore.markFollowerProcessed).toHaveBeenCalledWith('user_ok', 'ADDED');
+        expect(deps.socialRepo.markFollowerProcessed).toHaveBeenCalledWith('user_403', 'REJECTED');
+        expect(deps.socialRepo.markFollowerProcessed).toHaveBeenCalledWith('user_ok', 'ADDED');
     });
 
     it('should mark follower as FAILED when addListMember throws a transient error (e.g. 429)', async () => {
@@ -203,18 +203,18 @@ describe('Stealth Onboarding Batch', () => {
             ]
         });
 
-        deps.firestore.hasProcessedFollower.mockResolvedValue(false);
+        deps.socialRepo.hasProcessedFollower.mockResolvedValue(false);
         deps.xApi.addListMember.mockRejectedValue(new UpstreamApiError('Too Many Requests', 429));
 
         const result = await new StealthOnboardingUseCase(deps, testConfig).execute();
 
         expect(result.status).toBe('success');
         expect(result.processed).toBe(0);
-        expect(deps.firestore.markFollowerProcessed).toHaveBeenCalledWith('user_429', 'FAILED');
+        expect(deps.socialRepo.markFollowerProcessed).toHaveBeenCalledWith('user_429', 'FAILED');
     });
 
     it('should execute self-healing retries for previously FAILED followers at start of batch', async () => {
-        deps.firestore.getFailedFollowers.mockResolvedValueOnce([
+        deps.socialRepo.getFailedFollowers.mockResolvedValueOnce([
             { userId: 'failed_retry_ok', timestamp: '2026-09-01T00:00:00Z', listStatus: 'FAILED' },
             { userId: 'failed_retry_403', timestamp: '2026-09-01T00:00:00Z', listStatus: 'FAILED' }
         ]);
@@ -232,8 +232,8 @@ describe('Stealth Onboarding Batch', () => {
 
         expect(result.status).toBe('success');
         expect(result.processed).toBe(1); // 1 retried user succeeded
-        expect(deps.firestore.updateFollowerListStatus).toHaveBeenCalledWith('failed_retry_ok', 'ADDED');
-        expect(deps.firestore.updateFollowerListStatus).toHaveBeenCalledWith('failed_retry_403', 'REJECTED');
+        expect(deps.socialRepo.updateFollowerListStatus).toHaveBeenCalledWith('failed_retry_ok', 'ADDED');
+        expect(deps.socialRepo.updateFollowerListStatus).toHaveBeenCalledWith('failed_retry_403', 'REJECTED');
     });
 
     it('should enforce hard limit when total fetched followers reach maxResults', async () => {
@@ -244,7 +244,7 @@ describe('Stealth Onboarding Batch', () => {
         deps.xApi.getFollowers.mockResolvedValueOnce({ data: page1Data, meta: { nextToken: 'token_2' } });
         deps.xApi.getFollowers.mockResolvedValueOnce({ data: page2Data, meta: { nextToken: 'token_3' } });
 
-        deps.firestore.hasProcessedFollower.mockResolvedValue(false);
+        deps.socialRepo.hasProcessedFollower.mockResolvedValue(false);
         deps.xApi.addListMember.mockResolvedValue(true);
 
         const result = await new StealthOnboardingUseCase(deps, {
@@ -266,8 +266,8 @@ describe('Stealth Onboarding Batch', () => {
             })
             .mockRejectedValueOnce(new UpstreamApiError('Too Many Requests', 429));
 
-        deps.firestore.hasProcessedFollower.mockResolvedValue(false);
-        deps.firestore.getProcessedFollowersCount.mockResolvedValue(20);
+        deps.socialRepo.hasProcessedFollower.mockResolvedValue(false);
+        deps.socialRepo.getProcessedFollowersCount.mockResolvedValue(20);
 
         const result = await new StealthOnboardingUseCase(deps, {
             ...testConfig,
@@ -276,8 +276,8 @@ describe('Stealth Onboarding Batch', () => {
 
         expect(result.status).toBe('success');
         expect(result.processed).toBe(1);
-        expect(deps.firestore.markFollowerProcessed).toHaveBeenCalledWith('user_p1_1', 'SKIPPED');
-        expect(deps.firestore.updateTotalFollowers).toHaveBeenCalledWith(20);
+        expect(deps.socialRepo.markFollowerProcessed).toHaveBeenCalledWith('user_p1_1', 'SKIPPED');
+        expect(deps.socialRepo.updateTotalFollowers).toHaveBeenCalledWith(20);
     });
 
     it('should throw error if underlying api throws', async () => {

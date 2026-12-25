@@ -2,6 +2,7 @@ import { Injectable, signal, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { SystemSettings } from '@rebecca/types';
 import { environment } from '../../../environments/environment';
+import { FrontendLoggerService } from './frontend-logger.service';
 
 /**
  * Service for managing application-wide settings, such as language and timezone.
@@ -13,6 +14,7 @@ import { environment } from '../../../environments/environment';
 })
 export class SettingsService {
   private http = inject(HttpClient);
+  private readonly logger = inject(FrontendLoggerService);
   private baseUrl = environment.apiUrl;
 
   private readonly LANG_KEY = 'rebecca_lang';
@@ -92,7 +94,7 @@ export class SettingsService {
     localStorage.setItem(this.LANG_KEY, lang);
     this.selectedLang.set(lang);
     this.http.patch(`${this.baseUrl}/settings`, { language: lang }).subscribe({
-      error: (e) => console.warn('Could not sync language to backend', e)
+      error: (e) => this.logger.warn('SettingsService', 'Could not sync language to backend', e)
     });
   }
 
@@ -105,7 +107,7 @@ export class SettingsService {
     localStorage.setItem(this.TZ_KEY, tz);
     this.selectedTz.set(tz);
     this.http.patch(`${this.baseUrl}/settings`, { timezone: tz }).subscribe({
-      error: (e) => console.warn('Could not sync timezone to backend', e)
+      error: (e) => this.logger.warn('SettingsService', 'Could not sync timezone to backend', e)
     });
   }
 
@@ -144,7 +146,7 @@ export class SettingsService {
       
       return `${partMap.get('year')}/${partMap.get('month')}/${partMap.get('day')} ${partMap.get('hour')}:${partMap.get('minute')}:${partMap.get('second')}`;
     } catch (e) {
-      console.error('Error formatting date in timezone', e);
+      this.logger.error('SettingsService', 'Error formatting date in timezone', e);
       return typeof dateInput === 'string' ? dateInput : 'Invalid Date';
     }
   }

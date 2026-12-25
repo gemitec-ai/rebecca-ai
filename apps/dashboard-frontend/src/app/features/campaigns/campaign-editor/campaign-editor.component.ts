@@ -14,6 +14,7 @@ import { CAMPAIGNS_REPOSITORY } from '../../../core/ports/campaigns.repository';
 import { ToastService } from '../../../shared/services/toast.service';
 import { TranslationService } from '../../../core/services/translation.service';
 import { ConfigService } from '../../../core/services/config.service';
+import { FrontendLoggerService } from '../../../core/services/frontend-logger.service';
 import { ItinerarySlotCardComponent } from '../../../shared/components/molecules/itinerary-slot-card/itinerary-slot-card.component';
 import { TranslatePipe } from '../../../shared/pipes/translate.pipe';
 import { LightboxComponent } from '../../../shared/components/organisms/lightbox/lightbox.component';
@@ -53,6 +54,7 @@ export class CampaignEditorComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly toastService = inject(ToastService);
   private readonly translation = inject(TranslationService);
+  private readonly logger = inject(FrontendLoggerService);
   private readonly configService = inject(ConfigService);
   private readonly cdr = inject(ChangeDetectorRef);
 
@@ -176,7 +178,7 @@ export class CampaignEditorComponent implements OnInit {
         this.cdr.markForCheck();
       },
       error: (err) => {
-        console.error('[CampaignEditor] Failed to load campaign:', err);
+        this.logger.error('CampaignEditor', 'Failed to load campaign', err);
         this.toastService.show(this.translation.t('toast.campaign_load_failed'), 'error');
         this.isLoading.set(false);
         this.cdr.markForCheck();
@@ -423,7 +425,7 @@ export class CampaignEditorComponent implements OnInit {
         this.cdr.detectChanges();
       },
       error: (err) => {
-        console.error('[CampaignEditor] Slot upload failed:', err);
+        this.logger.error('CampaignEditor', 'Slot upload failed', err);
         this.toastService.show(this.translation.t('toast.campaign_slot_image_upload_failed'), 'error');
         this.cdr.detectChanges();
       },
@@ -450,7 +452,7 @@ export class CampaignEditorComponent implements OnInit {
         this.cdr.detectChanges();
       },
       error: (err) => {
-        console.error('[CampaignEditor] Slot delete failed:', err);
+        this.logger.error('CampaignEditor', 'Slot delete failed', err);
         this.toastService.show(this.translation.t('toast.campaign_slot_image_delete_failed'), 'error');
         // Rollback: ensure slot card retains original mediaUrl on failure
         this.onSlotChange({
@@ -555,7 +557,7 @@ export class CampaignEditorComponent implements OnInit {
         this.router.navigate(['/campaigns']);
       },
       error: (err) => {
-        console.error('[CampaignEditor] Save failed:', err);
+        this.logger.error('CampaignEditor', 'Save failed', err);
         const msg = err.error?.error || this.translation.t('toast.campaign_save_failed');
         this.toastService.show(msg, 'error');
         this.isSaving.set(false);
@@ -611,7 +613,7 @@ export class CampaignEditorComponent implements OnInit {
         this.router.navigate(['/campaigns', created.id]);
       },
       error: (err) => {
-        console.error('[CampaignEditor] Create draft failed:', err);
+        this.logger.error('CampaignEditor', 'Create draft failed', err);
         const msg = err.error?.error || this.translation.t('toast.campaign_draft_failed');
         this.toastService.show(msg, 'error');
         this.isSaving.set(false);
@@ -640,7 +642,7 @@ export class CampaignEditorComponent implements OnInit {
         this.cdr.markForCheck();
       },
       error: (err) => {
-        console.error('[CampaignEditor] Toggle pause failed:', err);
+        this.logger.error('CampaignEditor', 'Toggle pause failed', err);
         this.isTogglingPause.set(false);
         this.toastService.show(this.translation.t('toast.campaign_toggle_pause_failed'), 'error');
       },
@@ -675,7 +677,7 @@ export class CampaignEditorComponent implements OnInit {
         this.router.navigate(['/campaigns']);
       },
       error: (err) => {
-        console.error('[CampaignEditor] Delete failed:', err);
+        this.logger.error('CampaignEditor', 'Delete failed', err);
         this.isDeleting.set(false);
         this.toastService.show(this.translation.t('toast.campaign_delete_failed'), 'error');
       },

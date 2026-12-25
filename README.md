@@ -211,14 +211,24 @@ npm run test:e2e
 
 # Perform security audit checks for exposed secrets
 npm run secret-check
+
+# Verify local pre-commit / pre-push secret-guard hooks
+npm run test:hooks
 ```
+
+### Push-Time Secret Protection (Two-Layer Defense)
+
+- **Server-side (GitHub Native)**: `secret_scanning` and `secret_scanning_push_protection` are enabled on the repository so pushes containing known provider credentials are rejected by GitHub before entering remote history.
+- **Client-side (`.githooks/`)**: `npm install` / `npm ci` runs `scripts/setup-git-hooks.mjs` via `prepare` (no-op when `CI=true`) to point `core.hooksPath` to `.githooks`.
+  - `.githooks/pre-commit`: runs `scripts/secret-guard.mjs pre-commit` against exact staged blobs (denylist for `.env`, `.env.*` except `.env.example` and `*.env.d.ts`, `*.env`, `.envrc`, private keys, credential JSONs, SSH keys, `.npmrc`/`.pypirc`/`.netrc`, Terraform state, and local dumps + `secretlint --format=json` on opaque non-ignored temp files; extracts printable ASCII runs from raw, NUL-collapsed-to-space, and NUL-stripped buffers on magic-verified compressed media/font containers to catch UTF-16/UTF-32/NUL-split/NUL-as-space/multi-line polyglots, scans `.pdf`/`.tar`/`.bmp`/`.gz`/`.exe`/`.wasm` in full, and decodes UTF-32/UTF-16 with NUL-to-space and NUL-stripped dual views for every NUL-containing blob).
+  - `.githooks/pre-push`: runs `scripts/secret-guard.mjs pre-push` across all unique blobs in outgoing commit history (including merge commits via `git diff-tree -m`) so secrets deleted in a later commit or introduced during conflict resolution are blocked before reaching the remote.
 
 For detailed setup instructions, local testing environments (including the standalone local chat CLI), and deployment guides, please refer to the respective `README.md` files within the `apps/` and `packages/` directories.
 
 ## License
 
 - **Software Source Code**: This project's codebase and architecture are licensed under the [MIT License](LICENSE). Developers are free to fork, modify, self-host, and build commercial products using their own original characters and personas.
-- **Character IP & Brand Assets**: Character definitions, persona lore/datasets (`packages/persona/src/personas/rebecca.ts`, `packages/persona/src/data/personaPatterns.json`, `packages/persona/src/personaPatternVectors.ts`), official visual assets (`apps/portal-web/public/`, `apps/dashboard-frontend/public/`, `docs/rebecca_landscape.jpg`, `screenshots/`), brand marks ("Rebecca" / "Gemitec"), and official LoRA models are **All Rights Reserved** by AKINA and excluded from the MIT License. See [CHARACTER_IP_NOTICE.md](CHARACTER_IP_NOTICE.md) and the official [Creative & Derivative Works Guidelines](https://rebecca-ai.net/guidelines) for permitted non-commercial fan creations.
+- **Character IP & Brand Assets**: Character definitions, persona lore/datasets (`packages/persona/src/personas/rebecca.ts`, `packages/persona/src/data/personaPatterns.json`, `packages/persona/src/data/personaPatternVectors.json`, `packages/persona/src/personaPatternVectors.ts`), official visual assets (`apps/portal-web/public/`, `apps/dashboard-frontend/public/`, `docs/rebecca_landscape.jpg`, `screenshots/`), brand marks ("Rebecca" / "Gemitec"), and official LoRA models are **All Rights Reserved** by AKINA and excluded from the MIT License. See [CHARACTER_IP_NOTICE.md](CHARACTER_IP_NOTICE.md) and the official [Creative & Derivative Works Guidelines](https://rebecca-ai.net/guidelines) for permitted non-commercial fan creations.
 
 ## Author
 

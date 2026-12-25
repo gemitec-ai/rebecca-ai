@@ -1,5 +1,10 @@
 import { sanitizeUntrustedPromptText } from '@rebecca/memory';
-import { formatTimeContextPeriodLabel, resolveTimeContextPeriod } from '@rebecca/prompt';
+import {
+  formatTimeContextPeriodLabel,
+  formatZonedDateTime,
+  getZonedDateParts,
+  resolveTimeContextPeriod,
+} from '@rebecca/prompt';
 import { AppDependencies, ProactiveBatchResult } from '../../types';
 import {
   buildIllustrationToolGuidance,
@@ -9,7 +14,6 @@ import { executePostPipeline } from '../../core/postPipeline';
 import { buildSystemPrompt } from '../../core/contextInjector';
 import { logUpstreamWarningOrError } from '../../utils/httpError';
 import { appendDefaultHashtagWithinLimit } from '../../utils/text';
-import { formatZonedDateTime, getZonedDateParts } from '../../utils/time';
 import { logger } from '../../utils/logger';
 
 /**
@@ -51,15 +55,15 @@ export class SoliloquyUseCase {
         resolveTimeContextPeriod(zonedParts.numericHour),
         'ja',
       );
-      const timelineSummary = await this.deps.firestore.getTimelineSummary();
-      const extendedPrompt = await this.deps.firestore.getExtendedPrompt();
+      const timelineSummary = await this.deps.timelineRepo.getTimelineSummary();
+      const extendedPrompt = await this.deps.timelineRepo.getExtendedPrompt();
       const safeTimelineSummary = timelineSummary
         ? sanitizeUntrustedPromptText(timelineSummary, 2000, { collapseHorizontalRules: true })
         : '';
       const safeExtendedPrompt = extendedPrompt
         ? sanitizeUntrustedPromptText(extendedPrompt, 2000, { collapseHorizontalRules: true })
         : '';
-      const recentSoliloquies = await this.deps.firestore.getRecentTimelinePosts({
+      const recentSoliloquies = await this.deps.timelineRepo.getRecentTimelinePosts({
         limit: 4,
         postType: 'soliloquy',
       });
@@ -79,7 +83,7 @@ export class SoliloquyUseCase {
         persona: this.deps.persona,
         promptContext: 'timeline',
         lang: 'ja',
-        gemini: this.deps.gemini,
+        gemini: this.deps.geminiEmbedding,
         includeTemporalContext: true,
         timezone: this.config.timezone,
         anchoringContext: [
@@ -117,7 +121,7 @@ ${formattedPastSoliloquies.length > 0 ? formattedPastSoliloquies.map((p, i) => `
 - 【イラスト選定（find_illustration / selectedIllustrationKey）】: ${buildIllustrationToolGuidance('ja')}
 ${defaultHashtag ? `- ハッシュタグ（${defaultHashtag} 等）はシステムが自動付与するため、本文中には絶対に含めないでください。` : ''}`;
 
-      const structuredPost = await this.deps.gemini.generateStructuredTimelinePostWithIllustration(
+      const structuredPost = await this.deps.geminiDialogue.generateStructuredTimelinePostWithIllustration(
         systemInstruction,
         soliloquyPrompt,
         createBotIllustrationLookup(this.deps),

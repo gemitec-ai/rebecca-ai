@@ -10,7 +10,7 @@ import {
   createBotIllustrationLookup,
 } from '../../core/illustrationLookup.helpers';
 import { executePostPipeline } from '../../core/postPipeline';
-import { checkAndIncrementRateLimits } from '../../core/rateLimiter';
+import { checkAndIncrementRateLimits, type RateLimitConfig } from '../../core/rateLimiter';
 import type { AppDependencies } from '../../types';
 import { logUpstreamWarningOrError } from '../../utils/httpError';
 import { logger } from '../../utils/logger';
@@ -25,6 +25,8 @@ const MS_PER_DAY = 24 * 60 * 60 * 1000;
 export interface RandomEngagementConfig {
   /** Minimum days before re-engaging a previously contacted follower (injected from config). */
   cooldownDays: number;
+  /** Explicit rate-limit configuration injected from the composition root. */
+  rateLimits: RateLimitConfig;
 }
 
 /**
@@ -56,7 +58,7 @@ export class RandomEngagementUseCase {
   async execute(): Promise<{ status: string; processedUser?: string; reason?: string }> {
     logger.info('[RandomEngagementUseCase] Starting Random Engagement Batch');
     try {
-      const members = await this.deps.firestore.getListMembersFromCache();
+      const members = await this.deps.socialRepo.getListMembersFromCache();
 
       if (members.length === 0) {
         logger.info('[RandomEngagementUseCase] List cache is empty');
@@ -93,7 +95,11 @@ export class RandomEngagementUseCase {
         return { status: 'skipped', reason: 'No valid tweets to engage with' };
       }
 
-      const rateLimitResult = await checkAndIncrementRateLimits(this.deps, targetUser.id);
+      const rateLimitResult = await checkAndIncrementRateLimits(
+        this.deps.userRepo,
+        targetUser.id,
+        this.config.rateLimits,
+      );
       if (!rateLimitResult.allowed) {
         logger.warn('[RandomEngagementUseCase] Rate limit hit for user', {
           userId: targetUser.id,
@@ -140,7 +146,7 @@ export class RandomEngagementUseCase {
         persona: this.deps.persona,
         promptContext: 'random_engagement',
         lang: promptLang,
-        gemini: this.deps.gemini,
+        gemini: this.deps.geminiEmbedding,
         anchoringContext,
         platformGuidelines: buildMultilingualAutoDetectGuidelines(promptLang, {
           cjkMaxChars: 110,
@@ -156,7 +162,7 @@ export class RandomEngagementUseCase {
         attachedImages.length > 0,
       );
 
-      const structured = await this.deps.gemini.generateStructuredReply({
+      const structured = await this.deps.geminiDialogue.generateStructuredReply({
         systemInstruction: systemPrompt,
         history: [],
         userInput,
@@ -187,7 +193,7 @@ export class RandomEngagementUseCase {
         matchedIllustration: structured.matchedIllustration,
       });
 
-      await this.deps.firestore.updateLastListInteraction(targetUser.id);
+      await this.deps.socialRepo.updateLastListInteraction(targetUser.id);
 
       return { status: 'success', processedUser: username };
     } catch (e) {
@@ -266,7 +272,7 @@ ${hasAttachedImages ? '\n（ターゲットの直近投稿には画像が添付�
   private async selectTargetUser(
     members: Pick<XApiUser, 'id'>[],
   ): Promise<Pick<XApiUser, 'id'> | null> {
-    const interactionsMap = await this.deps.firestore.getAllListInteractions();
+    const interactionsMap = await this.deps.socialRepo.getAllListInteractions();
     const cooldownMs = this.config.cooldownDays * MS_PER_DAY;
     const now = Date.now();
 
@@ -288,7 +294,7 @@ ${hasAttachedImages ? '\n（ターゲットの直近投稿には画像が添付�
     ];
 
     for (const user of prioritizedPool) {
-      const userDoc = await this.deps.firestore.getUserDoc(user.id);
+      const userDoc = await this.deps.userRepo.getUserDoc(user.id);
       if (userDoc?.status !== 'BLOCKED') {
         return user;
       }

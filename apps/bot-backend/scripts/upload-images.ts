@@ -6,12 +6,24 @@ import {
   isMultimodalEmbeddingImageMimeType,
   isValidImageEmbeddingVector,
 } from '@rebecca/types';
-import * as firestore from '../src/services/firestore';
-import { GeminiService } from '../src/services/gemini';
-import * as storage from '../src/services/storage';
+import { createFirestoreRepositories } from '../src/services/firestore';
+import { createGeminiServices } from '../src/services/gemini';
+import { GcsStorageService } from '../src/services/storage';
 import config from '../src/config';
 
-const gemini = new GeminiService(config.gemini);
+const { assetRepo } = createFirestoreRepositories({
+    projectId: config.gcp.projectId,
+    logRetentionDays: config.retention.logRetentionDays,
+    maxRagMemories: config.rag.maxMemories,
+    imageSimilarityThreshold: config.images.similarityThreshold,
+    imageCooldownDays: config.images.cooldownDays,
+    appTimezone: config.appTimezone,
+});
+const { geminiEmbedding } = createGeminiServices(config.gemini);
+const storage = new GcsStorageService({
+    bucketName: config.images.bucketName,
+    emulatorHost: config.images.emulatorHost,
+});
 
 const IMAGES_DIR = path.join(process.cwd(), './images');
 
@@ -52,7 +64,7 @@ const run = async () => {
         console.log(`\nProcessing ${file} (Hash: ${hash.substring(0, 8)}...)`);
 
         // Check if exists
-        const existing = await firestore.getImageByHash(hash);
+        const existing = await assetRepo.getImageByHash(hash);
         if (existing) {
             console.log(` -> Skipping: Already exists in Firestore (URL: ${existing.url})`);
             continue;
@@ -83,7 +95,7 @@ const run = async () => {
         while (retries > 0) {
             try {
                 const captionPrompt = `この画像に写っている状況、被写体の表情、および感情を説明するテキスト（キャプション）を生成してください。ベクトル検索のクエリとして使用するため、具体的なキーワード（場所、服装、髪型、表情、時間帯、天候、シチュエーション）を豊富に含めた自然な日本語にしてください。途中で途切れないように、必ず完全な文章（句点で終わる）で出力してください。`;
-                caption = await gemini.analyzeImageCaption(buffer, mimeType, captionPrompt);
+                caption = await geminiEmbedding.analyzeImageCaption(buffer, mimeType, captionPrompt);
                 if (caption) break;
             } catch (e) {
                 console.error(` -> Error analyzing caption (Retries left: ${retries - 1}):`, e.message || e);
@@ -103,7 +115,7 @@ const run = async () => {
 
         // Generate multimodal embedding (image + caption)
         console.log(` -> Generating multimodal image+caption embedding...`);
-        const embedding = await gemini.generateMultimodalEmbedding(caption, buffer, mimeType);
+        const embedding = await geminiEmbedding.generateMultimodalEmbedding(caption, buffer, mimeType);
         const receivedLength = embedding.length;
 
         if (!isValidImageEmbeddingVector(embedding)) {
@@ -113,7 +125,7 @@ const run = async () => {
 
         // Save to Firestore
         console.log(` -> Saving metadata to Firestore...`);
-        await firestore.saveImageMetadata(hash, gsUri, caption, embedding);
+        await assetRepo.saveImageMetadata(hash, gsUri, caption, embedding);
         console.log(` -> Success!`);
 
         // Delay to avoid hitting RPM limits (15 RPM -> 4s, 5 RPM -> 12s)
