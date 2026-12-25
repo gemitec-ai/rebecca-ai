@@ -37,7 +37,10 @@ import type {
   ILoungeStripeGatewayPort,
   LoungeStripeCheckoutSession,
 } from '../ports/loungeStripe.port';
-import type { ILoungeBillingRepository } from '../repositories/loungeBilling.repository';
+import type {
+  ILoungeBillingCheckoutRepository,
+  ILoungeBillingQueryRepository,
+} from '../repositories/loungeBillingRepository.types';
 import {
   parseAndValidateCreateCheckoutRequest,
   parseAndValidatePortalRequest,
@@ -49,7 +52,8 @@ import {
  */
 export class LoungeBillingCheckoutUseCase {
   constructor(
-    private readonly billingRepository: ILoungeBillingRepository,
+    private readonly queryRepository: ILoungeBillingQueryRepository,
+    private readonly checkoutRepository: ILoungeBillingCheckoutRepository,
     private readonly stripeGateway: ILoungeStripeGatewayPort,
     private readonly config: LoungeBillingUseCaseConfig,
   ) {}
@@ -62,7 +66,7 @@ export class LoungeBillingCheckoutUseCase {
     traceHeader?: string,
   ): Promise<LoungeCreateCheckoutResponseDto> {
     const validated = parseAndValidateCreateCheckoutRequest(request);
-    const { user, sub } = await requireActiveUserAndSubscription(this.billingRepository, uid);
+    const { user, sub } = await requireActiveUserAndSubscription(this.queryRepository, uid);
 
     assertGeoEligibleForPhase(
       clientGeo,
@@ -99,7 +103,7 @@ export class LoungeBillingCheckoutUseCase {
 
     if (validated.productId === 'TRIAL_TICKET_50') {
       const eligibility = await evaluateTrialEligibility(
-        this.billingRepository,
+        this.queryRepository,
         this.config.trialHmacKeyring,
         user.xUserId,
         sub,
@@ -135,7 +139,7 @@ export class LoungeBillingCheckoutUseCase {
     });
 
     if (sub.stripeCustomerId !== customerId || !sub.billingCurrency || !user.preferredCurrency) {
-      await this.billingRepository.saveCustomerAndCurrencyIfMissing({
+      await this.queryRepository.saveCustomerAndCurrencyIfMissing({
         uid,
         customerId,
         currency,
@@ -206,7 +210,7 @@ export class LoungeBillingCheckoutUseCase {
     if (!SESSION_ID_PATTERN.test(sessionId)) {
       throw new LoungeValidationError('Invalid Stripe Checkout Session ID');
     }
-    const { sub } = await requireActiveUserAndSubscription(this.billingRepository, uid);
+    const { sub } = await requireActiveUserAndSubscription(this.queryRepository, uid);
     const session = await this.stripeGateway.retrieveCheckoutSession(sessionId);
 
     if (session.metadata['uid'] !== uid) {
@@ -236,7 +240,7 @@ export class LoungeBillingCheckoutUseCase {
     request: LoungeCreatePortalRequestDto,
   ): Promise<LoungeCreatePortalResponseDto> {
     const validated = parseAndValidatePortalRequest(request);
-    const { user, sub } = await requireActiveUserAndSubscription(this.billingRepository, uid);
+    const { user, sub } = await requireActiveUserAndSubscription(this.queryRepository, uid);
 
     if (!sub.stripeCustomerId?.startsWith('cus_')) {
       throw new LoungeNotFoundError('No Stripe customer record exists yet for this account');
@@ -270,7 +274,7 @@ export class LoungeBillingCheckoutUseCase {
       ) {
         try {
           const snapshot = await this.stripeGateway.retrieveSubscription(sub.stripeSubscriptionId);
-          await this.billingRepository.applyStripeSubscriptionSnapshot({
+          await this.queryRepository.applyStripeSubscriptionSnapshot({
             uid,
             snapshot,
             userTimezone: user.timezone,
@@ -300,7 +304,7 @@ export class LoungeBillingCheckoutUseCase {
     clientGeo: ResolvedClientGeo,
     traceHeader?: string,
   ): Promise<LoungeResumeSubscriptionResponseDto> {
-    const { user, sub } = await requireActiveUserAndSubscription(this.billingRepository, uid);
+    const { user, sub } = await requireActiveUserAndSubscription(this.queryRepository, uid);
     assertGeoEligibleForPhase(
       clientGeo,
       {
@@ -343,13 +347,13 @@ export class LoungeBillingCheckoutUseCase {
     }
 
     const snapshot = await this.stripeGateway.resumeCancelingSubscription(sub.stripeSubscriptionId);
-    await this.billingRepository.applyStripeSubscriptionSnapshot({
+    await this.queryRepository.applyStripeSubscriptionSnapshot({
       uid,
       snapshot,
       userTimezone: user.timezone,
       now: new Date(),
     });
-    const synced = await this.billingRepository.syncLazySubscriptionState(uid, user.timezone);
+    const synced = await this.queryRepository.syncLazySubscriptionState(uid, user.timezone);
     if (
       snapshot.status === 'canceled' ||
       snapshot.status === 'incomplete_expired' ||
@@ -399,7 +403,7 @@ export class LoungeBillingCheckoutUseCase {
 
     const now = new Date();
     const nowIso = now.toISOString();
-    const txOutcome = await this.billingRepository.fulfillCheckoutSessionTx({
+    const txOutcome = await this.checkoutRepository.fulfillCheckoutSessionTx({
       uid,
       productId,
       session,
@@ -418,7 +422,7 @@ export class LoungeBillingCheckoutUseCase {
         });
       }
       if (webhookEvent) {
-        await this.billingRepository.recordProcessedEvent(
+        await this.queryRepository.recordProcessedEvent(
           buildProcessedEventDoc(webhookEvent.id, webhookEvent.type, uid, session.id, now),
         );
       }

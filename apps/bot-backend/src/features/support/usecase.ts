@@ -10,34 +10,39 @@
  */
 
 import { sanitizeUntrustedPromptText } from '@rebecca/memory';
-import { AppDependencies } from '../../types';
+import { AppDependencies, type ISupportAndRewardsRepository } from '../../types';
 import { publishPost } from '../../core/postPublisher';
 import { buildSystemPrompt } from '../../core/contextInjector';
 import { logUpstreamWarningOrError } from '../../utils/httpError';
 import { logger } from '../../utils/logger';
 import { sanitizeSupporterName } from './sanitizer';
-import { ISupportRepository, SupportRepository } from './repository';
 import { SupportTaskPayload, SupportTaskResult, SupportConfig } from './types';
+
+/** Narrow persistence contract required by {@link SupportTaskUseCase}. */
+export type SupportTransactionRepository = Pick<
+  ISupportAndRewardsRepository,
+  'getSupportTransactionById' | 'updateSupportTransaction'
+>;
 
 /**
  * Use case responsible for processing supporter appreciation posts.
  */
 export class SupportTaskUseCase {
-  private readonly repository: ISupportRepository;
+  private readonly repository: SupportTransactionRepository;
 
   /**
    * Initializes a new instance of SupportTaskUseCase with injected dependencies.
    *
-   * @param deps - Injected application dependencies (Firestore, Gemini, X API, Persona).
+   * @param deps - Injected application dependencies (repositories, Gemini services, X API, Persona).
    * @param config - Injected runtime configuration for portal URLs and sanitization rules.
-   * @param repository - Optional repository instance for data persistence overrides (useful in testing).
+   * @param repository - Optional narrow transaction repository override for unit testing.
    */
   constructor(
     private readonly deps: AppDependencies,
     private readonly config: SupportConfig,
-    repository?: ISupportRepository,
+    repository?: SupportTransactionRepository,
   ) {
-    this.repository = repository ?? new SupportRepository(deps.firestore);
+    this.repository = repository ?? deps.supportRepo;
   }
 
   /**
@@ -57,7 +62,7 @@ export class SupportTaskUseCase {
     const { transactionId } = payload;
     logger.info('[SupportTaskUseCase] Processing support appreciation task', { transactionId });
 
-    const transaction = await this.repository.getTransactionById(transactionId);
+    const transaction = await this.repository.getSupportTransactionById(transactionId);
     if (!transaction) {
       logger.warn('[SupportTaskUseCase] Transaction document not found', { transactionId });
       return {
@@ -86,8 +91,8 @@ export class SupportTaskUseCase {
     });
 
     try {
-      const timelineSummary = await this.deps.firestore.getTimelineSummary();
-      const extendedPrompt = await this.deps.firestore.getExtendedPrompt();
+      const timelineSummary = await this.deps.timelineRepo.getTimelineSummary();
+      const extendedPrompt = await this.deps.timelineRepo.getExtendedPrompt();
       const safeNameForPrompt = sanitizeUntrustedPromptText(
         safeName,
         Math.max(this.config.maxNameLength, safeName.length),
@@ -107,7 +112,7 @@ export class SupportTaskUseCase {
         persona: this.deps.persona,
         promptContext: 'timeline',
         lang: 'ja',
-        gemini: this.deps.gemini,
+        gemini: this.deps.geminiEmbedding,
         anchoringContext: [
           `【支援者】${safeNameForPrompt}`,
           `【差し入れ内容】${safeItemLabel}`,
@@ -148,7 +153,7 @@ ${safeTimelineSummary || '（特記事項なし）'}
 5. 文字数制限:
    replyBody は最大90文字以内で簡潔かつ感情豊かにまとめてください（後からシステム側でURLとハッシュタグが自動付加されます）。`;
 
-      const geminiResponse = await this.deps.gemini.generateStructuredSupportPost(
+      const geminiResponse = await this.deps.geminiDialogue.generateStructuredSupportPost(
         systemInstruction,
         prompt,
       );
@@ -163,7 +168,7 @@ ${safeTimelineSummary || '（特記事項なし）'}
         attachImage: false,
       });
 
-      await this.deps.firestore.saveTimelinePost({
+      await this.deps.timelineRepo.saveTimelinePost({
         text: publishResult.text,
         thought: geminiResponse.thought,
         tweetId: publishResult.tweetId,
@@ -172,7 +177,7 @@ ${safeTimelineSummary || '（特記事項なし）'}
         postType: 'support',
       });
 
-      await this.repository.updateTransaction(transactionId, {
+      await this.repository.updateSupportTransaction(transactionId, {
         status: 'completed',
         safeName,
         isNameSanitized,
@@ -206,7 +211,7 @@ ${safeTimelineSummary || '（特記事項なし）'}
         { transactionId },
       );
 
-      await this.repository.updateTransaction(transactionId, {
+      await this.repository.updateSupportTransaction(transactionId, {
         status: 'failed',
         safeName,
         isNameSanitized,

@@ -10,7 +10,7 @@ import { buildBotReplyPlatformGuidelines } from '../../core/channelPrompts';
 import { buildSystemPrompt } from '../../core/contextInjector';
 import { getWorkingMemory, saveInteraction } from '../../core/memory';
 import { publishPost } from '../../core/postPublisher';
-import { checkAndIncrementRateLimits } from '../../core/rateLimiter';
+import { checkAndIncrementRateLimits, type RateLimitConfig } from '../../core/rateLimiter';
 import type { AppDependencies } from '../../types';
 import { downloadImage } from '../../utils/image';
 import { logger } from '../../utils/logger';
@@ -64,13 +64,21 @@ function extractUserAuthoredText(storedTurn: string): string {
   return extractCleanTextForLanguageDetection(extracted);
 }
 
+/** Explicit runtime settings injected into {@link ReplyTaskUseCase}. */
+export interface ReplyTaskUseCaseConfig {
+  readonly rateLimits: RateLimitConfig;
+}
+
 /**
  * Use case for handling mention reply tasks.
  * Consolidates script pre-routing, direct context-window RAG retrieval, inline multimodal
  * image understanding, and single-pass 8-language structured synthesis.
  */
 export class ReplyTaskUseCase {
-  constructor(private deps: AppDependencies) {}
+  constructor(
+    private readonly deps: AppDependencies,
+    private readonly config: ReplyTaskUseCaseConfig,
+  ) {}
 
   /**
    * Executes the reply task logic for an incoming X mention.
@@ -85,12 +93,16 @@ export class ReplyTaskUseCase {
     const { tweetId, text, authorId, mediaUrls, inReplyToTweetId } = payload;
     const { deps } = this;
 
-    if (await deps.firestore.hasProcessedMention(tweetId)) {
+    if (await deps.socialRepo.hasProcessedMention(tweetId)) {
       logger.info('[ReplyTaskUseCase] Mention already processed. Skipping', { tweetId });
       return { status: 'already_processed' };
     }
 
-    const rateLimit = await checkAndIncrementRateLimits(deps, authorId);
+    const rateLimit = await checkAndIncrementRateLimits(
+      deps.userRepo,
+      authorId,
+      this.config.rateLimits,
+    );
     if (!rateLimit.allowed) {
       logger.warn('[ReplyTaskUseCase] Rate limit exceeded for user', {
         userId: authorId,
@@ -99,13 +111,13 @@ export class ReplyTaskUseCase {
       return { status: 'rate_limited', reason: rateLimit.reason };
     }
 
-    const existingUser = await deps.firestore.getUserDoc(authorId);
+    const existingUser = await deps.userRepo.getUserDoc(authorId);
     if (existingUser?.status === 'BLOCKED') {
       logger.info('[ReplyTaskUseCase] User is blocked by admin. Skipping reply', {
         userId: authorId,
         tweetId,
       });
-      await deps.firestore.markMentionProcessed(tweetId);
+      await deps.socialRepo.markMentionProcessed(tweetId);
       return { status: 'blocked', reason: 'User is blocked by admin' };
     }
 
@@ -150,9 +162,9 @@ export class ReplyTaskUseCase {
         : [];
 
     const [extendedPrompt, timelineSummary, activeCampaign, contextualRetrieval] = await Promise.all([
-      deps.firestore.getExtendedPrompt(),
-      deps.firestore.getTimelineSummary(),
-      deps.firestore.getActiveCampaign(),
+      deps.timelineRepo.getExtendedPrompt(),
+      deps.timelineRepo.getTimelineSummary(),
+      deps.socialRepo.getActiveCampaign(),
       this.retrieveContextualMemories(authorId, isFirstTime, workingMemory, processedText),
     ]);
 
@@ -171,6 +183,7 @@ export class ReplyTaskUseCase {
       anchoringContext: [processedText],
       topK: 3,
       includeTemporalContext: true,
+      timezone: this.config.rateLimits.timezone,
       userData,
       extendedPrompt,
       timelineSummary,
@@ -180,7 +193,7 @@ export class ReplyTaskUseCase {
       platformGuidelines,
     });
 
-    const structuredReply = await deps.gemini.generateStructuredReply({
+    const structuredReply = await deps.geminiDialogue.generateStructuredReply({
       systemInstruction: systemPrompt,
       history: workingMemory,
       userInput: processedText,
@@ -201,7 +214,7 @@ export class ReplyTaskUseCase {
       attachImage: false,
     });
 
-    await deps.firestore.markMentionProcessed(tweetId);
+    await deps.socialRepo.markMentionProcessed(tweetId);
     await this.persistConversationMemory(
       authorId,
       processedText,
@@ -247,7 +260,7 @@ export class ReplyTaskUseCase {
             profileUpdates.name = xUser.name;
           }
           if (Object.keys(profileUpdates).length > 0) {
-            await this.deps.firestore.updateUserDoc(authorId, profileUpdates);
+            await this.deps.userRepo.updateUserDoc(authorId, profileUpdates);
           }
         }
         const desc = xUser?.description;
@@ -264,7 +277,7 @@ ${safeDesc}
   "attributes": ["社会人", "エンジニア"など],
   "preferences": ["ゲーム", "酒"など]
 }`;
-          userData.coreProfile = await this.deps.gemini.analyzeUserProfile(profilePrompt);
+          userData.coreProfile = await this.deps.geminiMemory.analyzeUserProfile(profilePrompt);
           userData.episodicBuffer.push({
             role: 'model',
             content: `（${this.deps.persona.metadata.displayName}はユーザーのプロフィール文を確認した）`,
@@ -292,7 +305,7 @@ ${safeDesc}
       return {};
     }
     try {
-      const parentPost = await this.deps.firestore.getTimelinePostByTweetId(inReplyToTweetId);
+      const parentPost = await this.deps.timelineRepo.getTimelinePostByTweetId(inReplyToTweetId);
       if (!parentPost) {
         return {};
       }
@@ -385,7 +398,7 @@ ${safeDesc}
       if (cached) {
         return cached;
       }
-      const pending = vectorizeText(this.deps.gemini, input);
+      const pending = vectorizeText(this.deps.geminiEmbedding, input);
       vectorCache.set(key, pending);
       return pending;
     };
@@ -407,7 +420,7 @@ ${safeDesc}
     const ragQueryVector = await embedMemoized(ragQueryText);
     const ragMemories =
       ragQueryVector.length > 0
-        ? await this.deps.firestore.findRagMemories(authorId, ragQueryVector, DEFAULT_RAG_SEARCH_LIMIT)
+        ? await this.deps.assetRepo.findRagMemories(authorId, ragQueryVector, DEFAULT_RAG_SEARCH_LIMIT)
         : [];
 
     return {
@@ -455,9 +468,9 @@ ${safeDesc}
 
     const personaEnglishName = this.deps.persona.metadata.englishName;
     const combinedText = `User: ${persistedUserText}\n${personaEnglishName}: ${aiResponseText}`;
-    await indexVectorMemory(this.deps.gemini, this.deps.firestore, authorId, combinedText);
+    await indexVectorMemory(this.deps.geminiEmbedding, this.deps.assetRepo, authorId, combinedText);
 
-    await this.deps.firestore.saveRawConversationLog(
+    await this.deps.userRepo.saveRawConversationLog(
       authorId,
       persistedUserText,
       aiResponseText,
@@ -483,14 +496,14 @@ ${safeDesc}
 
     if (parentPost.assetId) {
       try {
-        const asset = await this.deps.firestore.getImageByHash(parentPost.assetId);
+        const asset = await this.deps.assetRepo.getImageByHash(parentPost.assetId);
         if (asset?.caption) {
           logger.info('[ReplyTaskUseCase] Resolved parent post image caption from asset (Tier 2)', {
             assetId: parentPost.assetId,
             docId: parentPost.id,
           });
           if (parentPost.id) {
-            await this.deps.firestore
+            await this.deps.timelineRepo
               .updateTimelinePost(parentPost.id, {
                 mediaCaption: asset.caption,
               })
@@ -527,7 +540,7 @@ ${safeDesc}
           buffer = downloaded.buffer;
           mimeType = downloaded.mimeType;
         }
-        const analyzedCaption = await this.deps.gemini.analyzeImageCaption(
+        const analyzedCaption = await this.deps.geminiEmbedding.analyzeImageCaption(
           buffer,
           mimeType,
           OBJECTIVE_IMAGE_CAPTION_PROMPT,
@@ -539,7 +552,7 @@ ${safeDesc}
             url: firstUrl,
           });
           if (parentPost.id) {
-            await this.deps.firestore
+            await this.deps.timelineRepo
               .updateTimelinePost(parentPost.id, {
                 mediaCaption: analyzedCaption,
               })

@@ -2,7 +2,7 @@ import { sanitizeUntrustedPromptText } from '@rebecca/memory';
 import { getActivePersona } from '@rebecca/persona';
 import { buildMultilingualAutoDetectGuidelines, routePromptScript } from '@rebecca/prompt';
 import { XApiService } from '../src/services/xApi';
-import { GeminiService } from '../src/services/gemini';
+import { createGeminiServices } from '../src/services/gemini';
 import { buildSystemPrompt } from '../src/core/contextInjector';
 import { downloadAttachedImages } from '../src/utils/mediaAttachments';
 import { truncateTwitterText, TWITTER_MAX_WEIGHTED_LENGTH } from '../src/utils/text';
@@ -18,7 +18,10 @@ const run = async () => {
         throw new Error('Missing required X API OAuth1 credentials in environment configuration.');
     }
     const xApi = new XApiService(config.xApi);
-    const gemini = new GeminiService(config.gemini);
+    const { geminiDialogue, geminiEmbedding } = createGeminiServices({
+        ...config.gemini,
+        appTimezone: config.appTimezone,
+    });
     try {
         const oauth1Client = new xdk.OAuth1({
             apiKey: appKey,
@@ -80,7 +83,7 @@ const run = async () => {
             persona: getActivePersona(),
             promptContext: 'random_engagement',
             lang: promptLang,
-            gemini,
+            gemini: geminiEmbedding,
             anchoringContext: [tweetContext],
             platformGuidelines: buildMultilingualAutoDetectGuidelines(promptLang, {
                 cjkMaxChars: 110,
@@ -89,7 +92,7 @@ const run = async () => {
         });
         const userInput = `【ターゲットユーザー情報】\nユーザー名: @${targetHandle}\n${tweetContext}\n\n上記を踏まえて、ターゲットユーザーの最新の投稿に対して不意打ちで引用リポスト（話しかけ）を行ってください。`;
         
-        const structured = await gemini.generateStructuredReply({
+        const structured = await geminiDialogue.generateStructuredReply({
             systemInstruction: systemPrompt,
             history: [],
             userInput,

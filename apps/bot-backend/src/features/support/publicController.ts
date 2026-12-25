@@ -10,7 +10,7 @@
 import { Request, Response } from 'express';
 import Stripe from 'stripe';
 import { AppDependencies } from '../../types';
-import { SupportConfig } from './types';
+import { PublicSupportConfig } from './types';
 import {
   SUPPORT_TIER_CONFIG,
   resolveSupportTierFromAmount,
@@ -75,7 +75,7 @@ export class PublicSupportController {
    */
   constructor(
     private readonly deps: AppDependencies,
-    private readonly config: SupportConfig,
+    private readonly config: PublicSupportConfig,
     stripeClient?: Stripe,
   ) {
     if (stripeClient) {
@@ -280,15 +280,15 @@ export class PublicSupportController {
       }
 
       // Step 4: Fetch transaction record (if already created by webhook)
-      let transaction = await this.deps.firestore.getSupportTransactionBySessionId(sessionId);
+      let transaction = await this.deps.supportRepo.getSupportTransactionBySessionId(sessionId);
 
       // If webhook has not recorded it yet (e.g. local environment or delayed webhook), auto-sync from verified paid session
       if (!transaction) {
         try {
-          const activeRewardForSync = await this.deps.firestore.getActiveRewardImage();
+          const activeRewardForSync = await this.deps.supportRepo.getActiveRewardImage();
           const transactionDoc = this.buildTransactionDoc(session, paidAtMs, activeRewardForSync?.id);
 
-          const created = await this.deps.firestore.createSupportTransaction(transactionDoc);
+          const created = await this.deps.supportRepo.createSupportTransaction(transactionDoc);
           if (created) {
             transaction = transactionDoc;
             logger.info('[PublicSupportController] Auto-created support transaction on session verification', {
@@ -297,7 +297,7 @@ export class PublicSupportController {
 
             this.triggerAppreciationPost(transactionDoc.id);
           } else {
-            transaction = (await this.deps.firestore.getSupportTransactionBySessionId(sessionId)) ?? transactionDoc;
+            transaction = (await this.deps.supportRepo.getSupportTransactionBySessionId(sessionId)) ?? transactionDoc;
           }
         } catch (syncErr) {
           logger.warn('[PublicSupportController] Failed to auto-sync transaction from session', { syncErr });
@@ -313,9 +313,9 @@ export class PublicSupportController {
       let activeReward: RewardImageDoc | null = null;
       if (!isExpired) {
         if (transaction?.rewardImageId && transaction.rewardImageId !== 'none') {
-          activeReward = await this.deps.firestore.getRewardImageById(transaction.rewardImageId);
+          activeReward = await this.deps.supportRepo.getRewardImageById(transaction.rewardImageId);
         } else if (!transaction?.rewardImageId) {
-          activeReward = await this.deps.firestore.getActiveRewardImage();
+          activeReward = await this.deps.supportRepo.getActiveRewardImage();
         }
       }
 
@@ -330,7 +330,7 @@ export class PublicSupportController {
           'HttpOnly',
           'SameSite=Lax',
         ];
-        if (process.env.NODE_ENV === 'production') {
+        if (this.config.isProduction) {
           cookieAttributes.push('Secure');
         }
         res.setHeader('Set-Cookie', cookieAttributes.join('; '));
@@ -341,7 +341,7 @@ export class PublicSupportController {
         const thumbnailUrl = '/api/v1/support/rewards/download?type=thumbnail';
 
         // Record distribution telemetry
-        await this.deps.firestore.incrementRewardImageDistributedCount(activeReward.id);
+        await this.deps.supportRepo.incrementRewardImageDistributedCount(activeReward.id);
 
         rewardPayload = {
           title: activeReward.title,
@@ -385,7 +385,7 @@ export class PublicSupportController {
     try {
       const page = parseInt(String(req.query.page || '1'), 10) || 1;
       const limit = parseInt(String(req.query.limit || '120'), 10) || 120;
-      const result = await this.deps.firestore.getPublicSupporters(page, limit);
+      const result = await this.deps.supportRepo.getPublicSupporters(page, limit);
       res.status(200).json(result);
     } catch (error) {
       logger.error('[PublicSupportController] Error retrieving public credits', error);
@@ -501,7 +501,7 @@ export class PublicSupportController {
 
       try {
         // Idempotency: Skip if already recorded
-        const existingTx = await this.deps.firestore.getSupportTransactionBySessionId(session.id);
+        const existingTx = await this.deps.supportRepo.getSupportTransactionBySessionId(session.id);
         if (existingTx) {
           logger.info('[PublicSupportController] Transaction already recorded. Skipping webhook', {
             maskedSessionId: maskSessionId(session.id),
@@ -549,11 +549,11 @@ export class PublicSupportController {
         }
         const paidAtMs = this.resolvePaidAtMs(paidSession);
 
-        const activeReward = await this.deps.firestore.getActiveRewardImage();
+        const activeReward = await this.deps.supportRepo.getActiveRewardImage();
         const mergedSession: Stripe.Checkout.Session = { ...session, ...paidSession };
         const transactionDoc = this.buildTransactionDoc(mergedSession, paidAtMs, activeReward?.id);
 
-        const created = await this.deps.firestore.createSupportTransaction(transactionDoc);
+        const created = await this.deps.supportRepo.createSupportTransaction(transactionDoc);
         if (!created) {
           res.status(200).json({ received: true, status: 'already_processed' });
           return;
@@ -604,7 +604,7 @@ export class PublicSupportController {
       const type = req.query.type === 'thumbnail' ? 'thumbnail' : 'master';
 
       // Step 1: Verify payment and retrieve transaction record
-      const transaction = await this.deps.firestore.getSupportTransactionBySessionId(sessionId);
+      const transaction = await this.deps.supportRepo.getSupportTransactionBySessionId(sessionId);
       let sessionPaidAtMs: number | null = null;
 
       if (!transaction) {
@@ -667,9 +667,9 @@ export class PublicSupportController {
       // Step 3: Resolve reward image record (do not fall back to a newer reward if a pinned rewardImageId was deleted)
       let rewardDoc: RewardImageDoc | null = null;
       if (transaction?.rewardImageId && transaction.rewardImageId !== 'none') {
-        rewardDoc = await this.deps.firestore.getRewardImageById(transaction.rewardImageId);
+        rewardDoc = await this.deps.supportRepo.getRewardImageById(transaction.rewardImageId);
       } else if (!transaction?.rewardImageId) {
-        rewardDoc = await this.deps.firestore.getActiveRewardImage();
+        rewardDoc = await this.deps.supportRepo.getActiveRewardImage();
       }
 
       if (!rewardDoc) {

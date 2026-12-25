@@ -56,6 +56,7 @@ describe('PublicSupportController Unit Tests', () => {
       deps,
       {
         ...config.support,
+        isProduction: false,
         stripeWebhookSecret: 'whsec_test_secret',
         stripeSecretKey: 'sk_test_secret',
       },
@@ -69,6 +70,7 @@ describe('PublicSupportController Unit Tests', () => {
         deps,
         {
           ...config.support,
+          isProduction: false,
           stripeSecretKey: '',
         },
       );
@@ -108,13 +110,13 @@ describe('PublicSupportController Unit Tests', () => {
         amount_total: 1000,
         payment_intent: paidIntent(1),
       });
-      deps.firestore.getSupportTransactionBySessionId.mockResolvedValue({
+      deps.supportRepo.getSupportTransactionBySessionId.mockResolvedValue({
         id: 'tx_reload_123',
         tier: 'silver',
         itemLabel: 'サーバーリソース差し入れ',
         safeName: 'アリス',
       });
-      deps.firestore.getActiveRewardImage.mockResolvedValue(null);
+      deps.supportRepo.getActiveRewardImage.mockResolvedValue(null);
 
       await controller.verifySession(req as Request, res as Response);
 
@@ -163,14 +165,14 @@ describe('PublicSupportController Unit Tests', () => {
         amount_total: 1000,
       });
 
-      deps.firestore.getSupportTransactionBySessionId.mockResolvedValue({
+      deps.supportRepo.getSupportTransactionBySessionId.mockResolvedValue({
         id: 'tx_paid_123',
         tier: 'silver',
         itemLabel: 'サーバーリソース差し入れ',
         safeName: 'アリス',
       });
 
-      deps.firestore.getActiveRewardImage.mockResolvedValue({
+      deps.supportRepo.getActiveRewardImage.mockResolvedValue({
         id: 'reward_2026_10',
         title: 'サポーター特典イラスト',
         storagePath: 'rewards/2026-10/halloween.png',
@@ -179,7 +181,7 @@ describe('PublicSupportController Unit Tests', () => {
       await controller.verifySession(req as Request, res as Response);
 
       expect(statusMock).toHaveBeenCalledWith(200);
-      expect(deps.firestore.incrementRewardImageDistributedCount).toHaveBeenCalledWith('reward_2026_10');
+      expect(deps.supportRepo.incrementRewardImageDistributedCount).toHaveBeenCalledWith('reward_2026_10');
       expect(res.setHeader).toHaveBeenCalledWith(
         'Set-Cookie',
         expect.stringContaining('__session='),
@@ -187,6 +189,10 @@ describe('PublicSupportController Unit Tests', () => {
       expect(res.setHeader).toHaveBeenCalledWith(
         'Set-Cookie',
         expect.stringContaining('HttpOnly; SameSite=Lax'),
+      );
+      expect(res.setHeader).toHaveBeenCalledWith(
+        'Set-Cookie',
+        expect.not.stringContaining('Secure'),
       );
       expect(jsonMock).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -203,6 +209,45 @@ describe('PublicSupportController Unit Tests', () => {
       );
     });
 
+    it('sets Secure attribute on reward ticket cookie when isProduction is true', async () => {
+      const prodController = new PublicSupportController(
+        deps,
+        {
+          ...config.support,
+          isProduction: true,
+          stripeWebhookSecret: 'whsec_test_secret',
+          stripeSecretKey: 'sk_test_secret',
+        },
+        mockStripe as unknown as Stripe,
+      );
+      req.headers = { 'x-stripe-session-id': 'cs_prod_123' };
+      mockStripe.checkout.sessions.retrieve.mockResolvedValue({
+        id: 'cs_prod_123',
+        payment_status: 'paid',
+        payment_intent: paidIntent(1),
+        amount_total: 1000,
+      });
+      deps.supportRepo.getSupportTransactionBySessionId.mockResolvedValue({
+        id: 'tx_prod_123',
+        tier: 'silver',
+        itemLabel: 'サーバーリソース差し入れ',
+        safeName: 'アリス',
+      });
+      deps.supportRepo.getActiveRewardImage.mockResolvedValue({
+        id: 'reward_prod_01',
+        title: 'サポーター特典イラスト',
+        storagePath: 'rewards/2026-10/prod.png',
+      });
+
+      await prodController.verifySession(req as Request, res as Response);
+
+      expect(statusMock).toHaveBeenCalledWith(200);
+      expect(res.setHeader).toHaveBeenCalledWith(
+        'Set-Cookie',
+        expect.stringContaining('HttpOnly; SameSite=Lax; Secure'),
+      );
+    });
+
     it('handles paid session gracefully when no active reward image exists', async () => {
       req.headers = { 'x-stripe-session-id': 'cs_paid_no_img' };
       mockStripe.checkout.sessions.retrieve.mockResolvedValue({
@@ -212,8 +257,8 @@ describe('PublicSupportController Unit Tests', () => {
         amount_total: 300,
       });
 
-      deps.firestore.getSupportTransactionBySessionId.mockResolvedValue(null);
-      deps.firestore.getActiveRewardImage.mockResolvedValue(null);
+      deps.supportRepo.getSupportTransactionBySessionId.mockResolvedValue(null);
+      deps.supportRepo.getActiveRewardImage.mockResolvedValue(null);
 
       await controller.verifySession(req as Request, res as Response);
 
@@ -236,7 +281,7 @@ describe('PublicSupportController Unit Tests', () => {
         payment_intent: paidIntent(1),
         amount_total: 1000,
       });
-      deps.firestore.getSupportTransactionBySessionId.mockResolvedValue({
+      deps.supportRepo.getSupportTransactionBySessionId.mockResolvedValue({
         id: 'tx_hidden_123',
         safeName: '秘密のマスター',
         creditVisibility: 'hide',
@@ -264,7 +309,7 @@ describe('PublicSupportController Unit Tests', () => {
         amount_total: 1000,
         payment_intent: paidIntent(40),
       });
-      deps.firestore.getSupportTransactionBySessionId.mockResolvedValue({
+      deps.supportRepo.getSupportTransactionBySessionId.mockResolvedValue({
         id: 'tx_expired_123',
         safeName: 'Test2',
         tier: 'gold',
@@ -293,13 +338,13 @@ describe('PublicSupportController Unit Tests', () => {
         amount_total: 1000,
         payment_intent: paidIntent(1),
       });
-      deps.firestore.getSupportTransactionBySessionId.mockResolvedValue({
+      deps.supportRepo.getSupportTransactionBySessionId.mockResolvedValue({
         id: 'tx_expand_123',
         tier: 'silver',
         itemLabel: 'サーバーリソース差し入れ',
         safeName: 'アリス',
       });
-      deps.firestore.getActiveRewardImage.mockResolvedValue(null);
+      deps.supportRepo.getActiveRewardImage.mockResolvedValue(null);
 
       await controller.verifySession(req as Request, res as Response);
 
@@ -325,7 +370,7 @@ describe('PublicSupportController Unit Tests', () => {
         valid: false,
         error: 'Unable to determine payment time. Please retry.',
       });
-      expect(deps.firestore.createSupportTransaction).not.toHaveBeenCalled();
+      expect(deps.supportRepo.createSupportTransaction).not.toHaveBeenCalled();
       expect(deps.tasks.enqueueSupportTask).not.toHaveBeenCalled();
     });
 
@@ -337,7 +382,7 @@ describe('PublicSupportController Unit Tests', () => {
         amount_total: 1000,
         payment_intent: paidIntent(24 * 60), // paid yesterday
       });
-      deps.firestore.getSupportTransactionBySessionId.mockResolvedValue({
+      deps.supportRepo.getSupportTransactionBySessionId.mockResolvedValue({
         id: 'tx_recreated_123',
         safeName: 'Test3',
         tier: 'silver',
@@ -363,12 +408,12 @@ describe('PublicSupportController Unit Tests', () => {
         amount_total: 1000,
         payment_intent: intent,
       });
-      deps.firestore.getSupportTransactionBySessionId.mockResolvedValue(null);
-      deps.firestore.getActiveRewardImage.mockResolvedValue(null);
+      deps.supportRepo.getSupportTransactionBySessionId.mockResolvedValue(null);
+      deps.supportRepo.getActiveRewardImage.mockResolvedValue(null);
 
       await controller.verifySession(req as Request, res as Response);
 
-      expect(deps.firestore.createSupportTransaction).toHaveBeenCalledWith(
+      expect(deps.supportRepo.createSupportTransaction).toHaveBeenCalledWith(
         expect.objectContaining({
           stripeSessionId: 'cs_autosync_123',
           stripePaymentIntentId: 'pi_test_paid',
@@ -384,7 +429,7 @@ describe('PublicSupportController Unit Tests', () => {
         payment_status: 'paid',
         payment_intent: paidIntent(1),
       });
-      deps.firestore.getSupportTransactionBySessionId.mockRejectedValue(new Error('Firestore DB failure'));
+      deps.supportRepo.getSupportTransactionBySessionId.mockRejectedValue(new Error('Firestore DB failure'));
 
       await controller.verifySession(req as Request, res as Response);
 
@@ -405,12 +450,12 @@ describe('PublicSupportController Unit Tests', () => {
         limit: 120,
         totalPages: 1,
       };
-      deps.firestore.getPublicSupporters.mockResolvedValue(mockResult as any);
+      deps.supportRepo.getPublicSupporters.mockResolvedValue(mockResult as any);
 
       await controller.getCredits(req as Request, res as Response);
 
       expect(statusMock).toHaveBeenCalledWith(200);
-      expect(deps.firestore.getPublicSupporters).toHaveBeenCalledWith(1, 120);
+      expect(deps.supportRepo.getPublicSupporters).toHaveBeenCalledWith(1, 120);
       expect(jsonMock).toHaveBeenCalledWith(mockResult);
     });
 
@@ -423,17 +468,17 @@ describe('PublicSupportController Unit Tests', () => {
         limit: 50,
         totalPages: 2,
       };
-      deps.firestore.getPublicSupporters.mockResolvedValue(mockResult as any);
+      deps.supportRepo.getPublicSupporters.mockResolvedValue(mockResult as any);
 
       await controller.getCredits(req as Request, res as Response);
 
       expect(statusMock).toHaveBeenCalledWith(200);
-      expect(deps.firestore.getPublicSupporters).toHaveBeenCalledWith(2, 50);
+      expect(deps.supportRepo.getPublicSupporters).toHaveBeenCalledWith(2, 50);
       expect(jsonMock).toHaveBeenCalledWith(mockResult);
     });
 
     it('returns 500 when getPublicSupporters throws an error', async () => {
-      deps.firestore.getPublicSupporters.mockRejectedValue(new Error('DB read error'));
+      deps.supportRepo.getPublicSupporters.mockRejectedValue(new Error('DB read error'));
 
       await controller.getCredits(req as Request, res as Response);
 
@@ -448,6 +493,7 @@ describe('PublicSupportController Unit Tests', () => {
         deps,
         {
           ...config.support,
+          isProduction: false,
           stripeWebhookSecret: '',
         },
         mockStripe as unknown as Stripe,
@@ -513,7 +559,7 @@ describe('PublicSupportController Unit Tests', () => {
       req.headers = { 'stripe-signature': 'valid_sig' };
       (req as any).rawBody = Buffer.from('{}');
 
-      deps.firestore.getSupportTransactionBySessionId.mockResolvedValue({
+      deps.supportRepo.getSupportTransactionBySessionId.mockResolvedValue({
         id: 'tx_already_processed',
       });
 
@@ -524,7 +570,7 @@ describe('PublicSupportController Unit Tests', () => {
         received: true,
         status: 'already_processed',
       });
-      expect(deps.firestore.createSupportTransaction).not.toHaveBeenCalled();
+      expect(deps.supportRepo.createSupportTransaction).not.toHaveBeenCalled();
       expect(deps.tasks.enqueueSupportTask).not.toHaveBeenCalled();
     });
 
@@ -561,13 +607,13 @@ describe('PublicSupportController Unit Tests', () => {
       req.headers = { 'stripe-signature': 'valid_sig' };
       (req as any).rawBody = Buffer.from('{}');
 
-      deps.firestore.getSupportTransactionBySessionId.mockResolvedValue(null);
-      deps.firestore.getActiveRewardImage.mockResolvedValue({ id: 'reward_gold_oct' });
+      deps.supportRepo.getSupportTransactionBySessionId.mockResolvedValue(null);
+      deps.supportRepo.getActiveRewardImage.mockResolvedValue({ id: 'reward_gold_oct' });
 
       await controller.handleWebhook(req as Request, res as Response);
 
       expect(statusMock).toHaveBeenCalledWith(200);
-      expect(deps.firestore.createSupportTransaction).toHaveBeenCalledWith(
+      expect(deps.supportRepo.createSupportTransaction).toHaveBeenCalledWith(
         expect.objectContaining({
           id: 'tx_abc123',
           stripeSessionId: 'cs_test_abc123',
@@ -604,12 +650,12 @@ describe('PublicSupportController Unit Tests', () => {
       });
       req.headers = { 'stripe-signature': 'valid_sig' };
       (req as any).rawBody = Buffer.from('{}');
-      deps.firestore.getSupportTransactionBySessionId.mockResolvedValue(null);
+      deps.supportRepo.getSupportTransactionBySessionId.mockResolvedValue(null);
 
       await controller.handleWebhook(req as Request, res as Response);
 
       expect(statusMock).toHaveBeenCalledWith(500);
-      expect(deps.firestore.createSupportTransaction).not.toHaveBeenCalled();
+      expect(deps.supportRepo.createSupportTransaction).not.toHaveBeenCalled();
       expect(deps.tasks.enqueueSupportTask).not.toHaveBeenCalled();
     });
 
@@ -639,12 +685,12 @@ describe('PublicSupportController Unit Tests', () => {
       req.headers = { 'stripe-signature': 'valid_sig' };
       (req as any).rawBody = Buffer.from('{}');
 
-      deps.firestore.getSupportTransactionBySessionId.mockResolvedValue(null);
-      deps.firestore.getActiveRewardImage.mockResolvedValue(null);
+      deps.supportRepo.getSupportTransactionBySessionId.mockResolvedValue(null);
+      deps.supportRepo.getActiveRewardImage.mockResolvedValue(null);
 
       await controller.handleWebhook(req as Request, res as Response);
 
-      expect(deps.firestore.createSupportTransaction).toHaveBeenCalledWith(
+      expect(deps.supportRepo.createSupportTransaction).toHaveBeenCalledWith(
         expect.objectContaining({
           rawName: '',
           safeName: config.support.fallbackName,
@@ -670,8 +716,8 @@ describe('PublicSupportController Unit Tests', () => {
       req.headers = { 'stripe-signature': 'valid_sig' };
       (req as any).rawBody = Buffer.from('{}');
 
-      deps.firestore.getSupportTransactionBySessionId.mockResolvedValue(null);
-      deps.firestore.createSupportTransaction.mockRejectedValue(new Error('Database write failure'));
+      deps.supportRepo.getSupportTransactionBySessionId.mockResolvedValue(null);
+      deps.supportRepo.createSupportTransaction.mockRejectedValue(new Error('Database write failure'));
 
       await controller.handleWebhook(req as Request, res as Response);
 
@@ -701,6 +747,7 @@ describe('PublicSupportController Unit Tests', () => {
         deps,
         {
           ...config.support,
+          isProduction: false,
           paymentLinks: {
             bronze: 'https://buy.stripe.com/test_bronze',
             silver: 'https://buy.stripe.com/test_silver',
@@ -753,6 +800,7 @@ describe('PublicSupportController Unit Tests', () => {
         deps,
         {
           ...config.support,
+          isProduction: false,
           contactEmail: 'contact@example.com',
         },
         mockStripe,
@@ -770,6 +818,7 @@ describe('PublicSupportController Unit Tests', () => {
         deps,
         {
           ...config.support,
+          isProduction: false,
           paymentLinks: {
             bronze: '',
             silver: '',
@@ -823,7 +872,7 @@ describe('PublicSupportController Unit Tests', () => {
       await controller.downloadReward(req as Request, res as Response);
 
       expect(statusMock).toHaveBeenCalledWith(400);
-      expect(deps.firestore.getSupportTransactionBySessionId).not.toHaveBeenCalled();
+      expect(deps.supportRepo.getSupportTransactionBySessionId).not.toHaveBeenCalled();
       expect(mockStripe.checkout.sessions.retrieve).not.toHaveBeenCalled();
     });
 
@@ -834,14 +883,14 @@ describe('PublicSupportController Unit Tests', () => {
       await controller.downloadReward(req as Request, res as Response);
 
       expect(statusMock).toHaveBeenCalledWith(400);
-      expect(deps.firestore.getSupportTransactionBySessionId).not.toHaveBeenCalled();
+      expect(deps.supportRepo.getSupportTransactionBySessionId).not.toHaveBeenCalled();
       expect(mockStripe.checkout.sessions.retrieve).not.toHaveBeenCalled();
     });
 
     it('returns 403 when session is not paid', async () => {
       req.query = {};
       req.headers = { cookie: '__session=cs_unpaid_123' };
-      deps.firestore.getSupportTransactionBySessionId.mockResolvedValue(null);
+      deps.supportRepo.getSupportTransactionBySessionId.mockResolvedValue(null);
       mockStripe.checkout.sessions.retrieve.mockResolvedValue({
         id: 'cs_unpaid_123',
         payment_status: 'unpaid',
@@ -855,7 +904,7 @@ describe('PublicSupportController Unit Tests', () => {
     it('returns 404 when Stripe session retrieval fails', async () => {
       req.query = {};
       req.headers = { cookie: '__session=cs_nonexistent' };
-      deps.firestore.getSupportTransactionBySessionId.mockResolvedValue(null);
+      deps.supportRepo.getSupportTransactionBySessionId.mockResolvedValue(null);
       mockStripe.checkout.sessions.retrieve.mockRejectedValue(new Error('Session not found'));
 
       await controller.downloadReward(req as Request, res as Response);
@@ -866,7 +915,7 @@ describe('PublicSupportController Unit Tests', () => {
     it('returns 410 Gone when no record exists and Stripe payment time is older than 30 minutes', async () => {
       req.query = {};
       req.headers = { cookie: '__session=cs_old_norec' };
-      deps.firestore.getSupportTransactionBySessionId.mockResolvedValue(null);
+      deps.supportRepo.getSupportTransactionBySessionId.mockResolvedValue(null);
       mockStripe.checkout.sessions.retrieve.mockResolvedValue({
         id: 'cs_old_norec',
         payment_status: 'paid',
@@ -885,7 +934,7 @@ describe('PublicSupportController Unit Tests', () => {
     it('returns 502 when no record exists and the Stripe payment time is unavailable', async () => {
       req.query = {};
       req.headers = { cookie: '__session=cs_nopi_norec' };
-      deps.firestore.getSupportTransactionBySessionId.mockResolvedValue(null);
+      deps.supportRepo.getSupportTransactionBySessionId.mockResolvedValue(null);
       mockStripe.checkout.sessions.retrieve.mockResolvedValue({
         id: 'cs_nopi_norec',
         payment_status: 'paid',
@@ -903,7 +952,7 @@ describe('PublicSupportController Unit Tests', () => {
       req.query = {};
       req.headers = { cookie: '__session=cs_expired_123' };
       const fortyMinutesAgo = new Date(Date.now() - 40 * 60 * 1000).toISOString();
-      deps.firestore.getSupportTransactionBySessionId.mockResolvedValue({
+      deps.supportRepo.getSupportTransactionBySessionId.mockResolvedValue({
         id: 'tx_expired_123',
         createdAt: fortyMinutesAgo,
         rewardImageId: 'reward_1',
@@ -920,12 +969,12 @@ describe('PublicSupportController Unit Tests', () => {
       req.query = { type: 'master' };
       req.headers = { cookie: '__session=cs_valid_123' };
       const tenMinutesAgo = new Date(Date.now() - 10 * 60 * 1000).toISOString();
-      deps.firestore.getSupportTransactionBySessionId.mockResolvedValue({
+      deps.supportRepo.getSupportTransactionBySessionId.mockResolvedValue({
         id: 'tx_valid_123',
         createdAt: tenMinutesAgo,
         rewardImageId: 'reward_1',
       });
-      deps.firestore.getRewardImageById.mockResolvedValue({
+      deps.supportRepo.getRewardImageById.mockResolvedValue({
         id: 'reward_1',
         title: 'Special Halloween Art',
         storagePath: 'rewards/art.png',
@@ -946,12 +995,12 @@ describe('PublicSupportController Unit Tests', () => {
     it('streams thumbnail with inline disposition when type=thumbnail', async () => {
       req.query = { type: 'thumbnail' };
       req.headers = { cookie: '__session=cs_valid_thumb' };
-      deps.firestore.getSupportTransactionBySessionId.mockResolvedValue({
+      deps.supportRepo.getSupportTransactionBySessionId.mockResolvedValue({
         id: 'tx_valid_thumb',
         createdAt: new Date().toISOString(),
         rewardImageId: 'reward_1',
       });
-      deps.firestore.getRewardImageById.mockResolvedValue({
+      deps.supportRepo.getRewardImageById.mockResolvedValue({
         id: 'reward_1',
         title: 'Special Art',
         storagePath: 'rewards/art.png',
@@ -973,12 +1022,12 @@ describe('PublicSupportController Unit Tests', () => {
     it('returns 404 when reward record does not exist', async () => {
       req.query = {};
       req.headers = { cookie: '__session=cs_no_reward' };
-      deps.firestore.getSupportTransactionBySessionId.mockResolvedValue({
+      deps.supportRepo.getSupportTransactionBySessionId.mockResolvedValue({
         id: 'tx_no_reward',
         createdAt: new Date().toISOString(),
         rewardImageId: 'none',
       });
-      deps.firestore.getActiveRewardImage.mockResolvedValue(null);
+      deps.supportRepo.getActiveRewardImage.mockResolvedValue(null);
 
       await controller.downloadReward(req as Request, res as Response);
 
@@ -995,12 +1044,12 @@ describe('PublicSupportController Unit Tests', () => {
         payment_intent: paidIntent(1),
         amount_total: 1000,
       });
-      deps.firestore.getSupportTransactionBySessionId.mockResolvedValue({
+      deps.supportRepo.getSupportTransactionBySessionId.mockResolvedValue({
         id: 'tx_cookie_auth_123',
         createdAt: new Date().toISOString(),
         rewardImageId: 'reward_1',
       });
-      deps.firestore.getRewardImageById.mockResolvedValue({
+      deps.supportRepo.getRewardImageById.mockResolvedValue({
         id: 'reward_1',
         title: 'Cookie Auth Art',
         storagePath: 'rewards/art.jpg',
@@ -1020,12 +1069,12 @@ describe('PublicSupportController Unit Tests', () => {
       jest.clearAllMocks();
       req.query = { type: 'master' };
       req.headers = { cookie: `other_cookie=1; ${cookiePair}` };
-      deps.firestore.getSupportTransactionBySessionId.mockResolvedValue({
+      deps.supportRepo.getSupportTransactionBySessionId.mockResolvedValue({
         id: 'tx_cookie_auth_123',
         createdAt: new Date().toISOString(),
         rewardImageId: 'reward_1',
       });
-      deps.firestore.getRewardImageById.mockResolvedValue({
+      deps.supportRepo.getRewardImageById.mockResolvedValue({
         id: 'reward_1',
         title: 'Cookie Auth Art',
         storagePath: 'rewards/art.jpg',
@@ -1035,7 +1084,7 @@ describe('PublicSupportController Unit Tests', () => {
 
       await controller.downloadReward(req as Request, res as Response);
 
-      expect(deps.firestore.getSupportTransactionBySessionId).toHaveBeenCalledWith('cs_cookie_auth_123');
+      expect(deps.supportRepo.getSupportTransactionBySessionId).toHaveBeenCalledWith('cs_cookie_auth_123');
       expect(res.setHeader).toHaveBeenCalledWith('Content-Type', 'image/jpeg');
       expect(statusMock).toHaveBeenCalledWith(200);
       expect(res.send).toHaveBeenCalledWith(fakeBuffer);
@@ -1049,7 +1098,7 @@ describe('PublicSupportController Unit Tests', () => {
 
       expect(statusMock).toHaveBeenCalledWith(400);
       expect(jsonMock).toHaveBeenCalledWith({ error: 'Missing or invalid session' });
-      expect(deps.firestore.getSupportTransactionBySessionId).not.toHaveBeenCalled();
+      expect(deps.supportRepo.getSupportTransactionBySessionId).not.toHaveBeenCalled();
       expect(mockStripe.checkout.sessions.retrieve).not.toHaveBeenCalled();
     });
 
@@ -1066,7 +1115,7 @@ describe('PublicSupportController Unit Tests', () => {
     it('rejects a forged cookie for a session that does not exist in Stripe', async () => {
       req.query = { type: 'master' };
       req.headers = { cookie: '__session=cs_forged_by_attacker' };
-      deps.firestore.getSupportTransactionBySessionId.mockResolvedValue(null);
+      deps.supportRepo.getSupportTransactionBySessionId.mockResolvedValue(null);
       mockStripe.checkout.sessions.retrieve.mockRejectedValue(new Error('No such checkout session'));
 
       await controller.downloadReward(req as Request, res as Response);
@@ -1078,13 +1127,13 @@ describe('PublicSupportController Unit Tests', () => {
     it('does not fall back to active reward image when a transaction-pinned rewardImageId was deleted', async () => {
       req.query = { type: 'master' };
       req.headers = { cookie: '__session=cs_deleted_reward' };
-      deps.firestore.getSupportTransactionBySessionId.mockResolvedValue({
+      deps.supportRepo.getSupportTransactionBySessionId.mockResolvedValue({
         id: 'tx_deleted_reward',
         createdAt: new Date().toISOString(),
         rewardImageId: 'deleted_reward_id',
       });
-      deps.firestore.getRewardImageById.mockResolvedValue(null);
-      deps.firestore.getActiveRewardImage.mockResolvedValue({
+      deps.supportRepo.getRewardImageById.mockResolvedValue(null);
+      deps.supportRepo.getActiveRewardImage.mockResolvedValue({
         id: 'newer_reward_id',
         title: 'Newer Reward',
         storagePath: 'rewards/newer.png',
@@ -1092,7 +1141,7 @@ describe('PublicSupportController Unit Tests', () => {
 
       await controller.downloadReward(req as Request, res as Response);
 
-      expect(deps.firestore.getActiveRewardImage).not.toHaveBeenCalled();
+      expect(deps.supportRepo.getActiveRewardImage).not.toHaveBeenCalled();
       expect(statusMock).toHaveBeenCalledWith(404);
     });
   });

@@ -1,4 +1,4 @@
-import { IFirestoreService } from '../../types';
+import type { ISocialAndCampaignRepository } from '../../types';
 import { CampaignDoc } from '@rebecca/types';
 
 /**
@@ -20,7 +20,9 @@ export interface CampaignGuardResult {
  * so that Cloud Scheduler and Cloud Tasks can retry the job rather than silently falling back.
  */
 export class CampaignGuard {
-  constructor(private readonly firestore: IFirestoreService) {}
+  constructor(
+    private readonly socialRepo: Pick<ISocialAndCampaignRepository, 'getActiveCampaign'>,
+  ) {}
 
   /**
    * Evaluates if routine posts should be suppressed.
@@ -28,7 +30,7 @@ export class CampaignGuard {
    * @returns An object with `shouldSuppress: boolean` and optionally the active `campaign`.
    */
   async shouldSuppressRoutinePost(): Promise<CampaignGuardResult> {
-    const activeCampaign = await this.firestore.getActiveCampaign();
+    const activeCampaign = await this.socialRepo.getActiveCampaign();
     if (activeCampaign && !activeCampaign.isPaused) {
       return {
         shouldSuppress: true,

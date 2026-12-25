@@ -69,6 +69,14 @@ export interface SupportConfig {
 }
 
 /**
+ * Runtime configuration contract for {@link PublicSupportController} requiring explicit environment mode.
+ */
+export interface PublicSupportConfig extends SupportConfig {
+  /** Whether the service runs in production mode (`true` enforces the `Secure` attribute on reward ticket cookies). */
+  readonly isProduction: boolean;
+}
+
+/**
  * Task payload dispatched by Cloud Tasks to the `/worker/support-post` endpoint.
  */
 export interface SupportTaskPayload {

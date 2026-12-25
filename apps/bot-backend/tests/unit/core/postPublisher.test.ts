@@ -37,17 +37,17 @@ describe('PostPublisher Unit Tests', () => {
     expect(result.assetId).toBe('img_1');
     expect(result.mediaCaption).toBe('smiling character in café');
 
-    expect(deps.gemini.generateEmbedding).not.toHaveBeenCalled();
-    expect(deps.firestore.findImagesByVector).not.toHaveBeenCalled();
+    expect(deps.geminiEmbedding.generateEmbedding).not.toHaveBeenCalled();
+    expect(deps.assetRepo.findImagesByVector).not.toHaveBeenCalled();
     expect(deps.storage.downloadImage).toHaveBeenCalledWith('https://storage.googleapis.com/test.png');
     expect(deps.xApi.uploadMedia).toHaveBeenCalledWith(expect.any(Buffer), 'image/png');
-    expect(deps.firestore.updateImageLastUsed).toHaveBeenCalledWith('img_1');
+    expect(deps.assetRepo.updateImageLastUsed).toHaveBeenCalledWith('img_1');
     expect(deps.xApi.tweet).toHaveBeenCalledWith(
       '今日も一日お疲れ様♡ #全肯定AIレベッカ',
       { mediaIds: ['media_123'] },
     );
-    expect(deps.firestore.getTimelineSummary).not.toHaveBeenCalled();
-    expect(deps.firestore.saveTimelinePost).not.toHaveBeenCalled();
+    expect(deps.timelineRepo.getTimelineSummary).not.toHaveBeenCalled();
+    expect(deps.timelineRepo.saveTimelinePost).not.toHaveBeenCalled();
   });
 
   it('should publish replyToMention with attachImage: false (ignoring matchedIllustration)', async () => {
@@ -71,7 +71,7 @@ describe('PostPublisher Unit Tests', () => {
 
     expect(deps.storage.downloadImage).not.toHaveBeenCalled();
     expect(deps.xApi.uploadMedia).not.toHaveBeenCalled();
-    expect(deps.firestore.updateImageLastUsed).not.toHaveBeenCalled();
+    expect(deps.assetRepo.updateImageLastUsed).not.toHaveBeenCalled();
 
     expect(deps.xApi.replyToMention).toHaveBeenCalledWith(
       'in_reply_123',
@@ -177,14 +177,14 @@ describe('PostPublisher Unit Tests', () => {
     });
     expect(nullMediaFallback.attachedMedia).toBe(false);
     expect(nullMediaFallback.assetId).toBeUndefined();
-    expect(deps.firestore.updateImageLastUsed).not.toHaveBeenCalled();
+    expect(deps.assetRepo.updateImageLastUsed).not.toHaveBeenCalled();
   });
 
   it('should still succeed without throwing if updateImageLastUsed fails after xApi.tweet publishes', async () => {
     (deps.storage.downloadImage as jest.Mock).mockResolvedValue(Buffer.from('fake'));
     (deps.xApi.uploadMedia as jest.Mock).mockResolvedValue('media_cool');
     (deps.xApi.tweet as jest.Mock).mockResolvedValueOnce({ data: { id: 'tweet_posted_ok' } });
-    (deps.firestore.updateImageLastUsed as jest.Mock).mockRejectedValueOnce(new Error('Firestore transient error'));
+    (deps.assetRepo.updateImageLastUsed as jest.Mock).mockRejectedValueOnce(new Error('Firestore transient error'));
 
     const res = await publishPost(deps, {
       text: 'Posted before cooldown fail',
@@ -216,7 +216,7 @@ describe('PostPublisher Unit Tests', () => {
     ).rejects.toThrow('X API 503');
 
     expect(deps.xApi.uploadMedia).toHaveBeenCalledWith(expect.any(Buffer), 'image/webp');
-    expect(deps.firestore.updateImageLastUsed).not.toHaveBeenCalled();
+    expect(deps.assetRepo.updateImageLastUsed).not.toHaveBeenCalled();
 
     jest.clearAllMocks();
     (deps.xApi.tweet as jest.Mock).mockResolvedValueOnce({ data: { id: 'tweet_poll' } });

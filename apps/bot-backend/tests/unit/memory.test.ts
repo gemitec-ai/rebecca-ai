@@ -35,11 +35,11 @@ describe('Memory Module', () => {
 
             await saveInteraction(deps, 'user1', 'Hello', 'Hi there');
 
-            expect(deps.firestore.appendEpisodicBuffer).toHaveBeenCalledTimes(2);
-            expect(deps.firestore.appendEpisodicBuffer).toHaveBeenNthCalledWith(1, 'user1', {
+            expect(deps.userRepo.appendEpisodicBuffer).toHaveBeenCalledTimes(2);
+            expect(deps.userRepo.appendEpisodicBuffer).toHaveBeenNthCalledWith(1, 'user1', {
                 role: 'user', content: 'Hello', timestamp: '2024-01-01T00:00:00.000Z'
             });
-            expect(deps.firestore.appendEpisodicBuffer).toHaveBeenNthCalledWith(2, 'user1', {
+            expect(deps.userRepo.appendEpisodicBuffer).toHaveBeenNthCalledWith(2, 'user1', {
                 role: 'model', content: 'Hi there', timestamp: '2024-01-01T00:00:00.000Z'
             });
 
@@ -57,25 +57,25 @@ describe('Memory Module', () => {
         describe('consolidateUser', () => {
             it('should return early if episodic buffer is empty (boundary case)', async () => {
                 await useCase.consolidateUser('user1', { episodicBuffer: [] } as unknown as FirestoreUser);
-                expect(deps.gemini.generateDreaming).not.toHaveBeenCalled();
+                expect(deps.geminiMemory.generateDreaming).not.toHaveBeenCalled();
             });
 
             it('should generate and update core profile (normal case)', async () => {
-                deps.gemini.generateDreaming.mockResolvedValueOnce({ attributes: ['cool'] });
+                deps.geminiMemory.generateDreaming.mockResolvedValueOnce({ attributes: ['cool'] });
                 
                 await useCase.consolidateUser('user1', { episodicBuffer: [{ role: 'user', content: 'hi' }] } as unknown as FirestoreUser);
                 
-                expect(deps.gemini.generateDreaming).toHaveBeenCalled();
-                expect(deps.firestore.updateCoreProfile).toHaveBeenCalledWith('user1', { attributes: ['cool'] }, [{ role: 'user', content: 'hi' }], expect.any(String));
+                expect(deps.geminiMemory.generateDreaming).toHaveBeenCalled();
+                expect(deps.userRepo.updateCoreProfile).toHaveBeenCalledWith('user1', { attributes: ['cool'] }, [{ role: 'user', content: 'hi' }], expect.any(String));
             });
 
             it('should catch and log error if generateDreaming fails (abnormal case)', async () => {
                 const loggerSpy = jest.spyOn(logger, 'error').mockImplementation(() => {});
-                deps.gemini.generateDreaming.mockRejectedValueOnce(new Error('API Error'));
+                deps.geminiMemory.generateDreaming.mockRejectedValueOnce(new Error('API Error'));
                 
                 await useCase.consolidateUser('user1', { episodicBuffer: [{ role: 'user', content: 'hi' }] } as unknown as FirestoreUser);
                 
-                expect(deps.firestore.updateCoreProfile).not.toHaveBeenCalled();
+                expect(deps.userRepo.updateCoreProfile).not.toHaveBeenCalled();
                 expect(loggerSpy).toHaveBeenCalledWith('[GlobalDreamingUseCase] Dreaming failed for user', expect.any(Error), { userId: 'user1' });
                 
                 loggerSpy.mockRestore();
@@ -84,18 +84,18 @@ describe('Memory Module', () => {
 
         describe('execute', () => {
             it('should consolidate users with pending buffers and skip users with empty buffers', async () => {
-                deps.firestore.getAllUsers.mockResolvedValue([
+                deps.userRepo.getAllUsers.mockResolvedValue([
                     { id: 'u1', episodicBuffer: [{ role: 'user', content: 'hello' }] },
                     { id: 'u2', episodicBuffer: [] } // will skip dreaming
                 ]);
-                deps.gemini.generateDreaming.mockResolvedValue({ attributes: ['friendly'] });
+                deps.geminiMemory.generateDreaming.mockResolvedValue({ attributes: ['friendly'] });
 
                 const customUseCase = new GlobalDreamingUseCase(deps, { throttleMs: 5 });
                 const result = await customUseCase.execute();
 
-                expect(deps.firestore.getAllUsers).toHaveBeenCalled();
-                expect(deps.gemini.generateDreaming).toHaveBeenCalledTimes(1);
-                expect(deps.firestore.updateCoreProfile).toHaveBeenCalledWith(
+                expect(deps.userRepo.getAllUsers).toHaveBeenCalled();
+                expect(deps.geminiMemory.generateDreaming).toHaveBeenCalledTimes(1);
+                expect(deps.userRepo.updateCoreProfile).toHaveBeenCalledWith(
                     'u1',
                     { attributes: ['friendly'] },
                     expect.any(Array),
@@ -112,7 +112,7 @@ describe('Memory Module', () => {
             });
 
             it('should skip users whose lastSeen is older than lastDreamedAt (already consolidated)', async () => {
-                deps.firestore.getAllUsers.mockResolvedValue([
+                deps.userRepo.getAllUsers.mockResolvedValue([
                     // u1: chatted before last dreaming -> skipped
                     {
                         id: 'u1',
@@ -128,13 +128,13 @@ describe('Memory Module', () => {
                         episodicBuffer: [{ role: 'user', content: 'new turn' }]
                     }
                 ]);
-                deps.gemini.generateDreaming.mockResolvedValue({ attributes: ['engaged'] });
+                deps.geminiMemory.generateDreaming.mockResolvedValue({ attributes: ['engaged'] });
 
                 const customUseCase = new GlobalDreamingUseCase(deps, { throttleMs: 5 });
                 const result = await customUseCase.execute();
 
-                expect(deps.gemini.generateDreaming).toHaveBeenCalledTimes(1);
-                expect(deps.firestore.updateCoreProfile).toHaveBeenCalledWith(
+                expect(deps.geminiMemory.generateDreaming).toHaveBeenCalledTimes(1);
+                expect(deps.userRepo.updateCoreProfile).toHaveBeenCalledWith(
                     'u2',
                     { attributes: ['engaged'] },
                     expect.any(Array),
@@ -151,7 +151,7 @@ describe('Memory Module', () => {
             });
 
             it('should correctly handle timezone offsets, equal timestamps, and invalid dates via epoch comparison', async () => {
-                deps.firestore.getAllUsers.mockResolvedValue([
+                deps.userRepo.getAllUsers.mockResolvedValue([
                     // u_equal: lastSeen == lastDreamedAt -> skipped
                     {
                         id: 'u_equal',
@@ -174,13 +174,13 @@ describe('Memory Module', () => {
                         episodicBuffer: [{ role: 'user', content: 'turn' }]
                     }
                 ]);
-                deps.gemini.generateDreaming.mockResolvedValue({ attributes: ['engaged'] });
+                deps.geminiMemory.generateDreaming.mockResolvedValue({ attributes: ['engaged'] });
 
                 const customUseCase = new GlobalDreamingUseCase(deps, { throttleMs: 5 });
                 const result = await customUseCase.execute();
 
-                expect(deps.gemini.generateDreaming).toHaveBeenCalledTimes(1);
-                expect(deps.firestore.updateCoreProfile).toHaveBeenCalledWith(
+                expect(deps.geminiMemory.generateDreaming).toHaveBeenCalledTimes(1);
+                expect(deps.userRepo.updateCoreProfile).toHaveBeenCalledWith(
                     'u_offset',
                     { attributes: ['engaged'] },
                     expect.any(Array),
@@ -197,7 +197,7 @@ describe('Memory Module', () => {
             });
 
             it('should return skipped status if no users have pending episodic buffers', async () => {
-                deps.firestore.getAllUsers.mockResolvedValue([
+                deps.userRepo.getAllUsers.mockResolvedValue([
                     { id: 'u1', episodicBuffer: [] },
                     { id: 'u2' }
                 ]);
@@ -206,16 +206,16 @@ describe('Memory Module', () => {
 
                 expect(result.status).toBe('skipped');
                 expect(result.reason).toBe('no_users_with_episodic_buffer');
-                expect(deps.gemini.generateDreaming).not.toHaveBeenCalled();
+                expect(deps.geminiMemory.generateDreaming).not.toHaveBeenCalled();
             });
 
             it('should isolate failures per user and report partial_success when some succeed and some fail', async () => {
-                deps.firestore.getAllUsers.mockResolvedValue([
+                deps.userRepo.getAllUsers.mockResolvedValue([
                     { id: 'u1', episodicBuffer: [{ role: 'user', content: 'hi' }] },
                     { id: 'u2', episodicBuffer: [{ role: 'user', content: 'fail' }] },
                 ]);
 
-                deps.gemini.generateDreaming
+                deps.geminiMemory.generateDreaming
                     .mockResolvedValueOnce({ attributes: ['good'] })
                     .mockRejectedValueOnce(new Error('User 2 rate limit'));
 
@@ -226,15 +226,15 @@ describe('Memory Module', () => {
                 expect(result.processedUsers).toBe(2);
                 expect(result.succeeded).toBe(1);
                 expect(result.failed).toBe(1);
-                expect(deps.firestore.updateCoreProfile).toHaveBeenCalledTimes(1);
-                expect(deps.firestore.updateCoreProfile).toHaveBeenCalledWith('u1', expect.any(Object), expect.any(Array), expect.any(String));
+                expect(deps.userRepo.updateCoreProfile).toHaveBeenCalledTimes(1);
+                expect(deps.userRepo.updateCoreProfile).toHaveBeenCalledWith('u1', expect.any(Object), expect.any(Array), expect.any(String));
             });
 
             it('should report failed status when all target users fail', async () => {
-                deps.firestore.getAllUsers.mockResolvedValue([
+                deps.userRepo.getAllUsers.mockResolvedValue([
                     { id: 'u1', episodicBuffer: [{ role: 'user', content: 'hi' }] },
                 ]);
-                deps.gemini.generateDreaming.mockRejectedValueOnce(new Error('API quota'));
+                deps.geminiMemory.generateDreaming.mockRejectedValueOnce(new Error('API quota'));
 
                 const customUseCase = new GlobalDreamingUseCase(deps, { throttleMs: 1 });
                 const result = await customUseCase.execute();

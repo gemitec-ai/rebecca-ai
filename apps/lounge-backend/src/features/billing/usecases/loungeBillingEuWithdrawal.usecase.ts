@@ -21,7 +21,10 @@ import {
 } from '../domain/loungeBilling.helpers';
 import { LOUNGE_PRODUCT_CATALOG_SPECS } from '../domain/loungeCatalog.constants';
 import type { ILoungeStripeGatewayPort } from '../ports/loungeStripe.port';
-import type { ILoungeBillingRepository } from '../repositories/loungeBilling.repository';
+import type {
+  ILoungeBillingCheckoutRepository,
+  ILoungeBillingQueryRepository,
+} from '../repositories/loungeBillingRepository.types';
 import { parseAndValidateEuWithdrawalRequest } from '../validators/loungeBilling.validator';
 
 /**
@@ -30,7 +33,8 @@ import { parseAndValidateEuWithdrawalRequest } from '../validators/loungeBilling
  */
 export class LoungeBillingEuWithdrawalUseCase {
   constructor(
-    private readonly billingRepository: ILoungeBillingRepository,
+    private readonly queryRepository: ILoungeBillingQueryRepository,
+    private readonly checkoutRepository: ILoungeBillingCheckoutRepository,
     private readonly stripeGateway: ILoungeStripeGatewayPort,
     private readonly config: LoungeBillingUseCaseConfig,
   ) {}
@@ -44,7 +48,7 @@ export class LoungeBillingEuWithdrawalUseCase {
   ): Promise<LoungeEuWithdrawalResponseDto> {
     assertTrustedBillingGeo(this.config.allowDefaultGeoFallback, clientGeo);
     const validated = parseAndValidateEuWithdrawalRequest(request);
-    const { user, sub } = await requireActiveUserAndSubscription(this.billingRepository, uid);
+    const { user, sub } = await requireActiveUserAndSubscription(this.queryRepository, uid);
     const isEea = Boolean(user.isEeaResident || clientGeo.isEeaResident);
 
     if (!this.config.phase2EeaEnabled || !isEea) {
@@ -60,7 +64,7 @@ export class LoungeBillingEuWithdrawalUseCase {
       sub.billingCurrency ?? user.preferredCurrency ?? clientGeo.currency;
 
     if (validated.targetType === 'CREDIT_LOT') {
-      const preRevoked = await this.billingRepository.preRevokeCreditLotForEuWithdrawalTx({
+      const preRevoked = await this.checkoutRepository.preRevokeCreditLotForEuWithdrawalTx({
         uid,
         lotId: validated.targetId,
         now,
@@ -76,7 +80,7 @@ export class LoungeBillingEuWithdrawalUseCase {
         });
         refundId = refundResult.refundId;
       } catch (refundErr) {
-        await this.billingRepository.rollbackCreditLotRevocationTx(
+        await this.checkoutRepository.rollbackCreditLotRevocationTx(
           uid,
           preRevoked.previousLot,
           preRevoked.previousSub,
@@ -128,7 +132,7 @@ export class LoungeBillingEuWithdrawalUseCase {
       sub.lastProcessedInvoiceId
         ? this.stripeGateway.resolvePaymentIntentByInvoice(sub.lastProcessedInvoiceId)
         : Promise.resolve(null),
-      this.billingRepository.listRecentQuotaLedger(uid, 100),
+      this.queryRepository.listRecentQuotaLedger(uid, 100),
     ]);
 
     const subCharge = chargesRes.charges.find(
@@ -181,7 +185,7 @@ export class LoungeBillingEuWithdrawalUseCase {
       subCharge?.amount ?? LOUNGE_PRODUCT_CATALOG_SPECS[currency].STANDARD_MONTHLY.unitAmountMinor;
     const expectedSubId = sub.stripeSubscriptionId;
 
-    const preTransitioned = await this.billingRepository.preCancelSubscriptionForEuWithdrawalTx({
+    const preTransitioned = await this.checkoutRepository.preCancelSubscriptionForEuWithdrawalTx({
       uid,
       expectedSubId,
       userTimezone: user.timezone,
@@ -191,7 +195,7 @@ export class LoungeBillingEuWithdrawalUseCase {
     try {
       await this.stripeGateway.cancelSubscriptionImmediately(expectedSubId);
     } catch (cancelErr) {
-      await this.billingRepository.rollbackSubscriptionCancellationTx(
+      await this.checkoutRepository.rollbackSubscriptionCancellationTx(
         uid,
         preTransitioned.previousSub,
       );

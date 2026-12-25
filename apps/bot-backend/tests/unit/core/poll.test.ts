@@ -14,14 +14,14 @@ describe('X Poll & Result Reaction Unit Tests', () => {
       timezone: 'Asia/Tokyo',
       durationMinutes: 1380,
     });
-    (deps.firestore.getTimelineSummary as jest.Mock).mockResolvedValue('Recent timeline context');
-    (deps.firestore.getExtendedPrompt as jest.Mock).mockResolvedValue('Current mood context');
-    (deps.gemini.generateStructuredPollPost as jest.Mock).mockResolvedValue({
+    (deps.timelineRepo.getTimelineSummary as jest.Mock).mockResolvedValue('Recent timeline context');
+    (deps.timelineRepo.getExtendedPrompt as jest.Mock).mockResolvedValue('Current mood context');
+    (deps.geminiDialogue.generateStructuredPollPost as jest.Mock).mockResolvedValue({
       thought: 'みんなの夜更かし事情が気になるな',
       reply: '夜ってみんな何して過ごすのが一番幸せ？選んだ理由もリプで教えて〜！',
       options: ['🎮 ゲーム・アニメ', '🍺 お酒・晩酌', '🛌 即爆睡', '💃 夜更かしトーク'],
     });
-    (deps.gemini.generateStructuredTimelinePost as jest.Mock).mockResolvedValue({
+    (deps.geminiDialogue.generateStructuredTimelinePost as jest.Mock).mockResolvedValue({
       thought: 'ゲーム・アニメ派が圧倒的だったな〜！',
       reply: 'アンケ結果出たよ〜！やっぱりゲーム・アニメ派が1位か〜！わかる〜♡',
     });
@@ -30,7 +30,7 @@ describe('X Poll & Result Reaction Unit Tests', () => {
 
   describe('PollUseCase.executeCreatePoll', () => {
     it('should fetch past polls, inject persona interests and core prompt, publish without image, and save with pending status', async () => {
-      (deps.firestore.getRecentTimelinePosts as jest.Mock).mockResolvedValue([
+      (deps.timelineRepo.getRecentTimelinePosts as jest.Mock).mockResolvedValue([
         {
           text: '過去のアンケート質問',
           timestamp: '2026-10-10T11:00:00Z',
@@ -57,16 +57,16 @@ describe('X Poll & Result Reaction Unit Tests', () => {
         '💃 夜更かしトーク',
       ]);
 
-      expect(deps.firestore.getRecentTimelinePosts).toHaveBeenCalledWith({
+      expect(deps.timelineRepo.getRecentTimelinePosts).toHaveBeenCalledWith({
         limit: 30,
         postType: 'poll',
       });
 
-      expect(deps.gemini.generateStructuredPollPost).toHaveBeenCalledWith(
+      expect(deps.geminiDialogue.generateStructuredPollPost).toHaveBeenCalledWith(
         expect.stringContaining(getBotChannelGuidelines('timeline', deps.persona, 'ja')),
         expect.stringContaining('過去のアンケート質問 (選択肢: 選択肢A / 選択肢B)'),
       );
-      expect(deps.gemini.generateStructuredPollPost).toHaveBeenCalledWith(
+      expect(deps.geminiDialogue.generateStructuredPollPost).toHaveBeenCalledWith(
         expect.stringContaining('【動的Few-Shotペルソナアンカー'),
         expect.stringContaining('【あなたの関心領域・好む話題】'),
       );
@@ -81,7 +81,7 @@ describe('X Poll & Result Reaction Unit Tests', () => {
         },
       );
 
-      expect(deps.firestore.saveTimelinePost).toHaveBeenCalledWith(
+      expect(deps.timelineRepo.saveTimelinePost).toHaveBeenCalledWith(
         expect.objectContaining({
           postType: 'poll',
           tweetId: 'poll_tweet_123',
@@ -103,7 +103,7 @@ describe('X Poll & Result Reaction Unit Tests', () => {
 
   describe('PollUseCase.executePollResult', () => {
     it('should skip when no pending poll exists', async () => {
-      (deps.firestore.getLatestPendingPoll as jest.Mock).mockResolvedValue(null);
+      (deps.timelineRepo.getLatestPendingPoll as jest.Mock).mockResolvedValue(null);
 
       const result = await useCase.executePollResult();
 
@@ -113,7 +113,7 @@ describe('X Poll & Result Reaction Unit Tests', () => {
     });
 
     it('should sync poll data and skip when poll votingStatus is still open', async () => {
-      (deps.firestore.getLatestPendingPoll as jest.Mock).mockResolvedValue({
+      (deps.timelineRepo.getLatestPendingPoll as jest.Mock).mockResolvedValue({
         id: 'poll_doc_1',
         tweetId: 'poll_tweet_123',
         text: 'アンケート質問',
@@ -139,14 +139,14 @@ describe('X Poll & Result Reaction Unit Tests', () => {
       const result = await useCase.executePollResult();
 
       expect(result).toEqual({ status: 'skipped', reason: 'poll_still_open' });
-      expect(deps.firestore.updateTimelinePost).toHaveBeenCalledWith('poll_doc_1', {
+      expect(deps.timelineRepo.updateTimelinePost).toHaveBeenCalledWith('poll_doc_1', {
         poll: expect.objectContaining({ votingStatus: 'open' }),
       });
       expect(deps.xApi.tweet).not.toHaveBeenCalled();
     });
 
     it('should mark pollResultStatus as skipped and not post when closed with 0 total votes', async () => {
-      (deps.firestore.getLatestPendingPoll as jest.Mock).mockResolvedValue({
+      (deps.timelineRepo.getLatestPendingPoll as jest.Mock).mockResolvedValue({
         id: 'poll_doc_zero',
         tweetId: 'poll_tweet_zero',
         text: '0票のアンケート',
@@ -172,7 +172,7 @@ describe('X Poll & Result Reaction Unit Tests', () => {
       const result = await useCase.executePollResult();
 
       expect(result).toEqual({ status: 'skipped', reason: 'zero_votes' });
-      expect(deps.firestore.updateTimelinePost).toHaveBeenLastCalledWith('poll_doc_zero', {
+      expect(deps.timelineRepo.updateTimelinePost).toHaveBeenLastCalledWith('poll_doc_zero', {
         poll: expect.objectContaining({ votingStatus: 'closed' }),
         pollResultStatus: 'skipped',
       });
@@ -180,7 +180,7 @@ describe('X Poll & Result Reaction Unit Tests', () => {
     });
 
     it('should publish quote post without image and mark pollResultStatus as posted when closed with votes', async () => {
-      (deps.firestore.getLatestPendingPoll as jest.Mock).mockResolvedValue({
+      (deps.timelineRepo.getLatestPendingPoll as jest.Mock).mockResolvedValue({
         id: 'poll_doc_closed',
         tweetId: 'poll_tweet_closed_1',
         text: '夜ってみんな何して過ごす？',
@@ -210,11 +210,11 @@ describe('X Poll & Result Reaction Unit Tests', () => {
       expect(result.attachedMedia).toBe(false);
       expect(result.tweetId).toBe('result_tweet_999');
 
-      expect(deps.gemini.generateStructuredTimelinePost).toHaveBeenCalledWith(
+      expect(deps.geminiDialogue.generateStructuredTimelinePost).toHaveBeenCalledWith(
         expect.stringContaining(getBotChannelGuidelines('timeline', deps.persona, 'ja')),
         expect.stringContaining('1. 🎮 ゲーム・アニメ: 15票 (75%)\n2. 🍺 お酒・晩酌: 5票 (25%)'),
       );
-      expect(deps.gemini.generateStructuredTimelinePost).toHaveBeenCalledWith(
+      expect(deps.geminiDialogue.generateStructuredTimelinePost).toHaveBeenCalledWith(
         expect.stringContaining('【動的Few-Shotペルソナアンカー'),
         expect.any(String),
       );
@@ -227,14 +227,14 @@ describe('X Poll & Result Reaction Unit Tests', () => {
         },
       );
 
-      expect(deps.firestore.saveTimelinePost).toHaveBeenCalledWith(
+      expect(deps.timelineRepo.saveTimelinePost).toHaveBeenCalledWith(
         expect.objectContaining({
           postType: 'poll_result',
           tweetId: 'result_tweet_999',
         }),
       );
 
-      expect(deps.firestore.updateTimelinePost).toHaveBeenLastCalledWith('poll_doc_closed', {
+      expect(deps.timelineRepo.updateTimelinePost).toHaveBeenLastCalledWith('poll_doc_closed', {
         poll: expect.objectContaining({ votingStatus: 'closed' }),
         pollResultStatus: 'posted',
         pollResultTweetId: 'result_tweet_999',
@@ -267,7 +267,7 @@ describe('X Poll & Result Reaction Unit Tests', () => {
     });
 
     it('should return 200 on handleResult success', async () => {
-      (deps.firestore.getLatestPendingPoll as jest.Mock).mockResolvedValue(null);
+      (deps.timelineRepo.getLatestPendingPoll as jest.Mock).mockResolvedValue(null);
       const controller = new PollController(useCase);
       const req = {} as Request;
       const res = {

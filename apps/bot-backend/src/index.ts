@@ -1,55 +1,84 @@
 /**
- * Application Entry Point.
- * 
- * Initializes the Express application, wires dependencies, configures middlewares,
- * mounts routers for batch and worker operations, and starts the HTTP server.
+ * Application Composition Root and Entry Point.
+ *
+ * Centralizes startup runtime config wiring, instantiates ISP-segregated services
+ * and constructor-DI repositories, mounts routers, and starts the HTTP server.
  */
 import express from 'express';
-import config from './config';
-import * as firestoreService from './services/firestore';
-import { GeminiService } from './services/gemini';
-import { XApiService } from './services/xApi';
-import * as tasksService from './services/tasks';
-import * as storageService from './services/storage';
 import { getActivePersona } from '@rebecca/persona';
-import { AppDependencies } from './types';
+import config, { type BotRuntimeConfig } from './config';
+import { createFirestoreRepositories } from './services/firestore';
+import { createGeminiServices } from './services/gemini';
+import { XApiService } from './services/xApi';
+import { CloudTasksService } from './services/tasks';
+import { GcsStorageService } from './services/storage';
+import type { AppDependencies } from './types';
 
 import { createBatchRoutes } from './routes/batchRoutes';
 import { createWorkerRoutes } from './routes/workerRoutes';
 import { createPublicRoutes } from './routes/publicRoutes';
-import { publicRateLimiter, batchRateLimiter, workerRateLimiter } from './middleware/apiRateLimiter';
+import {
+  batchRateLimiter,
+  createPublicRateLimiter,
+  workerRateLimiter,
+} from './middleware/apiRateLimiter';
 import { logger } from './utils/logger';
 
 /**
- * Instantiates the default application dependencies using configured settings.
+ * Instantiates the default application dependencies using explicit runtime configuration.
  */
-export const createDefaultDependencies = (): AppDependencies => ({
-  firestore: firestoreService,
-  gemini: new GeminiService({
-    ...config.gemini,
-    appTimezone: config.appTimezone,
-  }),
-  xApi: new XApiService(config.xApi),
-  tasks: tasksService,
-  storage: storageService,
-  persona: getActivePersona(config.persona.activeId),
-});
+export const createDefaultDependencies = (
+  runtimeConfig: BotRuntimeConfig = config,
+): AppDependencies => {
+  const { userRepo, timelineRepo, assetRepo, socialRepo, supportRepo } =
+    createFirestoreRepositories({
+      projectId: runtimeConfig.gcp.projectId,
+      logRetentionDays: runtimeConfig.retention.logRetentionDays,
+      maxRagMemories: runtimeConfig.rag.maxMemories,
+      imageSimilarityThreshold: runtimeConfig.images.similarityThreshold,
+      imageCooldownDays: runtimeConfig.images.cooldownDays,
+      appTimezone: runtimeConfig.appTimezone,
+    });
+
+  const { geminiDialogue, geminiMemory, geminiEmbedding } = createGeminiServices({
+    ...runtimeConfig.gemini,
+    appTimezone: runtimeConfig.appTimezone,
+  });
+
+  return {
+    userRepo,
+    timelineRepo,
+    assetRepo,
+    socialRepo,
+    supportRepo,
+    geminiDialogue,
+    geminiMemory,
+    geminiEmbedding,
+    xApi: new XApiService(runtimeConfig.xApi),
+    tasks: new CloudTasksService(runtimeConfig.gcp),
+    storage: new GcsStorageService({
+      bucketName: runtimeConfig.images.bucketName,
+      emulatorHost: runtimeConfig.images.emulatorHost,
+    }),
+    persona: getActivePersona(runtimeConfig.persona.activeId),
+  };
+};
 
 /**
- * Creates and configures the Express application instance with dependency injection.
- *
- * @param customDeps - Optional partial overrides for application dependencies.
- * @returns Configured Express application instance.
+ * Creates and configures the Express application instance with explicit dependency and config injection.
  */
-export const createApp = (customDeps?: Partial<AppDependencies>): express.Express => {
+export const createApp = (
+  customDeps?: Partial<AppDependencies>,
+  runtimeConfig: BotRuntimeConfig = config,
+): express.Express => {
   const deps: AppDependencies = {
-    ...createDefaultDependencies(),
+    ...createDefaultDependencies(runtimeConfig),
     ...customDeps,
   };
 
   const app = express();
   app.disable('x-powered-by');
-  app.set('trust proxy', 1); // Trust the first proxy (e.g. Google Cloud Run) to fix express-rate-limit errors
+  app.set('trust proxy', 1);
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
@@ -65,16 +94,22 @@ export const createApp = (customDeps?: Partial<AppDependencies>): express.Expres
     }),
   );
 
-  // Mount public API routes (REST v1 standard aligned with dashboard-backend)
-  app.use('/api/v1', publicRateLimiter, createPublicRoutes(deps));
-  app.use('/batch', batchRateLimiter, createBatchRoutes(deps));
-  app.use('/worker', workerRateLimiter, createWorkerRoutes(deps));
+  const publicRateLimiter = createPublicRateLimiter(runtimeConfig.limits.publicIpRateLimit);
+  app.use(
+    '/api/v1',
+    publicRateLimiter,
+    createPublicRoutes(deps, {
+      ...runtimeConfig.support,
+      isProduction: runtimeConfig.isProduction,
+    }),
+  );
+  app.use('/batch', batchRateLimiter, createBatchRoutes(deps, runtimeConfig));
+  app.use('/worker', workerRateLimiter, createWorkerRoutes(deps, runtimeConfig));
 
   return app;
 };
 
-const defaultDeps = createDefaultDependencies();
-const app = createApp(defaultDeps);
+const app = createApp();
 
 const PORT = config.port;
 if (require.main === module) {
@@ -84,4 +119,3 @@ if (require.main === module) {
 }
 
 export default app;
-

@@ -1,18 +1,21 @@
-import { AppDependencies } from '../types';
-import config from '../config';
-import { getZonedDateParts } from '../utils/time';
+import { getZonedDateParts } from '@rebecca/prompt';
+import type { IUserAndRateLimitRepository } from '../types';
+
+/** Explicit rate-limit configuration injected from the composition root. */
+export interface RateLimitConfig {
+  readonly timezone: string;
+  readonly globalDailyLimit: number;
+  readonly userDailyLimit: number;
+  readonly spamMinuteLimit: number;
+}
 
 /**
  * Generates rate limit time window keys (daily, monthly, per-minute)
- * localized to the application configured time zone.
- *
- * @param date - Optional date instance (defaults to current time).
- * @param timezone - Optional target time zone (defaults to config.appTimezone).
- * @returns Object containing dateStr, monthStr, and minuteStr.
+ * localized to the explicit target time zone.
  */
 export const getRateLimitTimeKeys = (
-  date: Date = new Date(),
-  timezone: string = config.appTimezone,
+  date: Date,
+  timezone: string,
 ): { dateStr: string; monthStr: string; minuteStr: string } => {
   const { year, month, day, hour, minute } = getZonedDateParts(date, timezone);
   return {
@@ -24,29 +27,21 @@ export const getRateLimitTimeKeys = (
 
 /**
  * Checks if a user is within acceptable rate limits and increments their usage counters if allowed.
- * Uses atomic transactions to prevent race conditions and efficiently maintain dynamic DAU-based limits.
- * 
- * @param deps - The application dependencies including the firestore service.
- * @param userId - The ID of the user.
- * @returns A promise resolving to an object indicating if the request is allowed and an optional reason if denied.
+ * Uses atomic transactions via the narrow `IUserAndRateLimitRepository` port.
  */
-const checkAndIncrementRateLimits = async (deps: AppDependencies, userId: string): Promise<{ allowed: boolean; reason?: string }> => {
-    const { dateStr, monthStr, minuteStr } = getRateLimitTimeKeys();
+export const checkAndIncrementRateLimits = async (
+  userRepo: Pick<IUserAndRateLimitRepository, 'checkAndConsumeRateLimit'>,
+  userId: string,
+  rateLimitConfig: RateLimitConfig,
+): Promise<{ allowed: boolean; reason?: string }> => {
+  const { dateStr, monthStr, minuteStr } = getRateLimitTimeKeys(
+    new Date(),
+    rateLimitConfig.timezone,
+  );
 
-    const globalDailyLimit = config.limits.globalDailyLimit;
-    const userDailyLimit = config.limits.userDailyLimit;
-    const spamMinuteLimit = config.limits.spamMinuteLimit;
-
-    return deps.firestore.checkAndConsumeRateLimit(
-        userId,
-        dateStr,
-        monthStr,
-        minuteStr,
-        { globalDaily: globalDailyLimit, userDaily: userDailyLimit, spamMinute: spamMinuteLimit }
-    );
+  return userRepo.checkAndConsumeRateLimit(userId, dateStr, monthStr, minuteStr, {
+    globalDaily: rateLimitConfig.globalDailyLimit,
+    userDaily: rateLimitConfig.userDailyLimit,
+    spamMinute: rateLimitConfig.spamMinuteLimit,
+  });
 };
-
-export { 
-    checkAndIncrementRateLimits
-};
-

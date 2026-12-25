@@ -1,14 +1,14 @@
 import type { IMemoryVectorEmbedder } from '@rebecca/memory';
 import {
   composeSystemPrompt,
+  formatZonedDateTime,
+  getZonedDateParts,
   type ComposedSystemPrompt,
   type PromptSection,
 } from '@rebecca/prompt';
 import type { IPersonaDefinition, Language } from '@rebecca/persona';
-import config from '../config';
 import type { FirestoreUser } from '../types';
 import { logger } from '../utils/logger';
-import { formatZonedDateTime, getZonedDateParts } from '../utils/time';
 import { type BotChannelContext, getBotChannelGuidelines } from './channelPrompts';
 
 /**
@@ -101,7 +101,7 @@ const buildSystemPrompt = async (
     lang = 'ja',
     topK = 3,
     includeTemporalContext = false,
-    timezone = config.appTimezone,
+    timezone,
     userData = null,
     extendedPrompt = '',
     timelineSummary = '',
@@ -110,6 +110,10 @@ const buildSystemPrompt = async (
     parentPostContext = '',
     platformGuidelines = '',
   } = options;
+
+  if (includeTemporalContext && (!timezone || !timezone.trim())) {
+    throw new Error('timezone is required when includeTemporalContext is true');
+  }
 
   const hasMemoryContext =
     userData !== null ||
@@ -132,7 +136,7 @@ const buildSystemPrompt = async (
       topK,
       logger,
     },
-    ...(includeTemporalContext
+    ...(includeTemporalContext && timezone
       ? {
           temporal: {
             timezone,

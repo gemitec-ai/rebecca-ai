@@ -1,11 +1,15 @@
 import { precomputedPersonaPatternEmbeddings, rebeccaPersona } from '@rebecca/persona';
 import { buildSystemPrompt } from '../../src/core/contextInjector';
 
-jest.mock('../../src/utils/time', () => ({
-  getZonedDateParts: jest.fn(),
-  formatZonedDateTime: jest.fn(() => '2024-01-01 08:00 JST (月曜日)'),
-}));
-import { getZonedDateParts, formatZonedDateTime } from '../../src/utils/time';
+jest.mock('@rebecca/prompt', () => {
+  const actual = jest.requireActual('@rebecca/prompt');
+  return {
+    ...actual,
+    getZonedDateParts: jest.fn(),
+    formatZonedDateTime: jest.fn(() => '2024-01-01 08:00 JST (月曜日)'),
+  };
+});
+import { getZonedDateParts, formatZonedDateTime } from '@rebecca/prompt';
 
 const createMockZonedParts = (hour: number, month = 1, day = 1) => ({
   year: '2024',
@@ -44,6 +48,7 @@ describe('Context Injector (Unified buildSystemPrompt)', () => {
         gemini: stubEmbedder,
         anchoringContext: ['おはよう'],
         includeTemporalContext: true,
+        timezone: 'Asia/Tokyo',
         userData: { coreProfile: {}, episodicBuffer: [] },
       });
 
@@ -65,6 +70,7 @@ describe('Context Injector (Unified buildSystemPrompt)', () => {
       gemini: stubEmbedder,
       anchoringContext: ['こんにちは'],
       includeTemporalContext: true,
+      timezone: 'Asia/Tokyo',
       userData: { coreProfile: {}, episodicBuffer: [] },
     });
 
@@ -81,10 +87,23 @@ describe('Context Injector (Unified buildSystemPrompt)', () => {
       gemini: stubEmbedder,
       anchoringContext: ['お昼'],
       includeTemporalContext: true,
+      timezone: 'Asia/Tokyo',
       userData: { coreProfile: {}, episodicBuffer: [] },
     });
 
     expect(systemInstruction).toContain('【状況コンテキスト：昼】\n現在は昼です。');
+  });
+
+  it('should throw fail-fast error when includeTemporalContext is true without timezone', async () => {
+    await expect(
+      buildSystemPrompt({
+        persona: rebeccaPersona,
+        promptContext: 'reply',
+        gemini: stubEmbedder,
+        anchoringContext: ['こんにちは'],
+        includeTemporalContext: true,
+      }),
+    ).rejects.toThrow('timezone is required when includeTemporalContext is true');
   });
 
   it('should inject evening context during 17:00-21:00', async () => {
@@ -96,6 +115,7 @@ describe('Context Injector (Unified buildSystemPrompt)', () => {
       gemini: stubEmbedder,
       anchoringContext: ['お疲れ様'],
       includeTemporalContext: true,
+      timezone: 'Asia/Tokyo',
       userData: { coreProfile: {}, episodicBuffer: [] },
     });
 
@@ -111,6 +131,7 @@ describe('Context Injector (Unified buildSystemPrompt)', () => {
       gemini: stubEmbedder,
       anchoringContext: ['こんばんは'],
       includeTemporalContext: true,
+      timezone: 'Asia/Tokyo',
       userData: { coreProfile: {}, episodicBuffer: [] },
     });
     expect(systemInstruction).toContain(
@@ -124,6 +145,7 @@ describe('Context Injector (Unified buildSystemPrompt)', () => {
       gemini: stubEmbedder,
       anchoringContext: ['眠れない'],
       includeTemporalContext: true,
+      timezone: 'Asia/Tokyo',
       userData: { coreProfile: {}, episodicBuffer: [] },
     });
     expect(latePrompt).toContain(
@@ -142,6 +164,7 @@ describe('Context Injector (Unified buildSystemPrompt)', () => {
       gemini: stubEmbedder,
       anchoringContext: ['お誕生日おめでとう！'],
       includeTemporalContext: true,
+      timezone: 'Asia/Tokyo',
     });
     expect(jaPrompt).toContain('【特別コンテキスト：あなた自身の誕生日・ロールアウト記念日（4月24日）】');
     expect(jaPrompt).toContain('Unit-001');
@@ -153,6 +176,7 @@ describe('Context Injector (Unified buildSystemPrompt)', () => {
       gemini: stubEmbedder,
       anchoringContext: ['Happy birthday!'],
       includeTemporalContext: true,
+      timezone: 'Asia/Tokyo',
     });
     expect(enPrompt).toContain('[Special Day Context: Your Birthday / Rollout Anniversary (April 24)]');
     expect(enPrompt).toContain('Unit-001');
@@ -168,6 +192,7 @@ describe('Context Injector (Unified buildSystemPrompt)', () => {
       gemini: stubEmbedder,
       anchoringContext: ['久しぶり'],
       includeTemporalContext: true,
+      timezone: 'Asia/Tokyo',
       userData: { coreProfile: {}, episodicBuffer: [], lastReplyDate: fourDaysAgo },
     });
 
@@ -185,6 +210,7 @@ describe('Context Injector (Unified buildSystemPrompt)', () => {
       gemini: stubEmbedder,
       anchoringContext: ['Good morning'],
       includeTemporalContext: true,
+      timezone: 'Asia/Tokyo',
       userData: { coreProfile: {}, episodicBuffer: [] },
     });
 
@@ -201,6 +227,7 @@ describe('Context Injector (Unified buildSystemPrompt)', () => {
       gemini: stubEmbedder,
       anchoringContext: ['Hello'],
       includeTemporalContext: true,
+      timezone: 'Asia/Tokyo',
     });
     expect(morning.systemInstruction).toContain('[Time Context: Morning]\nIt is morning right now.');
 
@@ -212,6 +239,7 @@ describe('Context Injector (Unified buildSystemPrompt)', () => {
       gemini: stubEmbedder,
       anchoringContext: ['Lunch time'],
       includeTemporalContext: true,
+      timezone: 'Asia/Tokyo',
     });
     expect(daytime.systemInstruction).toContain('[Time Context: Daytime]\nIt is daytime right now.');
 
@@ -223,6 +251,7 @@ describe('Context Injector (Unified buildSystemPrompt)', () => {
       gemini: stubEmbedder,
       anchoringContext: ['Good evening'],
       includeTemporalContext: true,
+      timezone: 'Asia/Tokyo',
     });
     expect(evening.systemInstruction).toContain('[Time Context: Evening]\nIt is evening right now.');
 
@@ -234,6 +263,7 @@ describe('Context Injector (Unified buildSystemPrompt)', () => {
       gemini: stubEmbedder,
       anchoringContext: ['Late night'],
       includeTemporalContext: true,
+      timezone: 'Asia/Tokyo',
     });
     expect(night.systemInstruction).toContain(
       '[Time Context: Late Night]\nIt is late at night right now (do not cut off conversation unless Master mentions sleeping).',
@@ -251,6 +281,7 @@ describe('Context Injector (Unified buildSystemPrompt)', () => {
       gemini: stubEmbedder,
       anchoringContext: ['Long time no see'],
       includeTemporalContext: true,
+      timezone: 'Asia/Tokyo',
       userData: { coreProfile: {}, episodicBuffer: [], lastReplyDate: fourDaysAgo },
     });
 
@@ -274,6 +305,7 @@ describe('Context Injector (Unified buildSystemPrompt)', () => {
       gemini: stubEmbedder,
       anchoringContext: ['こんにちは'],
       includeTemporalContext: true,
+      timezone: 'Asia/Tokyo',
       userData: userWithIdentity,
     });
     expect(jaPrompt).toContain('【対話相手のアカウント情報（マスター）】');
@@ -287,6 +319,7 @@ describe('Context Injector (Unified buildSystemPrompt)', () => {
       gemini: stubEmbedder,
       anchoringContext: ['Hello'],
       includeTemporalContext: true,
+      timezone: 'Asia/Tokyo',
       userData: userWithIdentity,
     });
     expect(enPrompt).toContain('[Interlocutor Account Info (Master)]');
@@ -305,6 +338,7 @@ describe('Context Injector (Unified buildSystemPrompt)', () => {
       gemini: stubEmbedder,
       anchoringContext: ['こっちはまだ半袖だよ'],
       includeTemporalContext: true,
+      timezone: 'Asia/Tokyo',
       campaignContext: '冬のカフェ企画実施中',
       parentPostContext: parentPost,
     });
@@ -320,6 +354,7 @@ describe('Context Injector (Unified buildSystemPrompt)', () => {
       gemini: stubEmbedder,
       anchoringContext: ['Still warm here'],
       includeTemporalContext: true,
+      timezone: 'Asia/Tokyo',
       campaignContext: 'Winter cafe tour',
       parentPostContext: 'It is getting chilly lately!',
     });

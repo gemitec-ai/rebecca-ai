@@ -53,8 +53,8 @@ export class ProactiveAnniversaryUseCase {
         candidates: anniversaries.map((a) => `${a.name}: ${a.description}`),
       });
 
-      const timelineSummary = await this.deps.firestore.getTimelineSummary();
-      const extendedPrompt = await this.deps.firestore.getExtendedPrompt();
+      const timelineSummary = await this.deps.timelineRepo.getTimelineSummary();
+      const extendedPrompt = await this.deps.timelineRepo.getExtendedPrompt();
       const safeTimelineSummary = timelineSummary
         ? sanitizeUntrustedPromptText(timelineSummary, 2000, { collapseHorizontalRules: true })
         : '';
@@ -77,7 +77,7 @@ export class ProactiveAnniversaryUseCase {
         persona: this.deps.persona,
         promptContext: 'timeline',
         lang: 'ja',
-        gemini: this.deps.gemini,
+        gemini: this.deps.geminiEmbedding,
         anchoringContext: [
           `【今日の記念日候補】\n${candidateListText}`,
           safeExtendedPrompt ? `【近況・気分】${safeExtendedPrompt}` : '',
@@ -102,7 +102,7 @@ ${safeExtendedPrompt ? `\n【拡張ペルソナ・近況】\n${safeExtendedPromp
 - ${buildIllustrationToolGuidance('ja')}
 ${defaultHashtag ? `- ハッシュタグ（${defaultHashtag} 等）はシステムが自動付与するため、本文中には絶対に含めないでください。` : ''}`;
 
-      const structuredPost = await this.deps.gemini.generateStructuredTimelinePostWithIllustration(
+      const structuredPost = await this.deps.geminiDialogue.generateStructuredTimelinePostWithIllustration(
         systemInstruction,
         anniversaryPrompt,
         createBotIllustrationLookup(this.deps),

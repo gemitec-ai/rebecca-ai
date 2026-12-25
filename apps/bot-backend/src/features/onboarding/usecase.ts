@@ -78,7 +78,7 @@ export class StealthOnboardingUseCase {
   private async retryFailedFollowers(targetListId: string): Promise<number> {
     let retriedCount = 0;
     try {
-      const failedFollowers = await this.deps.firestore.getFailedFollowers(10);
+      const failedFollowers = await this.deps.socialRepo.getFailedFollowers(10);
       if (failedFollowers.length === 0) {
         return 0;
       }
@@ -90,7 +90,7 @@ export class StealthOnboardingUseCase {
         try {
           const added = await this.deps.xApi.addListMember(targetListId, failed.userId);
           if (added) {
-            await this.deps.firestore.updateFollowerListStatus(failed.userId, 'ADDED');
+            await this.deps.socialRepo.updateFollowerListStatus(failed.userId, 'ADDED');
             logger.info('[StealthOnboardingUseCase] Self-healing retry succeeded for follower: transitioned to ADDED', {
               userId: failed.userId,
             });
@@ -98,7 +98,7 @@ export class StealthOnboardingUseCase {
           }
         } catch (retryErr: unknown) {
           if (retryErr instanceof UpstreamApiError && retryErr.statusCode === 403) {
-            await this.deps.firestore.updateFollowerListStatus(failed.userId, 'REJECTED');
+            await this.deps.socialRepo.updateFollowerListStatus(failed.userId, 'REJECTED');
             logger.info('[StealthOnboardingUseCase] Self-healing retry for follower got 403: transitioned to REJECTED', {
               userId: failed.userId,
             });
@@ -155,7 +155,7 @@ export class StealthOnboardingUseCase {
 
       for (const follower of followers) {
         fetchedCount++;
-        const hasProcessed = await this.deps.firestore.hasProcessedFollower(follower.id);
+        const hasProcessed = await this.deps.socialRepo.hasProcessedFollower(follower.id);
         if (hasProcessed) {
           logger.info('[StealthOnboardingUseCase] Follower already processed. Skipping', {
             userId: follower.id,
@@ -212,18 +212,18 @@ export class StealthOnboardingUseCase {
       userId: follower.id,
       username: follower.username,
     });
-    const userDoc = await this.deps.firestore.getUserDoc(follower.id);
+    const userDoc = await this.deps.userRepo.getUserDoc(follower.id);
     if (userDoc?.status === 'BLOCKED') {
       logger.info('[StealthOnboardingUseCase] Follower is blocked by admin. Skipping onboarding', {
         userId: follower.id,
         username: follower.username,
       });
-      await this.deps.firestore.markFollowerProcessed(follower.id, 'REJECTED');
+      await this.deps.socialRepo.markFollowerProcessed(follower.id, 'REJECTED');
       return false;
     }
 
     if (!targetListId) {
-      await this.deps.firestore.markFollowerProcessed(follower.id, 'SKIPPED');
+      await this.deps.socialRepo.markFollowerProcessed(follower.id, 'SKIPPED');
       logger.info('[StealthOnboardingUseCase] New follower recorded without list addition (SKIPPED)', {
         userId: follower.id,
         username: follower.username,
@@ -234,7 +234,7 @@ export class StealthOnboardingUseCase {
     try {
       const added = await this.deps.xApi.addListMember(targetListId, follower.id);
       if (added) {
-        await this.deps.firestore.markFollowerProcessed(follower.id, 'ADDED');
+        await this.deps.socialRepo.markFollowerProcessed(follower.id, 'ADDED');
         logger.info('[StealthOnboardingUseCase] Successfully onboarded (added to list)', {
           userId: follower.id,
           username: follower.username,
@@ -245,7 +245,7 @@ export class StealthOnboardingUseCase {
         userId: follower.id,
         username: follower.username,
       });
-      await this.deps.firestore.markFollowerProcessed(follower.id, 'FAILED');
+      await this.deps.socialRepo.markFollowerProcessed(follower.id, 'FAILED');
       return false;
     } catch (listErr: unknown) {
       if (listErr instanceof UpstreamApiError && listErr.statusCode === 403) {
@@ -253,19 +253,19 @@ export class StealthOnboardingUseCase {
           userId: follower.id,
           username: follower.username,
         });
-        await this.deps.firestore.markFollowerProcessed(follower.id, 'REJECTED');
+        await this.deps.socialRepo.markFollowerProcessed(follower.id, 'REJECTED');
       } else if (listErr instanceof UpstreamApiError && listErr.statusCode === 429) {
         logger.warn('[StealthOnboardingUseCase] X API rate limit (429) adding follower to list. Marking FAILED', {
           userId: follower.id,
           username: follower.username,
         });
-        await this.deps.firestore.markFollowerProcessed(follower.id, 'FAILED');
+        await this.deps.socialRepo.markFollowerProcessed(follower.id, 'FAILED');
       } else {
         logger.error('[StealthOnboardingUseCase] Error adding follower to list. Marking FAILED', listErr, {
           userId: follower.id,
           username: follower.username,
         });
-        await this.deps.firestore.markFollowerProcessed(follower.id, 'FAILED');
+        await this.deps.socialRepo.markFollowerProcessed(follower.id, 'FAILED');
       }
       return false;
     }
@@ -276,9 +276,9 @@ export class StealthOnboardingUseCase {
    */
   private async syncTotalFollowersCount(): Promise<void> {
     try {
-      const totalCount = await this.deps.firestore.getProcessedFollowersCount();
+      const totalCount = await this.deps.socialRepo.getProcessedFollowersCount();
       if (totalCount > 0) {
-        await this.deps.firestore.updateTotalFollowers(totalCount);
+        await this.deps.socialRepo.updateTotalFollowers(totalCount);
         logger.info('[StealthOnboardingUseCase] Updated global systemStats total_followers', { totalCount });
       }
     } catch (statsErr) {
