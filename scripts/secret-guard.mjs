@@ -155,14 +155,20 @@ function replaceAllCaseInsensitive(text, target, replacement) {
  * Checks whether a repository-relative path matches a forbidden secret, key, credential,
  * or local runtime-dump filename.
  *
- * Allows `.env.example` templates and `*.env.d.ts` TypeScript declarations while rejecting
- * `.env`, `.env.*`, `*.env`, `*.env.*`, and `.envrc`.
+ * Allows `.env.example` / `*.env.example` templates and source/config code modules such as
+ * `*.env.d.ts`, `*.env.ts`, `*.env.config.ts`, or `*.env.test.ts` (all still scanned in full by
+ * `secretlint`), while rejecting `.env`, `.env.*`, `*.env`, stage dotenv files (`*.env.local`,
+ * `*.env.production`, etc.), and `.envrc`.
  */
 export function isForbiddenSecretPath(rawPath) {
   const normalized = rawPath.replace(/\\/g, '/');
   const baseName = path.posix.basename(normalized).toLowerCase();
 
-  if (baseName === '.env.example' || /\.env\.d\.ts$/.test(baseName)) {
+  if (
+    baseName === '.env.example' ||
+    /.+\.env\.example$/.test(baseName) ||
+    /.+\.env\.(?:d\.ts|(?:(?:config|spec|test)\.)?[cm]?[jt]s)$/.test(baseName)
+  ) {
     return false;
   }
   if (
@@ -615,21 +621,24 @@ function collapseNulToSpace(buffer) {
   if (!buffer.includes(0)) {
     return buffer;
   }
-  const out = [];
+  const out = Buffer.allocUnsafe(buffer.length);
+  let offset = 0;
   let prevNul = false;
   for (let i = 0; i < buffer.length; i += 1) {
     const byte = buffer[i];
     if (byte === 0) {
       if (!prevNul) {
-        out.push(0x20);
+        out[offset] = 0x20;
+        offset += 1;
       }
       prevNul = true;
     } else {
-      out.push(byte);
+      out[offset] = byte;
+      offset += 1;
       prevNul = false;
     }
   }
-  return Buffer.from(out);
+  return out.subarray(0, offset);
 }
 
 function prepareBlobViews(filePath, rawBuffer) {
