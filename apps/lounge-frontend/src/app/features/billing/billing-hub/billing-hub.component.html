@@ -70,6 +70,11 @@
           <span class="material-icons" aria-hidden="true">public_off</span>
           <span>{{ facade.t('billingGeoBlockedNotice') }}</span>
         </div>
+      } @else if (isNewPurchasesPaused()) {
+        <div id="billing-new-purchases-paused-banner" class="billing-alert-card warning" role="status">
+          <span class="material-icons" aria-hidden="true">pause_circle</span>
+          <span>{{ facade.t('billingNewPurchasesPausedNotice') }}</span>
+        </div>
       }
 
       <div class="billing-context-card">
@@ -164,7 +169,7 @@
                       }}
                     </span>
                   } @else {
-                    <span class="badge-pill subtle">{{ facade.t('billingValidity180Days') }}</span>
+                    <span class="badge-pill subtle">{{ facade.t('billingValidityDays') }}</span>
                   }
                   @if (product.taxInclusive) {
                     <span class="badge-pill tax">{{ facade.t('taxInclusiveBadge') }}</span>
@@ -205,7 +210,9 @@
                   [class.btn-loading]="facade.isLoadingBilling()"
                   [class.btn-disabled]="
                     !facade.isLoadingBilling() &&
-                    (!product.available || (!product.eligible && !isCancelingStandardProduct(product)))
+                    (isCancelingStandardProduct(product)
+                      ? !canResumeSubscription()
+                      : !product.available || !product.eligible || isAccountSuspended())
                   "
                   [disabled]="
                     isCancelingStandardProduct(product)
@@ -236,18 +243,28 @@
                     <span class="material-icons btn-lock-icon" aria-hidden="true">lock</span>
                     <span>{{ facade.t('billingComingSoonBtn') }}</span>
                   } @else if (isCancelingStandardProduct(product)) {
-                    <span class="material-icons" aria-hidden="true">autorenew</span>
-                    <span>{{ facade.t('billingResumeSubCta') }}</span>
+                    @if (isNewPurchasesPaused()) {
+                      <span class="material-icons btn-lock-icon" aria-hidden="true">pause_circle</span>
+                      <span>{{ facade.t('billingNewPurchasesPausedBtn') }}</span>
+                    } @else {
+                      <span class="material-icons" aria-hidden="true">autorenew</span>
+                      <span>{{ facade.t('billingResumeSubCta') }}</span>
+                    }
                   } @else if (!product.eligible) {
-                    <span>
-                      {{
-                        product.ineligibleReason === 'TRIAL_ALREADY_USED'
-                          ? facade.t('billingPlanUsedBadge')
-                          : product.ineligibleReason === 'SUBSCRIPTION_ALREADY_ACTIVE'
-                            ? facade.t('billingPlanActiveBadge')
-                            : facade.t('billingUnavailableBtn')
-                      }}
-                    </span>
+                    @if (product.ineligibleReason === 'NEW_PURCHASES_PAUSED') {
+                      <span class="material-icons btn-lock-icon" aria-hidden="true">pause_circle</span>
+                      <span>{{ facade.t('billingNewPurchasesPausedBtn') }}</span>
+                    } @else {
+                      <span>
+                        {{
+                          product.ineligibleReason === 'TRIAL_ALREADY_USED'
+                            ? facade.t('billingPlanUsedBadge')
+                            : product.ineligibleReason === 'SUBSCRIPTION_ALREADY_ACTIVE'
+                              ? facade.t('billingPlanActiveBadge')
+                              : facade.t('billingUnavailableBtn')
+                        }}
+                      </span>
+                    }
                   } @else {
                     <span>
                       {{

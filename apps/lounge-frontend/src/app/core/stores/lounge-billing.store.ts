@@ -94,6 +94,13 @@ export class LoungeBillingStore {
   public readonly pendingEuWithdrawal = signal<LoungeEuWithdrawalRequestDto | null>(null);
   public readonly pendingSubscriptionResume = signal<boolean>(false);
 
+  private applyCatalog(catalog: LoungeBillingCatalogDto): void {
+    this.billingCatalog.set(catalog);
+    if (typeof catalog.newPurchasesPaused === 'boolean') {
+      this.shell.newPurchasesPaused.set(catalog.newPurchasesPaused);
+    }
+  }
+
   /** Clears transient checkout/modal selection state when navigating to a non-Billing view. */
   public clearTransientSelections(): void {
     this.selectedCheckoutProduct.set(null);
@@ -130,7 +137,7 @@ export class LoungeBillingStore {
         if (seq !== this.billingLoadSeq) {
           return;
         }
-        this.billingCatalog.set(catalog);
+        this.applyCatalog(catalog);
         const currentSub = this.accountStore.accountSummary()?.subscription;
         if (currentSub && currentSub.status !== catalog.subscriptionStatus) {
           this.accountStore.syncSubscriptionSummary({
@@ -177,7 +184,7 @@ export class LoungeBillingStore {
 
   /** Opens the ASCT Art. 12-6 pre-checkout confirmation modal for a specific product card. */
   public openPreCheckoutModal(product: LoungeBillingProductDto): void {
-    if (!product.available || !product.eligible) {
+    if (!product.available || !product.eligible || this.shell.newPurchasesPaused()) {
       return;
     }
     this.shell.errorMessage.set(null);
@@ -226,6 +233,10 @@ export class LoungeBillingStore {
       navigateExternalUrl(response.checkoutUrl);
     } catch (err) {
       redirectingExternally = false;
+      if (err instanceof LoungeClientApiError && err.code === 'NEW_PURCHASES_PAUSED') {
+        this.shell.newPurchasesPaused.set(true);
+        this.selectedCheckoutProduct.set(null);
+      }
       this.shell.errorMessage.set(this.shell.mapUiError(err, 'errorGeneric'));
     } finally {
       if (!redirectingExternally) {
@@ -354,6 +365,9 @@ export class LoungeBillingStore {
 
   /** Opens confirmation modal to resume a cancel-scheduled subscription without immediate billing. */
   public requestSubscriptionResumeConfirmation(): void {
+    if (this.shell.newPurchasesPaused()) {
+      return;
+    }
     this.shell.errorMessage.set(null);
     this.pendingSubscriptionResume.set(true);
   }
@@ -383,7 +397,7 @@ export class LoungeBillingStore {
         this.billingPort.getSubscriptionDetail(),
       ]);
       if (catalogRes.status === 'fulfilled') {
-        this.billingCatalog.set(catalogRes.value);
+        this.applyCatalog(catalogRes.value);
       }
       if (detailRes.status === 'fulfilled') {
         this.subscriptionDetail.set(detailRes.value);
@@ -397,7 +411,7 @@ export class LoungeBillingStore {
           this.billingPort.getSubscriptionDetail(),
         ]);
         if (catalogRes.status === 'fulfilled') {
-          this.billingCatalog.set(catalogRes.value);
+          this.applyCatalog(catalogRes.value);
         }
         if (detailRes.status === 'fulfilled') {
           this.subscriptionDetail.set(detailRes.value);

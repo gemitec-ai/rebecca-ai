@@ -96,6 +96,42 @@ describe('LoungeBillingStore', () => {
     expect(accountStore.accountSummary()?.subscription.cancelAtPeriodEnd).toBe(true);
   });
 
+  it('syncs newPurchasesPaused from catalog and blocks pre-checkout and resume dialogs while paused', async () => {
+    fakeBff.catalog = createSyntheticCatalog({
+      newPurchasesPaused: true,
+      subscriptionStatus: 'CANCELING',
+    });
+    await store.selectBillingTab('PLANS');
+    expect(shell.newPurchasesPaused()).toBe(true);
+
+    store.openPreCheckoutModal(fakeBff.catalog.products[0]);
+    expect(store.selectedCheckoutProduct()).toBeNull();
+
+    store.requestSubscriptionResumeConfirmation();
+    expect(store.pendingSubscriptionResume()).toBe(false);
+  });
+
+  it('closes pre-checkout modal and flips paused signal when checkout returns NEW_PURCHASES_PAUSED mid-session', async () => {
+    const product = fakeBff.catalog.products[1];
+    store.openPreCheckoutModal(product);
+    jest
+      .spyOn(fakeBff, 'createCheckout')
+      .mockRejectedValueOnce(new LoungeClientApiError(409, 'Paused', 'NEW_PURCHASES_PAUSED'));
+
+    await store.submitCheckout(
+      {
+        acceptedPurchaseDisclosure: true,
+        acceptedAutoRenewalOptIn: true,
+        confirmedAdultOrParentalConsent: true,
+      },
+      jest.fn(),
+    );
+
+    expect(shell.newPurchasesPaused()).toBe(true);
+    expect(store.selectedCheckoutProduct()).toBeNull();
+    expect(shell.errorMessage()).toBe(shell.t('errorNewPurchasesPaused'));
+  });
+
   it('rejects untrusted Stripe Checkout URLs and keeps loading lock on trusted redirect', async () => {
     const navSpy = jest.fn();
     const product = fakeBff.catalog.products[1];

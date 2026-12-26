@@ -122,6 +122,7 @@ export interface LoungeLocaleCopy {
   readonly billingTabHistory: string;
   readonly billingCurrencyAutoNote: string;
   readonly billingGeoBlockedNotice: string;
+  readonly billingNewPurchasesPausedNotice: string;
   readonly billingDisputeBlockedNotice: string;
   readonly billingCheckoutSuccessNotice: string;
   readonly billingCheckoutAutoRefundNotice: string;
@@ -141,11 +142,12 @@ export interface LoungeLocaleCopy {
   readonly billingStandardDesc: string;
   readonly billingStandardUnitSuffix: string;
   readonly billingFreeContextNote: string;
-  readonly billingValidity180Days: string;
+  readonly billingValidityDays: string;
   readonly billingBuyTicketCta: string;
   readonly billingSubscribeCta: string;
   readonly billingResumeSubCta: string;
   readonly billingUnavailableBtn: string;
+  readonly billingNewPurchasesPausedBtn: string;
   readonly billingPlanComingSoonBadge: string;
   readonly billingComingSoonBtn: string;
   readonly billingPlanLoadingBtn: string;
@@ -258,6 +260,7 @@ export interface LoungeLocaleCopy {
   readonly errorAccountConflict: string;
   readonly errorRateLimited: string;
   readonly errorBillingComingSoon: string;
+  readonly errorNewPurchasesPaused: string;
   readonly errorTrialAlreadyUsed: string;
   readonly errorSubscriptionAlreadyActive: string;
   readonly errorSubscriptionAlreadyCanceling: string;

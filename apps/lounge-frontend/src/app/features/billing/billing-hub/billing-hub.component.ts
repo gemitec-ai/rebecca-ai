@@ -46,6 +46,10 @@ export class BillingHubComponent {
     return Boolean(catalog && catalog.isEeaResident && !catalog.phase2EeaEnabled);
   });
 
+  public readonly isNewPurchasesPaused = computed(() =>
+    Boolean(this.facade.billingCatalog()?.newPurchasesPaused ?? this.facade.newPurchasesPaused()),
+  );
+
   public readonly hasStripeCustomerHistory = computed(() => {
     const summary = this.facade.accountSummary();
     const detail = this.facade.subscriptionDetail();
@@ -72,7 +76,11 @@ export class BillingHubComponent {
   });
 
   public readonly canResumeSubscription = computed(
-    () => this.isSubscriptionCanceling() && !this.isAccountSuspended() && !this.isGeoBlocked(),
+    () =>
+      this.isSubscriptionCanceling() &&
+      !this.isAccountSuspended() &&
+      !this.isGeoBlocked() &&
+      !this.isNewPurchasesPaused(),
   );
 
   public readonly formattedZeroTodayCharge = computed(() => {
