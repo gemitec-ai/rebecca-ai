@@ -1,12 +1,21 @@
 import { Router, type Response } from 'express';
+import { rateLimit } from 'express-rate-limit';
 import type { LoungeAuthenticatedRequest } from '../../../middleware/loungeAuth';
 import { LoungeBillingController } from '../controllers/loungeBilling.controller';
 
 /**
- * Registers `/api/v1/lounge/billing/*` REST routes. Caller must mount this router inside an authenticated Security Zone.
+ * Registers `/api/v1/lounge/billing/*` REST routes with a dedicated billing rate-limit tier
+ * layered inside the global limiter. Caller must mount this router inside an authenticated Security Zone.
  */
 export function createLoungeBillingRouter(controller: LoungeBillingController): Router {
   const router = Router();
+  const billingRateLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 120,
+    standardHeaders: true,
+    legacyHeaders: false,
+  });
+  router.use(billingRateLimiter);
   router.get('/catalog', (req: LoungeAuthenticatedRequest, res: Response) =>
     controller.getCatalog(req, res),
   );
