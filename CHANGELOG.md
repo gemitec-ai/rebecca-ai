@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.53.0](https://github.com/gemitec-ai/rebecca-ai/compare/v1.52.1...v1.53.0) (2026-12-26)
+
+
+### Features
+
+* **lounge-frontend:** update validity copy to 60 days and support purchase pause UI ([c8f39f5](https://github.com/gemitec-ai/rebecca-ai/commit/c8f39f5936fe17d2308c6a179294dfcc19acf9b9))
+* **lounge:** set credit lot validity to 60 days and add new purchases pause mode ([894b7d7](https://github.com/gemitec-ai/rebecca-ai/commit/894b7d7d0e5453981f082043d8fb1f34c0ff07d4))
+* **lounge:** set credit lot validity to 60 days and add new purchases pause mode ([c5da241](https://github.com/gemitec-ai/rebecca-ai/commit/c5da241632ed293cfe54d9790b37f912976e5a1f))
+
+
+### Bug Fixes
+
+* **lounge-frontend:** sync pause state on checkout return and guard stale catalog refreshes ([6b30749](https://github.com/gemitec-ai/rebecca-ai/commit/6b307497b5305e6e88756aadb05a4e163d2eac55))
+* **lounge:** reflect mid-session purchase pause immediately across billing UI ([3ef0a27](https://github.com/gemitec-ai/rebecca-ai/commit/3ef0a27cec41b6e848241850cea8b905387b4b54))
+
 ## [1.52.1](https://github.com/gemitec-ai/rebecca-ai/compare/v1.52.0...v1.52.1) (2026-12-26)
 
 
