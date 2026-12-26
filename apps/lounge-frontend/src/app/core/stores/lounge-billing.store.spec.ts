@@ -148,6 +148,31 @@ describe('LoungeBillingStore', () => {
     expect(shell.errorMessage()).toBe(shell.t('errorNewPurchasesPaused'));
   });
 
+  it('keeps paused signal true on checkout 409 NEW_PURCHASES_PAUSED when refresh rejects and unpauses cleanly on reload', async () => {
+    const product = fakeBff.catalog.products[1];
+    store.openPreCheckoutModal(product);
+    jest
+      .spyOn(fakeBff, 'createCheckout')
+      .mockRejectedValueOnce(new LoungeClientApiError(409, 'Paused', 'NEW_PURCHASES_PAUSED'));
+    jest.spyOn(fakeBff, 'getCatalog').mockRejectedValueOnce(new Error('Refresh down'));
+
+    await store.submitCheckout(
+      {
+        acceptedPurchaseDisclosure: true,
+        acceptedAutoRenewalOptIn: true,
+        confirmedAdultOrParentalConsent: true,
+      },
+      jest.fn(),
+    );
+    expect(shell.newPurchasesPaused()).toBe(true);
+    expect(store.selectedCheckoutProduct()).toBeNull();
+
+    // Subsequent catalog reload returning newPurchasesPaused: false clears paused state
+    fakeBff.catalog = createSyntheticCatalog({ newPurchasesPaused: false });
+    await store.selectBillingTab('PLANS');
+    expect(shell.newPurchasesPaused()).toBe(false);
+  });
+
   it('rejects untrusted Stripe Checkout URLs and keeps loading lock on trusted redirect', async () => {
     const navSpy = jest.fn();
     const product = fakeBff.catalog.products[1];
@@ -371,6 +396,19 @@ describe('LoungeBillingStore', () => {
     window.history.replaceState({}, '', '/?portal_return=1');
     await store.handleBillingRedirectReturn();
     expect(shell.errorMessage()).toBe(shell.t('errorGeneric'));
+  });
+
+  it('syncs shell.newPurchasesPaused both ways (true -> false and false -> true) on checkout=success redirect return', async () => {
+    shell.newPurchasesPaused.set(true);
+    fakeBff.catalog = createSyntheticCatalog({ newPurchasesPaused: false });
+    window.history.replaceState({}, '', '/?checkout=success&session_id=cs_unpause');
+    await store.handleBillingRedirectReturn();
+    expect(shell.newPurchasesPaused()).toBe(false);
+
+    fakeBff.catalog = createSyntheticCatalog({ newPurchasesPaused: true });
+    window.history.replaceState({}, '', '/?checkout=success&session_id=cs_pause');
+    await store.handleBillingRedirectReturn();
+    expect(shell.newPurchasesPaused()).toBe(true);
   });
 
   it('resets all billing state cleanly via reset()', () => {

@@ -237,8 +237,12 @@ export class LoungeBillingStore {
       if (err instanceof LoungeClientApiError && err.code === 'NEW_PURCHASES_PAUSED') {
         this.shell.newPurchasesPaused.set(true);
         this.selectedCheckoutProduct.set(null);
+        const seq = this.billingLoadSeq;
         try {
-          this.applyCatalog(await this.billingPort.getCatalog());
+          const refreshed = await this.billingPort.getCatalog();
+          if (seq === this.billingLoadSeq) {
+            this.applyCatalog(refreshed);
+          }
         } catch {
           // Best-effort refresh; shell.newPurchasesPaused is already flipped to true.
         }
@@ -397,16 +401,19 @@ export class LoungeBillingStore {
         tone: 'success',
         text: this.shell.t('billingSubResumedNotice'),
       });
+      const seq = this.billingLoadSeq;
       const [catalogRes, detailRes] = await Promise.allSettled([
         this.billingPort.getCatalog(),
         this.billingPort.getSubscriptionDetail(),
       ]);
-      if (catalogRes.status === 'fulfilled') {
-        this.applyCatalog(catalogRes.value);
-      }
-      if (detailRes.status === 'fulfilled') {
-        this.subscriptionDetail.set(detailRes.value);
-        this.accountStore.syncSubscriptionSummary(detailRes.value.subscription);
+      if (seq === this.billingLoadSeq) {
+        if (catalogRes.status === 'fulfilled') {
+          this.applyCatalog(catalogRes.value);
+        }
+        if (detailRes.status === 'fulfilled') {
+          this.subscriptionDetail.set(detailRes.value);
+          this.accountStore.syncSubscriptionSummary(detailRes.value.subscription);
+        }
       }
     } catch (err) {
       this.shell.errorMessage.set(this.shell.mapUiError(err, 'errorGeneric'));
@@ -414,16 +421,19 @@ export class LoungeBillingStore {
         this.shell.newPurchasesPaused.set(true);
       }
       if (err instanceof LoungeClientApiError && err.statusCode === 409) {
+        const seq = this.billingLoadSeq;
         const [catalogRes, detailRes] = await Promise.allSettled([
           this.billingPort.getCatalog(),
           this.billingPort.getSubscriptionDetail(),
         ]);
-        if (catalogRes.status === 'fulfilled') {
-          this.applyCatalog(catalogRes.value);
-        }
-        if (detailRes.status === 'fulfilled') {
-          this.subscriptionDetail.set(detailRes.value);
-          this.accountStore.syncSubscriptionSummary(detailRes.value.subscription);
+        if (seq === this.billingLoadSeq) {
+          if (catalogRes.status === 'fulfilled') {
+            this.applyCatalog(catalogRes.value);
+          }
+          if (detailRes.status === 'fulfilled') {
+            this.subscriptionDetail.set(detailRes.value);
+            this.accountStore.syncSubscriptionSummary(detailRes.value.subscription);
+          }
         }
       }
     } finally {
@@ -539,7 +549,7 @@ export class LoungeBillingStore {
         return;
       }
       if (catalogResult.status === 'fulfilled') {
-        this.billingCatalog.set(catalogResult.value);
+        this.applyCatalog(catalogResult.value);
       } else {
         this.billingCatalogError.set(true);
         if (!this.shell.errorMessage()) {

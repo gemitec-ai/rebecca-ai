@@ -507,5 +507,29 @@ describe('BillingHubComponent', () => {
 
     const stdCard = queryRequired<HTMLElement>(fixture, '#product-card-STANDARD_MONTHLY');
     expect(stdCard.classList.contains('product-recommended')).toBe(false);
+
+    // Mid-session pause also disables a canceling STANDARD_MONTHLY resume action immediately
+    facade.accountSummary.update((prev) =>
+      prev
+        ? { ...prev, subscription: { ...prev.subscription, status: 'CANCELING', cancelAtPeriodEnd: true } }
+        : prev,
+    );
+    facade.billingCatalog.set({
+      ...fakeBff.catalog,
+      newPurchasesPaused: false,
+      subscriptionStatus: 'CANCELING',
+      products: fakeBff.catalog.products.map((p) =>
+        p.productId === 'STANDARD_MONTHLY'
+          ? { ...p, available: true, eligible: false, ineligibleReason: 'SUBSCRIPTION_ALREADY_ACTIVE' }
+          : { ...p, available: true, eligible: true, ineligibleReason: undefined },
+      ),
+    });
+    fixture.detectChanges();
+
+    const stdBtn = queryRequired<HTMLButtonElement>(fixture, '#btn-select-product-STANDARD_MONTHLY');
+    expect(stdBtn.disabled).toBe(true);
+    expect(stdBtn.getAttribute('aria-disabled')).toBe('true');
+    expect(stdBtn.classList.contains('btn-disabled')).toBe(true);
+    expect(stdBtn.textContent).toContain('新規受付停止中');
   });
 });

@@ -251,14 +251,14 @@
                     <span class="material-icons btn-lock-icon" aria-hidden="true">lock</span>
                     <span>{{ facade.t('billingComingSoonBtn') }}</span>
                   } @else if (isCancelingStandardProduct(product)) {
-                    @if (isNewPurchasesPaused()) {
+                    @if (isNewPurchasesPaused() && !isGeoBlocked() && !isAccountSuspended()) {
                       <span class="material-icons btn-lock-icon" aria-hidden="true">pause_circle</span>
                       <span>{{ facade.t('billingNewPurchasesPausedBtn') }}</span>
                     } @else {
                       <span class="material-icons" aria-hidden="true">autorenew</span>
                       <span>{{ facade.t('billingResumeSubCta') }}</span>
                     }
-                  } @else if (isProductPaused(product)) {
+                  } @else if (isProductPaused(product) && !isGeoBlocked() && !isAccountSuspended()) {
                     <span class="material-icons btn-lock-icon" aria-hidden="true">pause_circle</span>
                     <span>{{ facade.t('billingNewPurchasesPausedBtn') }}</span>
                   } @else if (!product.eligible) {
