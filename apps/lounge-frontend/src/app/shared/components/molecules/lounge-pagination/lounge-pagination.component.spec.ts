@@ -20,74 +20,53 @@ describe('LoungePaginationComponent', () => {
     fixture.detectChanges();
   });
 
-  it('handles zero items and compact <= 5 page ranges', async () => {
+  it('computes 0-item range and renders contiguous tokens when totalPages <= 5', async () => {
     expect(fixture.componentInstance.rangeStart()).toBe(0);
     expect(fixture.componentInstance.rangeEnd()).toBe(0);
+    expect(fixture.componentInstance.paginationTokens()).toEqual([
+      { key: 'page-1', kind: 'page', page: 1 },
+    ]);
 
-    fixture.componentRef.setInput('totalItems', 36);
-    fixture.componentRef.setInput('totalPages', 3);
+    fixture.componentRef.setInput('totalItems', 42);
+    fixture.componentRef.setInput('totalPages', 4);
     fixture.componentRef.setInput('currentPage', 2);
     await fixture.whenStable();
     fixture.detectChanges();
 
     expect(fixture.componentInstance.rangeStart()).toBe(13);
     expect(fixture.componentInstance.rangeEnd()).toBe(24);
-    expect(fixture.componentInstance.paginationTokens()).toEqual([
-      { key: 'page-1', kind: 'page', page: 1 },
-      { key: 'page-2', kind: 'page', page: 2 },
-      { key: 'page-3', kind: 'page', page: 3 },
-    ]);
-  });
-
-  it('renders right, left, and dual ellipses across large page spans and suppresses invalid/loading emissions', async () => {
-    const emitted: number[] = [];
-    fixture.componentInstance.pageChange.subscribe((page) => emitted.push(page));
-
-    fixture.componentRef.setInput('totalItems', 120);
-    fixture.componentRef.setInput('totalPages', 10);
-
-    // Front window (current <= 3) -> right ellipsis
-    fixture.componentRef.setInput('currentPage', 2);
-    await fixture.whenStable();
     expect(fixture.componentInstance.paginationTokens().map((t) => t.key)).toEqual([
       'page-1',
       'page-2',
       'page-3',
       'page-4',
-      'ellipsis-right',
-      'page-10',
     ]);
+  });
 
-    // Tail window (current >= total - 2) -> left ellipsis
-    fixture.componentRef.setInput('currentPage', 9);
+  it.each([
+    [2, 8, ['page-1', 'page-2', 'page-3', 'page-4', 'ellipsis-right', 'page-8']],
+    [4, 8, ['page-1', 'ellipsis-left', 'page-3', 'page-4', 'page-5', 'ellipsis-right', 'page-8']],
+    [7, 8, ['page-1', 'ellipsis-left', 'page-5', 'page-6', 'page-7', 'page-8']],
+  ])('windows page %i of %i with distinct ellipsis keys', async (current, total, expectedKeys) => {
+    fixture.componentRef.setInput('totalItems', total * 12);
+    fixture.componentRef.setInput('totalPages', total);
+    fixture.componentRef.setInput('currentPage', current);
     await fixture.whenStable();
-    expect(fixture.componentInstance.paginationTokens().map((t) => t.key)).toEqual([
-      'page-1',
-      'ellipsis-left',
-      'page-7',
-      'page-8',
-      'page-9',
-      'page-10',
-    ]);
+    expect(fixture.componentInstance.paginationTokens().map((t) => t.key)).toEqual(expectedKeys);
+  });
 
-    // Middle window -> dual ellipses
+  it('emits valid page changes and suppresses same-page, out-of-range, or loading emissions', async () => {
+    const emitted: number[] = [];
+    fixture.componentInstance.pageChange.subscribe((page) => emitted.push(page));
+    fixture.componentRef.setInput('totalItems', 120);
+    fixture.componentRef.setInput('totalPages', 10);
     fixture.componentRef.setInput('currentPage', 5);
     await fixture.whenStable();
-    expect(fixture.componentInstance.paginationTokens().map((t) => t.key)).toEqual([
-      'page-1',
-      'ellipsis-left',
-      'page-4',
-      'page-5',
-      'page-6',
-      'ellipsis-right',
-      'page-10',
-    ]);
 
-    fixture.componentInstance.selectPage(5); // same page
-    fixture.componentInstance.selectPage(0); // out of range
-    fixture.componentInstance.selectPage(11); // out of range
-    fixture.componentInstance.selectPage(6); // valid
-    expect(emitted).toEqual([6]);
+    fixture.componentInstance.selectPage(5);
+    fixture.componentInstance.selectPage(0);
+    fixture.componentInstance.selectPage(11);
+    fixture.componentInstance.selectPage(6);
 
     fixture.componentRef.setInput('loading', true);
     fixture.componentInstance.selectPage(7);

@@ -1,0 +1,602 @@
+import {
+  ApiError,
+  FinishReason,
+  ThinkingLevel,
+  type GoogleGenAI,
+} from '@google/genai';
+import express from 'express';
+import request from 'supertest';
+import { getCollections } from '@rebecca/db';
+import { loadTrialHmacKeyring } from '../../src/config/loungeConfig';
+import { LoungeAccountRepository } from '../../src/features/account/repositories/loungeAccount.repository';
+import { LoungeAuthRepository } from '../../src/features/auth/repositories/loungeAuth.repository';
+import {
+  createLoungeBatchRouter,
+  FirestoreLoungeDreamingStore,
+  LoungeDreamingBatchService,
+} from '../../src/features/dreaming/loungeDreaming.service';
+import {
+  GeminiLoungeAiAdapter,
+  parseAndNormalizeCoreProfile,
+} from '../../src/features/sessions/adapters/geminiLoungeAi.adapter';
+import { executeWithGeminiRetry } from '../../src/features/sessions/adapters/geminiRetry.helpers';
+import {
+  buildDeterministicTestEmbedding,
+  LocalEmulatorLoungeAiAdapter,
+} from '../../src/features/sessions/adapters/localEmulatorLoungeAi.adapter';
+import {
+  buildLoungeEmotionSchemaDescription,
+  buildLoungeSelectedIllustrationKeySchemaDescription,
+} from '../../src/features/sessions/domain/loungeLanguagePolicy.constants';
+import { createLoungeBatchAuthMiddleware } from '../../src/middleware/loungeBatchAuth';
+import { LoungeUpstreamUnavailableError } from '../../src/utils/errors';
+import {
+  createInMemoryFirestore,
+  createValidLoungeConsent,
+} from '../helpers/inMemoryFirestore.helpers';
+
+const mockSession = {
+  id: 'uid_ai_1',
+  uid: 'uid_ai_1',
+  title: 'Private Lounge',
+  messageCount: 0,
+  currentEmotion: 'NEUTRAL' as const,
+  publicXMemorySyncedAt: '2026-11-24T00:00:00.000Z',
+  lastMessagePreview: '',
+  createdAt: '2026-11-24T00:00:00.000Z',
+  updatedAt: '2026-11-24T00:00:00.000Z',
+};
+
+function createAdapter(generateContent: jest.Mock, embedContent = jest.fn()) {
+  return new GeminiLoungeAiAdapter(
+    {
+      apiKey: 'test-gemini-key',
+      chatModel: 'gemini-3.5-flash-lite',
+      searchModel: 'gemini-3.1-flash-lite',
+      dreamingModel: 'gemini-3.1-flash-lite',
+      embeddingModel: 'gemini-embedding-2',
+      thinkingLevel: 'MEDIUM',
+      maxOutputTokens: 2048,
+      activePersonaId: 'rebecca',
+      retryDelaysMs: [10, 20],
+      sleep: jest.fn<Promise<void>, [number]>(async () => undefined),
+    },
+    { models: { embedContent, generateContent } } as unknown as GoogleGenAI,
+  );
+}
+
+describe('GeminiLoungeAiAdapter ReAct Loops & Client Config', () => {
+  describe('ReAct tool dispatch and synthesis', () => {
+    it('executes parallel search_web and find_illustration tools and resolves opaque illustration key', async () => {
+      const generateContent = jest
+        .fn()
+        .mockResolvedValueOnce({
+          functionCalls: [
+            { name: 'search_web', args: { query: 'Tokyo weather' } },
+            { name: 'find_illustration', args: { sceneQuery: '晴れの屋外カフェで微笑む' } },
+          ],
+          candidates: [
+            {
+              content: {
+                role: 'model',
+                parts: [
+                  { functionCall: { name: 'search_web' } },
+                  { functionCall: { name: 'find_illustration' } },
+                ],
+              },
+            },
+          ],
+          usageMetadata: { promptTokenCount: 20, candidatesTokenCount: 11, totalTokenCount: 31 },
+        })
+        .mockResolvedValueOnce({ text: 'Clear skies 18C in Tokyo.' })
+        .mockResolvedValueOnce({
+          text: '{"thought":"warm reply","reply":"東京は18℃で晴れみたいだよ！","emotion":"EXCITED","selectedIllustrationKey":"cand_1"}',
+          usageMetadata: { promptTokenCount: 30, candidatesTokenCount: 15, totalTokenCount: 45 },
+        });
+
+      const illustrationLookup = jest.fn(async () => [
+        { assetId: 'img_blank', imageUrl: 'gs://example-bucket/images/blank.png', caption: '   ' },
+        {
+          assetId: 'img_sunny_cafe',
+          imageUrl: 'gs://example-bucket/images/sunny.png',
+          caption: '晴れの屋外カフェで微笑む',
+        },
+      ]);
+      const adapter = createAdapter(
+        generateContent,
+        jest.fn().mockResolvedValue({ embeddings: [{ values: buildDeterministicTestEmbedding('coffee') }] }),
+      );
+
+      const reply = await adapter.generateReply({
+        uid: 'uid_ai_1',
+        session: mockSession,
+        userPrompt: '今日の東京の天気教えて！',
+        responseLanguage: 'ja',
+        userTimezone: 'Asia/Tokyo',
+        allowWebSearch: true,
+        findIllustrationCandidates: illustrationLookup,
+        privateMemory: { coreProfile: { attributes: ['Espresso lover'] }, recentRawMessages: [], vectorMemories: [] },
+        publicXMemory: null,
+      });
+
+      expect(reply).toMatchObject({
+        usedWebSearch: true,
+        thought: 'warm reply',
+        replyText: '東京は18℃で晴れみたいだよ！',
+        emotion: 'EXCITED',
+        matchedIllustration: {
+          assetId: 'img_sunny_cafe',
+          imageUrl: 'gs://example-bucket/images/sunny.png',
+          caption: '晴れの屋外カフェで微笑む',
+        },
+      });
+      expect(reply.tokenUsage.totalTokens).toBe(76);
+      expect(illustrationLookup).toHaveBeenCalledWith('晴れの屋外カフェで微笑む');
+    });
+
+    it('uses compact MINIMAL thinking in Phase 1 and full-context schema in Phase 2', async () => {
+      const generateContent = jest
+        .fn()
+        .mockResolvedValueOnce({
+          functionCalls: [
+            { name: 'search_web', args: { query: 'Tokyo weather' } },
+            { name: 'find_illustration', args: { sceneQuery: 'cafe' } },
+          ],
+          candidates: [{ content: { role: 'model', parts: [{ functionCall: { name: 'search_web' } }] } }],
+        })
+        .mockResolvedValueOnce({ text: '18C clear.' })
+        .mockResolvedValueOnce({
+          text: '{"thought":"t","reply":"r","emotion":"HAPPY","selectedIllustrationKey":"cand_1"}',
+        });
+      const adapter = createAdapter(generateContent);
+
+      await adapter.generateReply({
+        uid: 'uid_ai_1',
+        session: mockSession,
+        userPrompt: '天気教えて',
+        responseLanguage: 'ja',
+        userTimezone: 'Asia/Tokyo',
+        allowWebSearch: true,
+        findIllustrationCandidates: async () => [
+          { assetId: 'img_1', imageUrl: 'gs://example-bucket/images/1.png', caption: 'cafe' },
+        ],
+        privateMemory: { coreProfile: { attributes: ['Espresso lover'] }, recentRawMessages: [], vectorMemories: [] },
+        publicXMemory: null,
+      });
+
+      const phase1 = generateContent.mock.calls[0][0];
+      const phase2 = generateContent.mock.calls[2][0];
+      expect(phase1.model).toBe('gemini-3.5-flash-lite');
+      expect(generateContent.mock.calls[1][0].model).toBe('gemini-3.1-flash-lite');
+      expect(phase1.config.thinkingConfig).toEqual({ thinkingLevel: ThinkingLevel.MINIMAL });
+      expect(phase1.config.maxOutputTokens).toBe(256);
+      expect(String(phase1.config.systemInstruction)).toContain('[Tool Dispatch Phase]');
+      expect(String(phase1.config.systemInstruction)).not.toContain('Espresso lover');
+      expect(phase2.config.thinkingConfig).toEqual({ thinkingLevel: ThinkingLevel.MEDIUM });
+      expect(phase2.config.responseSchema.properties.emotion.description).toBe(
+        buildLoungeEmotionSchemaDescription(),
+      );
+      expect(phase2.config.responseSchema.properties.selectedIllustrationKey.description).toBe(
+        buildLoungeSelectedIllustrationKeySchemaDescription(),
+      );
+      expect(phase2.config.responseSchema.properties.selectedIllustrationKey.enum).toEqual([
+        'NONE',
+        'cand_1',
+      ]);
+    });
+
+    it('strips internal thought, imageCaption, and attached image from Phase 1 when web search is disabled', async () => {
+      const generateContent = jest
+        .fn()
+        .mockResolvedValueOnce({ text: 'NO_TOOL' })
+        .mockResolvedValueOnce({
+          text: '{"thought":"warm","reply":"いい写真ね！","emotion":"HAPPY","imageSummary":"展示会場の看板写真。"}',
+        });
+      const adapter = createAdapter(generateContent);
+
+      await adapter.generateReply({
+        uid: 'uid_pacing_1',
+        session: mockSession,
+        userPrompt: 'どうかな？',
+        responseLanguage: 'ja',
+        userTimezone: 'Asia/Tokyo',
+        allowWebSearch: false,
+        findIllustrationCandidates: async () => [],
+        attachedImage: { base64: 'dGVzdA==', mimeType: 'image/webp' },
+        privateMemory: {
+          coreProfile: {},
+          recentRawMessages: [
+            {
+              id: 'pm_1',
+              sessionId: 'uid_pacing_1',
+              uid: 'uid_pacing_1',
+              role: 'ASSISTANT',
+              content: '前回の返答',
+              thought: 'SECRET_INNER_THOUGHT_FOR_SYNTHESIS',
+              emotion: 'HAPPY',
+              imageAssetId: 'img_recent_1',
+              imageCaption: 'ARCHIVAL_CAPTION_FOR_SYNTHESIS',
+              createdAt: '2026-11-24T00:00:01.000Z',
+            },
+          ],
+          vectorMemories: [],
+        },
+        publicXMemory: null,
+      });
+
+      const phase1Serialized = JSON.stringify(generateContent.mock.calls[0][0].contents);
+      const phase2Serialized = JSON.stringify(generateContent.mock.calls[1][0].contents);
+      expect(String(generateContent.mock.calls[0][0].config.systemInstruction)).toContain(
+        'SUPPRESSED this turn because the user shared an image',
+      );
+      expect(phase1Serialized).not.toContain('SECRET_INNER_THOUGHT_FOR_SYNTHESIS');
+      expect(phase1Serialized).not.toContain('ARCHIVAL_CAPTION_FOR_SYNTHESIS');
+      expect(phase1Serialized).not.toContain('dGVzdA==');
+      expect(phase2Serialized).toContain('SECRET_INNER_THOUGHT_FOR_SYNTHESIS');
+      expect(phase2Serialized).toContain('ARCHIVAL_CAPTION_FOR_SYNTHESIS');
+      expect(phase2Serialized).toContain('dGVzdA==');
+    });
+
+    it('retains attachedImage in Phase 1 when allowWebSearch is true', async () => {
+      const generateContent = jest
+        .fn()
+        .mockResolvedValueOnce({ text: 'NO_TOOL' })
+        .mockResolvedValueOnce({
+          text: '{"thought":"checked","reply":"素敵ね！","emotion":"HAPPY","imageSummary":"展示会場の写真。"}',
+        });
+      const adapter = createAdapter(generateContent);
+
+      await adapter.generateReply({
+        uid: 'uid_pacing_2',
+        session: mockSession,
+        userPrompt: 'これ何の展示会？',
+        responseLanguage: 'ja',
+        userTimezone: 'Asia/Tokyo',
+        allowWebSearch: true,
+        findIllustrationCandidates: async () => [],
+        attachedImage: { base64: 'dGVzdA==', mimeType: 'image/webp' },
+        privateMemory: { coreProfile: {}, recentRawMessages: [], vectorMemories: [] },
+        publicXMemory: null,
+      });
+
+      expect(JSON.stringify(generateContent.mock.calls[0][0].contents)).toContain('dGVzdA==');
+    });
+
+    it('transitions cleanly on NO_TOOL and ignores unrecognized selectedIllustrationKey values', async () => {
+      const generateContent = jest
+        .fn()
+        .mockResolvedValueOnce({ text: 'NO_TOOL' })
+        .mockResolvedValueOnce({
+          text: '{"thought":"direct","reply":"すぐ答えるよ！","emotion":"HAPPY"}',
+        })
+        .mockResolvedValueOnce({
+          functionCalls: [{ name: 'find_illustration', args: { sceneQuery: 'cafe' } }],
+          candidates: [{ content: { role: 'model', parts: [{ functionCall: { name: 'find_illustration' } }] } }],
+        })
+        .mockResolvedValueOnce({
+          text: '{"thought":"oops","reply":"こっちよ！","emotion":"HAPPY","selectedIllustrationKey":"cand_99"}',
+        });
+      const adapter = createAdapter(generateContent);
+
+      const direct = await adapter.generateReply({
+        uid: 'uid_ai_1',
+        session: mockSession,
+        userPrompt: 'Direct reply',
+        responseLanguage: 'ja',
+        userTimezone: 'Asia/Tokyo',
+        allowWebSearch: true,
+        privateMemory: { coreProfile: {}, recentRawMessages: [], vectorMemories: [] },
+        publicXMemory: null,
+      });
+      const forgedKey = await adapter.generateReply({
+        uid: 'uid_ai_1',
+        session: mockSession,
+        userPrompt: 'Forged key',
+        responseLanguage: 'ja',
+        userTimezone: 'Asia/Tokyo',
+        allowWebSearch: false,
+        findIllustrationCandidates: async () => [
+          { assetId: 'img_real', imageUrl: 'gs://example-bucket/images/real.png', caption: 'cafe' },
+        ],
+        privateMemory: { coreProfile: {}, recentRawMessages: [], vectorMemories: [] },
+        publicXMemory: null,
+      });
+
+      expect(direct.replyText).toBe('すぐ答えるよ！');
+      expect(direct.matchedIllustration).toBeUndefined();
+      expect(forgedKey.matchedIllustration).toBeUndefined();
+    });
+
+    it('fails fast on MAX_TOKENS in generateReply (direct and post-tool) and generateDreaming', async () => {
+      const generateContent = jest
+        .fn()
+        .mockResolvedValueOnce({
+          functionCalls: [{ name: 'find_illustration', args: { sceneQuery: 'cafe' } }],
+          candidates: [{ content: { role: 'model', parts: [{ functionCall: { name: 'find_illustration' } }] } }],
+        })
+        .mockResolvedValueOnce({
+          text: '{"thought":"cut',
+          candidates: [{ finishReason: FinishReason.MAX_TOKENS }],
+        })
+        .mockResolvedValueOnce({
+          text: '{"thought":"cut',
+          candidates: [{ finishReason: FinishReason.MAX_TOKENS }],
+        })
+        .mockResolvedValueOnce({
+          text: '{"attributes":[',
+          candidates: [{ finishReason: FinishReason.MAX_TOKENS }],
+        });
+      const adapter = createAdapter(generateContent);
+
+      await expect(
+        adapter.generateReply({
+          uid: 'uid_ai_1',
+          session: mockSession,
+          userPrompt: 'Truncated post-tool',
+          responseLanguage: 'ja',
+          userTimezone: 'Asia/Tokyo',
+          allowWebSearch: false,
+          findIllustrationCandidates: async () => [
+            { assetId: 'img_1', imageUrl: 'gs://example-bucket/images/1.png', caption: 'cafe' },
+          ],
+          privateMemory: { coreProfile: {}, recentRawMessages: [], vectorMemories: [] },
+          publicXMemory: null,
+        }),
+      ).rejects.toThrow(/after tool execution \(finishReason=MAX_TOKENS\)/);
+
+      await expect(
+        adapter.generateReply({
+          uid: 'uid_ai_1',
+          session: mockSession,
+          userPrompt: 'Truncated direct',
+          responseLanguage: 'ja',
+          userTimezone: 'Asia/Tokyo',
+          allowWebSearch: false,
+          privateMemory: { coreProfile: {}, recentRawMessages: [], vectorMemories: [] },
+          publicXMemory: null,
+        }),
+      ).rejects.toThrow(/finishReason=MAX_TOKENS/);
+
+      await expect(adapter.generateDreaming('Prompt', [], {})).rejects.toThrow(
+        /finishReason=MAX_TOKENS/,
+      );
+    });
+
+    it('handles blank embedQuery, blank/failing executeWebSearch, and malformed dreaming JSON', async () => {
+      const generateContent = jest
+        .fn()
+        .mockResolvedValueOnce({ text: 'invalid-dreaming-json' })
+        .mockRejectedValueOnce(new Error('search down'));
+      const adapter = createAdapter(generateContent);
+
+      expect(await adapter.embedQuery('   ')).toEqual([]);
+      await expect(adapter.generateDreaming('Prompt', [], { preserved: true })).rejects.toThrow(
+        /empty or malformed JSON/,
+      );
+      expect(await adapter.executeWebSearch('   ')).toContain('No search query');
+      expect(await adapter.executeWebSearch('Tokyo weather')).toContain('temporary search error');
+      expect(() => parseAndNormalizeCoreProfile('bad')).toThrow(/JSON object/);
+      expect(() =>
+        parseAndNormalizeCoreProfile({
+          attributes: 'not-array',
+          preferences: [],
+          concerns: [],
+          important_memories: [],
+        }),
+      ).toThrow(/array of strings/);
+    });
+  });
+
+  describe('executeWithGeminiRetry', () => {
+    it('retries transient 503 errors up to the bounded attempt limit and recovers', async () => {
+      const retrySleep = jest.fn<Promise<void>, [number]>(async () => undefined);
+      const retryRun = jest
+        .fn<Promise<string>, []>()
+        .mockRejectedValueOnce(new ApiError({ message: 'overload 1', status: 503 }))
+        .mockRejectedValueOnce(new ApiError({ message: 'overload 2', status: 503 }))
+        .mockResolvedValueOnce('recovered');
+
+      await expect(
+        executeWithGeminiRetry({
+          operation: 'testOp',
+          run: retryRun,
+          retryDelaysMs: [10, 20],
+          sleep: retrySleep,
+        }),
+      ).resolves.toBe('recovered');
+      expect(retryRun).toHaveBeenCalledTimes(3);
+      expect(retrySleep).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([
+      {
+        label: 'exhausted 503 retries',
+        err: new ApiError({ message: 'persistent overload', status: 503 }),
+        delays: [5],
+        expectedCalls: 2,
+        expectedError: LoungeUpstreamUnavailableError,
+      },
+      {
+        label: '429 rate limit fails fast',
+        err: new ApiError({ message: '429 quota exceeded', status: 429 }),
+        delays: [5, 10],
+        expectedCalls: 1,
+        expectedError: LoungeUpstreamUnavailableError,
+      },
+      {
+        label: '400 client error fails fast unmapped',
+        err: new ApiError({ message: 'invalid schema', status: 400 }),
+        delays: [5],
+        expectedCalls: 1,
+        expectedError: ApiError,
+      },
+    ])('handles $label', async ({ err, delays, expectedCalls, expectedError }) => {
+      const run = jest.fn<Promise<string>, []>().mockRejectedValue(err);
+      await expect(
+        executeWithGeminiRetry({
+          operation: 'testOp',
+          run,
+          retryDelaysMs: delays,
+          sleep: async () => undefined,
+        }),
+      ).rejects.toThrow(expectedError);
+      expect(run).toHaveBeenCalledTimes(expectedCalls);
+    });
+  });
+
+  describe('LocalEmulatorLoungeAiAdapter & Dreaming batch router', () => {
+    it('returns neutral deterministic responses and appends episodic preferences in LocalEmulatorLoungeAiAdapter', async () => {
+      const localAi = new LocalEmulatorLoungeAiAdapter();
+      expect(await localAi.embedQuery('')).toEqual([]);
+      expect((await localAi.embedQuery('hello')).length).toBe(768);
+
+      const reply = await localAi.generateReply({
+        uid: 'uid_emu',
+        session: { ...mockSession, id: 'uid_emu', uid: 'uid_emu' },
+        userPrompt: '今日の天気検索して',
+        responseLanguage: 'en',
+        userTimezone: 'UTC',
+        allowWebSearch: true,
+        privateMemory: { coreProfile: {}, recentRawMessages: [], vectorMemories: [] },
+        publicXMemory: null,
+      });
+      expect(reply).toMatchObject({ usedWebSearch: false, emotion: 'NEUTRAL' });
+      expect(reply.replyText).toContain('[Emulator en]');
+
+      const dreamed = await localAi.generateDreaming(
+        'sys',
+        [{ role: 'user', content: 'Jazz bars' }],
+        { preferences: ['vinyl'] },
+      );
+      expect(dreamed['preferences']).toEqual(['vinyl', 'Jazz bars']);
+      expect(dreamed).not.toHaveProperty('recentTopics');
+    });
+
+    it('runs nightly dreaming via /batch/lounge-dreaming and persists consolidated preferences', async () => {
+      const generateContent = jest.fn().mockResolvedValueOnce({
+        text: '{"attributes":["Tokyo"],"preferences":["City Pop","Weather"],"concerns":[],"important_memories":[]}',
+      });
+      const adapter = createAdapter(generateContent);
+      const { firestore } = createInMemoryFirestore();
+      const cols = getCollections(firestore);
+      await cols.loungeUsers.doc('uid_dream_1').set({
+        uid: 'uid_dream_1',
+        xUserId: 'x_dream_1',
+        xHandle: '@dream1',
+        displayName: 'Dream User',
+        avatarUrl: 'assets/gemitec_icon.svg',
+        status: 'ACTIVE',
+        language: 'ja',
+        timezone: 'Asia/Tokyo',
+        onboardingCompleted: true,
+        coreProfile: { interests: [] },
+        episodicBuffer: [
+          { role: 'user', content: 'I started learning piano!', timestamp: '2026-11-24T00:00:00.000Z' },
+        ],
+        lastDreamedAt: '2026-11-20T00:00:00.000Z',
+        disclaimerConsent: createValidLoungeConsent(1, { includeNonEeaEligibility: false }),
+        createdAt: '2026-11-20T00:00:00.000Z',
+        updatedAt: '2026-11-24T01:00:00.000Z',
+        lastLoginAt: '2026-11-24T01:00:00.000Z',
+      });
+
+      const okApp = express();
+      okApp.use(
+        '/api/v1/lounge/batch',
+        createLoungeBatchRouter(
+          new LoungeDreamingBatchService(new FirestoreLoungeDreamingStore(firestore, cols), adapter, 'rebecca', 0),
+          createLoungeBatchAuthMiddleware({ nodeEnv: 'test', batchSecretKey: 'sec-1' }),
+        ),
+      );
+      const okRes = await request(okApp)
+        .post('/api/v1/lounge/batch/lounge-dreaming')
+        .set('x-batch-secret', 'sec-1');
+      expect(okRes.status).toBe(200);
+      expect(okRes.body).toMatchObject({ succeeded: 1, processedUsers: 1 });
+      expect((await cols.loungeUsers.doc('uid_dream_1').get()).data()?.coreProfile?.preferences).toContain(
+        'City Pop',
+      );
+      expect(generateContent.mock.calls[0][0].model).toBe('gemini-3.1-flash-lite');
+    });
+
+    it('masks unhandled dreaming batch errors as 500 Internal server error', async () => {
+      const failingApp = express();
+      failingApp.use(
+        '/api/v1/lounge/batch',
+        createLoungeBatchRouter(
+          {
+            runNightlyConsolidation: async () => {
+              throw new Error('Sensitive DB error');
+            },
+          } as unknown as LoungeDreamingBatchService,
+          createLoungeBatchAuthMiddleware({ nodeEnv: 'test', batchSecretKey: 'sec-1' }),
+        ),
+      );
+      const errRes = await request(failingApp)
+        .post('/api/v1/lounge/batch/lounge-dreaming')
+        .set('x-batch-secret', 'sec-1');
+      expect(errRes.status).toBe(500);
+      expect(errRes.body).toEqual({ error: 'Internal server error' });
+    });
+
+    it('handles missing-user and auth-failure paths in LoungeAuthRepository', async () => {
+      const { firestore } = createInMemoryFirestore();
+      const cols = getCollections(firestore);
+      const keyring = loadTrialHmacKeyring({ NODE_ENV: 'test' }, true);
+      const authRepo = new LoungeAuthRepository(firestore, cols, keyring, {
+        revokeRefreshTokens: jest.fn().mockRejectedValue(new Error('firebase rpc fail')),
+        deleteUser: jest.fn().mockRejectedValue(new Error('firebase delete fail')),
+      });
+      const consent = createValidLoungeConsent(1, { includeNonEeaEligibility: false });
+
+      expect(await authRepo.findUserByUid('uid_none')).toBeNull();
+      await expect(authRepo.recordLoginTimestamp('uid_none', '2026-11-24T00:00:00.000Z')).rejects.toMatchObject({
+        statusCode: 404,
+      });
+      await expect(authRepo.updateUserPreferences('uid_none', 'ja')).rejects.toMatchObject({
+        statusCode: 404,
+      });
+      await expect(authRepo.updateUserDisclaimerConsent('uid_none', consent)).rejects.toMatchObject({
+        statusCode: 404,
+      });
+      await expect(authRepo.updateUserStatus('uid_none', 'SUSPENDED')).resolves.toBeUndefined();
+      await expect(authRepo.revokeSession('uid_err')).rejects.toThrow(/Failed to revoke/);
+      await expect(authRepo.deleteUser('uid_err')).rejects.toThrow(/Failed to delete/);
+    });
+
+    it('returns empty defaults for missing accounts in LoungeAccountRepository', async () => {
+      const { firestore } = createInMemoryFirestore();
+      const accountRepo = new LoungeAccountRepository(firestore, getCollections(firestore));
+
+      expect(await accountRepo.getSubscriptionByUid('uid_none')).toBeNull();
+      expect(await accountRepo.listActiveCreditLotsByUid('uid_none')).toEqual([]);
+      await expect(
+        accountRepo.incrementDailySearchCount('uid_none', new Date('2026-11-24T00:00:00.000Z')),
+      ).resolves.toBeNull();
+    });
+
+    it('pins apiVersion v1beta when constructing the default GoogleGenAI client', () => {
+      const genaiModule = jest.requireActual('@google/genai') as typeof import('@google/genai');
+      const ctorSpy = jest
+        .spyOn(genaiModule, 'GoogleGenAI')
+        .mockImplementation(() => ({}) as unknown as GoogleGenAI);
+      try {
+        new GeminiLoungeAiAdapter({
+          apiKey: 'test-key',
+          chatModel: 'gemini-3.5-flash-lite',
+          searchModel: 'gemini-3.1-flash-lite',
+          dreamingModel: 'gemini-3.1-flash-lite',
+          embeddingModel: 'gemini-embedding-2',
+          maxOutputTokens: 450,
+          activePersonaId: 'rebecca',
+        });
+        expect(ctorSpy).toHaveBeenCalledWith({
+          apiKey: 'test-key',
+          apiVersion: 'v1beta',
+        });
+      } finally {
+        ctorSpy.mockRestore();
+      }
+    });
+  });
+});

@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import { ThinkingLevel } from '@google/genai';
+import { isDeployedCloudRuntime } from '@rebecca/types';
 import { logger } from '../utils/logger';
 
 /**
@@ -94,6 +95,8 @@ export const parseBoundedFloat = (
   max: number,
 ): number => parseBoundedNumber(raw, defaultValue, min, max, Number.parseFloat);
 
+const isCloudRuntime = isDeployedCloudRuntime(process.env);
+
 /**
  * Application configuration settings.
  */
@@ -102,6 +105,12 @@ const botConfig = {
    * Whether the runtime environment is production.
    */
   isProduction: process.env.NODE_ENV === 'production',
+
+  /**
+   * Whether the runtime is a deployed cloud environment (`production`, `staging`, Cloud Run via
+   * `K_SERVICE`, or non-emulated Cloud Functions via `FUNCTION_TARGET`).
+   */
+  isDeployedCloudRuntime: isCloudRuntime,
 
   /**
    * The port on which the application runs.
@@ -115,9 +124,10 @@ const botConfig = {
 
   /**
    * Secret key for batch/worker endpoints when not using OIDC (local development only).
-   * Explicitly forced to undefined when NODE_ENV === 'production' to prevent OIDC downgrade.
+   * Explicitly forced to undefined on deployed cloud runtimes (production, staging, Cloud Run
+   * via `K_SERVICE`, or non-emulated Cloud Functions via `FUNCTION_TARGET`) to prevent OIDC downgrade.
    */
-  batchSecret: process.env.NODE_ENV === 'production' ? undefined : process.env.BATCH_SECRET_KEY,
+  batchSecret: isCloudRuntime ? undefined : process.env.BATCH_SECRET_KEY,
 
   /**
    * Google Cloud Platform configuration.

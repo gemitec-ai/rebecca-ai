@@ -795,6 +795,16 @@ Document ID = `HMAC-SHA256(secret[keyVersion], xUserId)`. Non-PII anti-fraud reg
 | `trialTicketGrantedAt` | `Timestamp \| undefined` | Set once upon initial one-time `TRIAL_TICKET_50` grant. |
 | `retainUntil` | `Timestamp` (ISO 8601) | Anti-fraud retention deadline (`createdAt + 3 years`). |
 
+#### `lounge_system_counters` (`COLLECTIONS.LOUNGE_SYSTEM_COUNTERS`)
+Document ID = Scoped UTC counter key (e.g., `daily_signups_YYYY-MM-DD`). Transactional cross-instance counter enforcing global daily registration capacity caps across Cloud Run instances without relying on in-memory process state.
+
+| Field Name | Type | Description |
+| :--- | :--- | :--- |
+| `dateUtc` | `string` | UTC calendar date in `YYYY-MM-DD` format. |
+| `count` | `number` | Non-negative integer count recorded for `dateUtc`. |
+| `updatedAt` | `Timestamp` (ISO 8601) | Timestamp of the most recent transactional increment. |
+| `expireAt` | `Timestamp` (ISO 8601) | 30-day Firestore TTL automatic expiration timestamp. |
+
 ---
 
 ## 5. Indexing Policies (`firestore.indexes.json`)
@@ -823,6 +833,7 @@ Document ID = `HMAC-SHA256(secret[keyVersion], xUserId)`. Non-PII anti-fraud reg
    - `lounge_processed_events.expireAt`: Enabled (90-day automatic expiration).
    - `lounge_trial_grants.retainUntil`: Enabled (3-year automatic expiration for non-PII HMAC anti-abuse grants).
    - `lounge_attachments.expireAt`: Enabled (180-day automatic expiration for user-uploaded chat attachment metadata).
+   - `lounge_system_counters.expireAt`: Enabled (30-day automatic expiration for distributed UTC daily counters).
 
 ---
 

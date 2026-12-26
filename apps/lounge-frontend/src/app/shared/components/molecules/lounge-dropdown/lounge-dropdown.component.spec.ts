@@ -5,6 +5,12 @@ import { LoungeDropdownComponent } from './lounge-dropdown.component';
 describe('LoungeDropdownComponent', () => {
   let fixture: ComponentFixture<LoungeDropdownComponent>;
 
+  function getTrigger(): HTMLButtonElement {
+    return (fixture.nativeElement as HTMLElement).querySelector(
+      'button[role="combobox"]',
+    ) as HTMLButtonElement;
+  }
+
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [LoungeDropdownComponent],
@@ -23,13 +29,11 @@ describe('LoungeDropdownComponent', () => {
     fixture.detectChanges();
   });
 
-  it('opens listbox on click, navigates with keyboard keys, emits selection, and closes on outside click', async () => {
+  it('navigates options with Arrow/Home/End keys and emits selection on Enter or Space', async () => {
     const emitted: string[] = [];
     fixture.componentInstance.valueChange.subscribe((val) => emitted.push(val));
 
-    const trigger = (fixture.nativeElement as HTMLElement).querySelector(
-      'button[role="combobox"]',
-    ) as HTMLButtonElement;
+    const trigger = getTrigger();
     expect(trigger.textContent).toContain('English');
 
     trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }));
@@ -52,8 +56,10 @@ describe('LoungeDropdownComponent', () => {
     fixture.detectChanges();
     expect(emitted).toEqual(['ja']);
     expect(fixture.componentInstance.isOpen()).toBe(false);
+  });
 
-    // ArrowUp when closed opens at last item; Escape closes cleanly
+  it('opens at last option on ArrowUp and closes on Escape, Tab, toggle click, or outside click', async () => {
+    const trigger = getTrigger();
     trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' }));
     await fixture.whenStable();
     expect(fixture.componentInstance.isOpen()).toBe(true);
@@ -62,9 +68,12 @@ describe('LoungeDropdownComponent', () => {
     trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     expect(fixture.componentInstance.isOpen()).toBe(false);
 
-    // Toggle & Tab close & document outside click close
     trigger.click();
     expect(fixture.componentInstance.isOpen()).toBe(true);
+    trigger.click();
+    expect(fixture.componentInstance.isOpen()).toBe(false);
+
+    trigger.click();
     document.body.click();
     expect(fixture.componentInstance.isOpen()).toBe(false);
 
@@ -73,23 +82,20 @@ describe('LoungeDropdownComponent', () => {
     expect(fixture.componentInstance.isOpen()).toBe(false);
   });
 
-  it('ignores keyboard/open actions when disabled and returns null for empty or unmatched values', () => {
+  it('returns null for empty or unmatched values and ignores interactions when disabled', () => {
     fixture.componentRef.setInput('selectedValue', '');
     fixture.detectChanges();
     expect(fixture.componentInstance.selectedOption()).toBeNull();
 
-    fixture.componentRef.setInput('selectedValue', 'unknown_val');
+    fixture.componentRef.setInput('selectedValue', 'Europe/Berlin');
     fixture.detectChanges();
     expect(fixture.componentInstance.selectedOption()).toBeNull();
 
     fixture.componentRef.setInput('disabled', true);
     fixture.detectChanges();
-
-    const trigger = (fixture.nativeElement as HTMLElement).querySelector(
-      'button[role="combobox"]',
-    ) as HTMLButtonElement;
     fixture.componentInstance.toggleOpen();
-    trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    fixture.componentInstance.selectOption('ja');
+    getTrigger().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
     expect(fixture.componentInstance.isOpen()).toBe(false);
   });
 });

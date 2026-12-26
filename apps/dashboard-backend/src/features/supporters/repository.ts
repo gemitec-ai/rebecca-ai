@@ -6,6 +6,7 @@ import {
   SupporterLedgerQuery,
   SupporterLedgerResponse,
   PaginationMeta,
+  sanitizeTransactionIdForLog,
 } from '@rebecca/types';
 import { logger } from '../../utils/logger';
 
@@ -216,7 +217,9 @@ export class SupportersRepository {
       if (!doc.exists) return null;
       return { id: doc.id, ...doc.data() } as SupportTransactionDoc;
     } catch (error) {
-      logger.error('[SupportersRepository] Failed to get transaction by ID', error, { id });
+      logger.error('[SupportersRepository] Failed to get transaction by ID', error, {
+        id: sanitizeTransactionIdForLog(id),
+      });
       throw error;
     }
   }
@@ -231,7 +234,9 @@ export class SupportersRepository {
     try {
       await this.collections.supportTransactions.doc(id).set(data as FirebaseFirestore.PartialWithFieldValue<SupportTransactionDoc>, { merge: true });
     } catch (error) {
-      logger.error('[SupportersRepository] Failed to update transaction', error, { id });
+      logger.error('[SupportersRepository] Failed to update transaction', error, {
+        id: sanitizeTransactionIdForLog(id),
+      });
       throw error;
     }
   }
@@ -357,7 +362,9 @@ export class SupportersRepository {
     try {
       await this.collections.supportTransactions.doc(id).delete();
     } catch (error) {
-      logger.error('[SupportersRepository] Failed to delete transaction', error, { id });
+      logger.error('[SupportersRepository] Failed to delete transaction', error, {
+        id: sanitizeTransactionIdForLog(id),
+      });
       throw error;
     }
   }

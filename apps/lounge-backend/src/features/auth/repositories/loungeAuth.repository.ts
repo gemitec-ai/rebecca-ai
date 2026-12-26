@@ -6,6 +6,7 @@ import type {
   LoungeCurrency,
   LoungeLanguage,
   LoungeSubscriptionDoc,
+  LoungeSystemCounterDoc,
   LoungeTrialGrantDoc,
   LoungeUserDisclaimerConsent,
   LoungeUserDoc,
@@ -17,7 +18,12 @@ import {
   LOUNGE_WELCOME_BONUS_CREDITS,
   computeTrialGrantRetainUntilIso,
 } from '../../billing/domain/loungeCatalog.constants';
-import { LoungeAuthError, LoungeConflictError, LoungeNotFoundError } from '../../../utils/errors';
+import {
+  LoungeAuthError,
+  LoungeConflictError,
+  LoungeNotFoundError,
+  LoungeQuotaExhaustedError,
+} from '../../../utils/errors';
 import { parseValidIanaTimezone } from '../../../utils/locale';
 import {
   computeActiveTrialGrantHash,
@@ -31,6 +37,11 @@ import {
 import type { IFirebaseIdentityClient } from '../ports/firebaseIdentity.port';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const SYSTEM_COUNTER_TTL_DAYS = 30;
+
+function buildDailySignupCounterDocId(dateUtc: string): string {
+  return `daily_signups_${dateUtc}`;
+}
 
 /**
  * Parameters passed when persisting a newly onboarded X-linked Lounge user.
@@ -43,6 +54,8 @@ export interface CreateLoungeUserWithConsentInput {
   readonly avatarUrl: string;
   readonly disclaimerConsent: LoungeUserDisclaimerConsent;
   readonly onboardingCompleted: boolean;
+  /** Maximum global registrations permitted per UTC calendar day (non-negative integer). */
+  readonly globalDailySignupCap: number;
   readonly language?: LoungeLanguage;
   readonly timezone?: string;
   readonly countryCode?: string;
@@ -63,10 +76,13 @@ export interface ILoungeAuthRepository {
    */
   findUserByXUserId(xUserId: string): Promise<LoungeUserDoc | null>;
   /**
-   * Atomically creates a user profile, initial `FREE` subscription, and non-PII welcome grant record.
+   * Atomically creates a user profile, initial `FREE` subscription, non-PII welcome grant record,
+   * and increments the UTC daily registration counter in `lounge_system_counters`.
    *
    * @throws LoungeConflictError When UID or X user ID is already registered (`409`).
    * @throws LoungeAuthError When X identity hash carries an active `DISPUTE_BLOCKED` flag (`403`).
+   * @throws LoungeQuotaExhaustedError When the global UTC daily registration cap is reached (`429`).
+   * @throws Error When `globalDailySignupCap` is not a non-negative integer.
    */
   createUserWithConsent(input: CreateLoungeUserWithConsentInput): Promise<LoungeUserDoc>;
   /**
@@ -114,7 +130,8 @@ export interface ILoungeAuthRepository {
 
 /**
  * Firestore repository operating against `lounge_users`, `lounge_subscriptions`,
- * `lounge_credit_lots`, `lounge_quota_ledger`, and non-PII `lounge_trial_grants`.
+ * `lounge_credit_lots`, `lounge_quota_ledger`, `lounge_trial_grants`, and
+ * `lounge_system_counters`.
  */
 export class LoungeAuthRepository implements ILoungeAuthRepository {
   constructor(
@@ -126,6 +143,7 @@ export class LoungeAuthRepository implements ILoungeAuthRepository {
       | 'loungeCreditLots'
       | 'loungeQuotaLedger'
       | 'loungeTrialGrants'
+      | 'loungeSystemCounters'
     >,
     private readonly trialHmacKeyring: TrialHmacKeyring,
     private readonly firebaseAuth: Pick<IFirebaseIdentityClient, 'revokeRefreshTokens' | 'deleteUser'>,
@@ -160,19 +178,27 @@ export class LoungeAuthRepository implements ILoungeAuthRepository {
 
   /**
    * Transactionally registers a 1:1 X-linked user, creates an initial `FREE` subscription row,
+   * enforces the distributed UTC daily registration cap in `lounge_system_counters`,
    * and grants the one-time `+20` welcome bonus lot unless previously claimed or dispute-blocked
    * within the active 3-year `lounge_trial_grants.retainUntil` retention window.
    *
    * @throws LoungeConflictError When UID or X user ID is already registered (`409`).
    * @throws LoungeAuthError When an active non-expired X hash carries `DISPUTE_BLOCKED` (`403`).
+   * @throws LoungeQuotaExhaustedError When the global UTC daily registration cap is reached (`429`).
+   * @throws Error When `globalDailySignupCap` is not a non-negative integer.
    */
   public async createUserWithConsent(
     input: CreateLoungeUserWithConsentInput,
   ): Promise<LoungeUserDoc> {
     assertLoungeRecordOwnedByUid({ uid: input.uid }, input.uid, COLLECTIONS.LOUNGE_USERS);
+    if (!Number.isSafeInteger(input.globalDailySignupCap) || input.globalDailySignupCap < 0) {
+      throw new Error('globalDailySignupCap must be a non-negative safe integer');
+    }
     const now = new Date();
     const nowMs = now.getTime();
     const nowIso = now.toISOString();
+    const todayUtc = nowIso.slice(0, 10);
+    const counterDocId = buildDailySignupCounterDocId(todayUtc);
     const trimmedTimezone = input.timezone?.trim();
     const timezone =
       trimmedTimezone !== undefined && trimmedTimezone.length > 0
@@ -189,11 +215,13 @@ export class LoungeAuthRepository implements ILoungeAuthRepository {
       const xQuery = this.collections.loungeUsers
         .where('xUserId', '==', input.xUserId)
         .limit(1);
+      const counterRef = this.collections.loungeSystemCounters.doc(counterDocId);
       const grantRefs = allHashes.map((h) => this.collections.loungeTrialGrants.doc(h.hash));
 
-      const [userSnap, xSnap, ...grantSnaps] = await Promise.all([
+      const [userSnap, xSnap, counterSnap, ...grantSnaps] = await Promise.all([
         tx.get(userRef),
         tx.get(xQuery),
+        tx.get(counterRef),
         ...grantRefs.map((ref) => tx.get(ref)),
       ]);
 
@@ -216,6 +244,19 @@ export class LoungeAuthRepository implements ILoungeAuthRepository {
           403,
           'Account registration is blocked due to prior unresolved payment dispute',
           { code: 'DISPUTE_BLOCKED' },
+        );
+      }
+
+      const counterData = counterSnap.exists ? counterSnap.data() : undefined;
+      if (counterSnap.exists && !counterData) {
+        throw new Error(
+          `Missing data payload in ${COLLECTIONS.LOUNGE_SYSTEM_COUNTERS} doc "${counterDocId}"`,
+        );
+      }
+      const currentDailySignups = counterData ? counterData.count : 0;
+      if (currentDailySignups >= input.globalDailySignupCap) {
+        throw new LoungeQuotaExhaustedError(
+          'Daily registration capacity reached; please try again later',
         );
       }
 
@@ -273,6 +314,15 @@ export class LoungeAuthRepository implements ILoungeAuthRepository {
         updatedAt: nowIso,
       };
 
+      const nextCounter: LoungeSystemCounterDoc = {
+        id: counterDocId,
+        dateUtc: todayUtc,
+        count: currentDailySignups + 1,
+        updatedAt: nowIso,
+        expireAt: new Date(nowMs + SYSTEM_COUNTER_TTL_DAYS * DAY_MS).toISOString(),
+      };
+
+      tx.set(counterRef, nextCounter);
       tx.set(userRef, userDoc);
       tx.set(this.collections.loungeSubscriptions.doc(input.uid), subDoc);
 

@@ -17,3 +17,5 @@ export * from './portal.types';
 export * from './errors.utils';
 export * from './lounge.types';
 export * from './imageAssets.utils';
+export * from './runtimeEnv.utils';
+export * from './supportSecurity.utils';

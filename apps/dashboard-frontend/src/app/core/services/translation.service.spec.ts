@@ -1,4 +1,6 @@
 import { TestBed } from '@angular/core/testing';
+import { DASHBOARD_TRANSLATIONS_EN } from '../i18n/dashboard-translations-en.constants';
+import { DASHBOARD_TRANSLATIONS_JA } from '../i18n/dashboard-translations-ja.constants';
 import { TranslationService } from './translation.service';
 import { SettingsService } from './settings.service';
 import { HttpClientTestingModule } from '@angular/common/http/testing';
@@ -46,5 +48,12 @@ describe('TranslationService', () => {
 
   it('should return the key itself when key does not exist in any language dictionary', () => {
     expect(service.translate('completely_unknown_key_xyz')).toBe('completely_unknown_key_xyz');
+  });
+
+  it('should maintain non-empty JA and EN dictionaries with identical key sets', () => {
+    const jaKeys = Object.keys(DASHBOARD_TRANSLATIONS_JA).sort();
+    const enKeys = Object.keys(DASHBOARD_TRANSLATIONS_EN).sort();
+    expect(jaKeys.length).toBeGreaterThan(400);
+    expect(enKeys).toEqual(jaKeys);
   });
 });

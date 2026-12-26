@@ -1,5 +1,5 @@
 import { Router, type NextFunction, type Request, type Response } from 'express';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import type { Firestore, QueryDocumentSnapshot } from '@google-cloud/firestore';
 import type { DbCollections } from '@rebecca/db';
 import {

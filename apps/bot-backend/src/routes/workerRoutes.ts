@@ -18,6 +18,7 @@ export const createWorkerRoutes = (
     workerUrl: runtimeConfig.gcp.workerUrl,
     batchSecret: runtimeConfig.batchSecret,
     serviceAccountEmail: runtimeConfig.gcp.serviceAccountEmail,
+    isDeployedCloudRuntime: runtimeConfig.isDeployedCloudRuntime,
   });
   router.use(workerAuth);
 

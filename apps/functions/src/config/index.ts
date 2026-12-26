@@ -33,6 +33,29 @@ const parseMaxResults = (envValue: string | undefined): number => {
 };
 
 /**
+ * Returns `true` when the provided environment map represents a deployed cloud or non-local
+ * runtime (`production`, `staging`, Cloud Run via `K_SERVICE`, or non-emulated Cloud Functions
+ * via `FUNCTION_TARGET` without `FUNCTIONS_EMULATOR=true`).
+ *
+ * Duplicated from `@rebecca/types` because `apps/functions` is deployed standalone without
+ * workspace package dependencies.
+ */
+export const isDeployedCloudRuntime = (
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): boolean => {
+  const nodeEnv = env['NODE_ENV']?.trim().toLowerCase();
+  if (nodeEnv === 'production' || nodeEnv === 'staging') {
+    return true;
+  }
+  if (env['K_SERVICE']?.trim()) {
+    return true;
+  }
+  const isCloudFunction = Boolean(env['FUNCTION_TARGET']?.trim());
+  const isFunctionsEmulator = env['FUNCTIONS_EMULATOR']?.trim().toLowerCase() === 'true';
+  return isCloudFunction && !isFunctionsEmulator;
+};
+
+/**
  * Retrieves the strongly-typed application configuration.
  */
 export const getConfig = (): FunctionsConfig => {
@@ -43,7 +66,7 @@ export const getConfig = (): FunctionsConfig => {
     : undefined;
 
   return {
-    batchSecretKey: process.env.NODE_ENV === 'production' ? undefined : process.env.BATCH_SECRET_KEY,
+    batchSecretKey: isDeployedCloudRuntime(process.env) ? undefined : process.env.BATCH_SECRET_KEY,
     functionsUrl: process.env.FUNCTIONS_URL || defaultFunctionsUrl,
     serviceAccountEmail: process.env.SERVICE_ACCOUNT_EMAIL,
     xApi: {

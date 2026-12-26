@@ -15,7 +15,6 @@ import {
   LoungeAuthError,
   LoungeForbiddenError,
   LoungeHttpError,
-  LoungeQuotaExhaustedError,
   LoungeValidationError,
 } from '../../../utils/errors';
 import { loungeLogger } from '../../../utils/logger';
@@ -74,9 +73,6 @@ export interface ILoungeAuthUseCase {
  * Orchestrates X-linked authentication, Phase 1/2 Geo-IP compliance, and scroll-gated disclaimer validation.
  */
 export class LoungeAuthUseCase implements ILoungeAuthUseCase {
-  private dailySignupUtcDate = new Date().toISOString().slice(0, 10);
-  private dailySignupCount = 0;
-
   constructor(
     private readonly authRepository: ILoungeAuthRepository,
     private readonly authVerifier: ILoungeAuthVerifierPort,
@@ -105,63 +101,47 @@ export class LoungeAuthUseCase implements ILoungeAuthUseCase {
   ): Promise<LoungeAuthSessionDto> {
     assertGeoEligibleForPhase(clientGeo, this.geoPolicy);
 
-    const todayUtc = new Date().toISOString().slice(0, 10);
-    if (todayUtc !== this.dailySignupUtcDate) {
-      this.dailySignupUtcDate = todayUtc;
-      this.dailySignupCount = 0;
-    }
-    if (this.dailySignupCount >= this.globalDailySignupCap) {
-      throw new LoungeQuotaExhaustedError(
-        'Daily registration capacity reached; please try again later',
-      );
-    }
+    const sanitized = parseAndValidateSignUpRequest(request, this.disclaimerVersion, {
+      requireNonEeaEligibility: !this.geoPolicy.phase2EeaEnabled,
+    });
+    const identity = await this.verifyIdentityToken(sanitized.idToken);
+    this.assertAllowedXUserId(identity.xUserId, traceHeader);
+    const isEeaResident = clientGeo?.isEeaResident ?? false;
+    const user = await this.authRepository.createUserWithConsent({
+      uid: identity.uid,
+      xUserId: identity.xUserId,
+      xHandle: identity.xHandle,
+      displayName: identity.displayName,
+      avatarUrl: identity.avatarUrl,
+      disclaimerConsent: sanitized.disclaimerConsent,
+      onboardingCompleted: false,
+      globalDailySignupCap: this.globalDailySignupCap,
+      language: sanitized.language,
+      timezone: sanitized.timezone,
+      ...(clientGeo
+        ? {
+            countryCode: clientGeo.countryCode,
+            isEeaResident: clientGeo.isEeaResident,
+            preferredCurrency: clientGeo.currency,
+          }
+        : {}),
+    });
 
-    this.dailySignupCount += 1;
-    try {
-      const sanitized = parseAndValidateSignUpRequest(request, this.disclaimerVersion, {
-        requireNonEeaEligibility: !this.geoPolicy.phase2EeaEnabled,
-      });
-      const identity = await this.verifyIdentityToken(sanitized.idToken);
-      this.assertAllowedXUserId(identity.xUserId, traceHeader);
-      const isEeaResident = clientGeo?.isEeaResident ?? false;
-      const user = await this.authRepository.createUserWithConsent({
-        uid: identity.uid,
-        xUserId: identity.xUserId,
-        xHandle: identity.xHandle,
-        displayName: identity.displayName,
-        avatarUrl: identity.avatarUrl,
-        disclaimerConsent: sanitized.disclaimerConsent,
-        onboardingCompleted: false,
-        language: sanitized.language,
-        timezone: sanitized.timezone,
-        ...(clientGeo
-          ? {
-              countryCode: clientGeo.countryCode,
-              isEeaResident: clientGeo.isEeaResident,
-              preferredCurrency: clientGeo.currency,
-            }
-          : {}),
-      });
+    loungeLogger.info(
+      'Completed Private Lounge X-linked user registration',
+      {
+        uid: user.uid,
+        countryCode: clientGeo?.countryCode ?? 'UNKNOWN',
+        isEeaResident,
+      },
+      traceHeader,
+    );
 
-      loungeLogger.info(
-        'Completed Private Lounge X-linked user registration',
-        {
-          uid: user.uid,
-          countryCode: clientGeo?.countryCode ?? 'UNKNOWN',
-          isEeaResident,
-        },
-        traceHeader,
-      );
-
-      return {
-        user: toPublicLoungeUser(user),
-        appVersion: this.appVersion,
-        issuedAt: new Date().toISOString(),
-      };
-    } catch (err) {
-      this.dailySignupCount = Math.max(0, this.dailySignupCount - 1);
-      throw err;
-    }
+    return {
+      user: toPublicLoungeUser(user),
+      appVersion: this.appVersion,
+      issuedAt: new Date().toISOString(),
+    };
   }
 
   /**

@@ -1,4 +1,6 @@
 import { PublicSupportController } from '../../src/features/support/publicController';
+import { deriveSupportTransactionId } from '../../src/features/support/transactionId.utils';
+import { logger } from '../../src/utils/logger';
 import config from '../../src/config';
 import { createMockDeps } from './core/testUtils';
 import { Request, Response } from 'express';
@@ -574,6 +576,31 @@ describe('PublicSupportController Unit Tests', () => {
       expect(deps.tasks.enqueueSupportTask).not.toHaveBeenCalled();
     });
 
+    it('masks legacy reversible transactionId values when logging duplicate webhooks', async () => {
+      const secretSuffix = 'LegacySecretSessionSuffix987654';
+      const sessionId = `cs_live_${secretSuffix}`;
+      mockStripe.webhooks.constructEvent.mockReturnValue({
+        type: 'checkout.session.completed',
+        data: { object: { id: sessionId, amount_total: 1000 } },
+      });
+      req.headers = { 'stripe-signature': 'valid_sig' };
+      (req as any).rawBody = Buffer.from('{}');
+      deps.supportRepo.getSupportTransactionBySessionId.mockResolvedValue({
+        id: `tx_live_${secretSuffix}`,
+        stripeSessionId: sessionId,
+      });
+
+      const loggerInfoSpy = jest.spyOn(logger, 'info');
+      try {
+        await controller.handleWebhook(req as Request, res as Response);
+
+        expect(statusMock).toHaveBeenCalledWith(200);
+        expect(JSON.stringify(loggerInfoSpy.mock.calls)).not.toContain(secretSuffix);
+      } finally {
+        loggerInfoSpy.mockRestore();
+      }
+    });
+
     it('successfully processes checkout.session.completed and enqueues Cloud Task', async () => {
       const paymentIntent = paidIntent(2);
       mockStripe.checkout.sessions.retrieve.mockResolvedValue({
@@ -610,32 +637,40 @@ describe('PublicSupportController Unit Tests', () => {
       deps.supportRepo.getSupportTransactionBySessionId.mockResolvedValue(null);
       deps.supportRepo.getActiveRewardImage.mockResolvedValue({ id: 'reward_gold_oct' });
 
-      await controller.handleWebhook(req as Request, res as Response);
+      const expectedTxId = deriveSupportTransactionId('cs_test_abc123');
+      const loggerInfoSpy = jest.spyOn(logger, 'info');
+      try {
+        await controller.handleWebhook(req as Request, res as Response);
 
-      expect(statusMock).toHaveBeenCalledWith(200);
-      expect(deps.supportRepo.createSupportTransaction).toHaveBeenCalledWith(
-        expect.objectContaining({
-          id: 'tx_abc123',
-          stripeSessionId: 'cs_test_abc123',
-          stripePaymentIntentId: 'pi_test_abc123',
-          rawName: '神プロデューサー',
-          safeName: '神プロデューサー',
-          tier: 'gold',
-          itemLabel: '開発サポート',
-          creditVisibility: 'show',
-          rewardImageId: 'reward_gold_oct',
-          status: 'pending',
-          createdAt: new Date(paymentIntent.created * 1000).toISOString(),
-        }),
-      );
-      expect(mockStripe.checkout.sessions.retrieve).toHaveBeenCalledWith('cs_test_abc123', {
-        expand: ['payment_intent'],
-      });
-      expect(deps.tasks.enqueueSupportTask).toHaveBeenCalledWith({ transactionId: 'tx_abc123' });
-      expect(jsonMock).toHaveBeenCalledWith({
-        received: true,
-        transactionId: 'tx_abc123',
-      });
+        expect(statusMock).toHaveBeenCalledWith(200);
+        expect(deps.supportRepo.createSupportTransaction).toHaveBeenCalledWith(
+          expect.objectContaining({
+            id: expectedTxId,
+            stripeSessionId: 'cs_test_abc123',
+            stripePaymentIntentId: 'pi_test_abc123',
+            rawName: '神プロデューサー',
+            safeName: '神プロデューサー',
+            tier: 'gold',
+            itemLabel: '開発サポート',
+            creditVisibility: 'show',
+            rewardImageId: 'reward_gold_oct',
+            status: 'pending',
+            createdAt: new Date(paymentIntent.created * 1000).toISOString(),
+          }),
+        );
+        expect(mockStripe.checkout.sessions.retrieve).toHaveBeenCalledWith('cs_test_abc123', {
+          expand: ['payment_intent'],
+        });
+        expect(deps.tasks.enqueueSupportTask).toHaveBeenCalledWith({ transactionId: expectedTxId });
+        expect(jsonMock).toHaveBeenCalledWith({
+          received: true,
+          transactionId: expectedTxId,
+        });
+        expect(expectedTxId).toMatch(/^tx_[0-9a-f]{32}$/);
+        expect(JSON.stringify(loggerInfoSpy.mock.calls)).not.toContain('abc123');
+      } finally {
+        loggerInfoSpy.mockRestore();
+      }
     });
 
     it('returns 500 so Stripe retries when the payment time cannot be resolved (no local-clock fallback)', async () => {

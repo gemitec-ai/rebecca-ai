@@ -38,6 +38,7 @@ type ThumbLoadState = 'loading' | 'loaded' | 'error';
             [src]="src"
             [alt]="alt()"
             loading="lazy"
+            (error)="onImageError()"
           />
         }
       }
@@ -112,17 +113,19 @@ export class LoungeAttachmentThumbComponent {
 
   constructor() {
     effect(() => {
-      const id = this.attachmentId();
-      const optUrl = this.optimisticUrl();
+      const id = this.attachmentId()?.trim();
+      const optUrl = this.optimisticUrl()?.trim();
       this.retryTick();
 
       untracked(() => {
         if (optUrl) {
+          this.requestEpoch += 1;
           this.resolvedUrl.set(optUrl);
           this.loadState.set('loaded');
           return;
         }
         if (!id) {
+          this.requestEpoch += 1;
           this.resolvedUrl.set(null);
           this.loadState.set('error');
           return;
@@ -135,6 +138,17 @@ export class LoungeAttachmentThumbComponent {
   /** Re-requests the thumbnail from the authenticated BFF after a transient load error. */
   public retry(): void {
     this.retryTick.update((n) => n + 1);
+  }
+
+  /** Evicts a corrupt cached BFF blob URL and transitions to the retryable error state. */
+  public onImageError(): void {
+    this.requestEpoch += 1;
+    const id = this.attachmentId()?.trim();
+    if (!this.optimisticUrl()?.trim() && id) {
+      this.blobCache.invalidate(id);
+    }
+    this.resolvedUrl.set(null);
+    this.loadState.set('error');
   }
 
   private async loadFromBff(id: string): Promise<void> {

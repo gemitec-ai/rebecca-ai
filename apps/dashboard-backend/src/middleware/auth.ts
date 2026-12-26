@@ -1,7 +1,7 @@
 import { Response, NextFunction } from 'express';
 import { type DecodedIdToken } from 'firebase-admin/auth';
 import { COLLECTIONS } from '@rebecca/db/schema';
-import type { AdminRole } from '@rebecca/types';
+import { isDeployedCloudRuntime, type AdminRole } from '@rebecca/types';
 import { AuthenticatedRequest, AuthenticatedUser } from '../types/auth';
 import { getAdminAuth, getAdminFirestore } from '../lib/firebase';
 import { logger } from '../utils/logger';
@@ -89,11 +89,12 @@ export const verifyAuth = async (req: AuthenticatedRequest, res: Response, next:
     return;
   }
 
-  // Bypass auth for local development ONLY if running against local emulator AND NO_AUTH=true is explicitly set
+  // Bypass auth for local development ONLY outside deployed cloud runtimes,
+  // against a local emulator, AND with NO_AUTH=true explicitly set.
   if (
-    process.env.NODE_ENV !== 'production' &&
+    !isDeployedCloudRuntime(process.env) &&
     process.env.NO_AUTH === 'true' &&
-    Boolean(process.env.FIREBASE_AUTH_EMULATOR_HOST)
+    Boolean(process.env.FIREBASE_AUTH_EMULATOR_HOST?.trim())
   ) {
     req.user = { uid: 'local-dev-admin', email: 'admin@example.com', email_verified: true, role: 'ADMIN' };
     next();

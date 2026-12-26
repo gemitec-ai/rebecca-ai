@@ -1,5 +1,5 @@
 import express from 'express';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import { getApp, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import request from 'supertest';
@@ -30,29 +30,53 @@ jest.mock('firebase-admin/auth', () => ({
   }),
 }));
 
+function buildMockIdentityClient() {
+  return {
+    verifyIdToken: jest.fn(),
+    revokeRefreshTokens: jest.fn(),
+    deleteUser: jest.fn(),
+    createCustomToken: jest.fn(),
+  };
+}
+
+function buildBatchApp(options: Parameters<typeof createLoungeBatchAuthMiddleware>[0]) {
+  const app = express();
+  app.use(rateLimit({ windowMs: 60_000, max: 100 }));
+  app.post('/run', createLoungeBatchAuthMiddleware(options), (_req, res) =>
+    res.status(200).json({ ok: true }),
+  );
+  return app;
+}
+
 describe('Private Lounge Auth Verifier & Cloud Scheduler Batch Auth', () => {
-  describe('FirebaseLoungeAuthVerifier & Cloud Scheduler Batch Auth', () => {
-    it('resolves tenant-aware Firebase Identity clients and verifies X identities & emulator tokens', async () => {
-      (getApps as jest.Mock).mockReturnValueOnce([]);
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (getApps as jest.Mock).mockReturnValue([]);
+  });
+
+  describe('createFirebaseIdentityClient', () => {
+    it('initializes a named tenant-aware Firebase app when absent', () => {
       createFirebaseIdentityClient('proj-1', 'tenant-lounge');
       expect(initializeApp).toHaveBeenCalledWith({ projectId: 'proj-1' }, 'lounge-bff-auth');
+    });
 
+    it('reuses an existing named Firebase app without re-initializing', () => {
       (getApps as jest.Mock).mockReturnValueOnce([{ name: 'lounge-bff-auth' }]);
       createFirebaseIdentityClient('proj-1');
+      expect(initializeApp).not.toHaveBeenCalled();
       expect(getAuth).toHaveBeenCalled();
+    });
 
+    it('falls back to the default Firebase app when projectId is empty', () => {
       (getApps as jest.Mock).mockReturnValue([{ name: '[DEFAULT]' }]);
       createFirebaseIdentityClient('');
       expect(getApp).toHaveBeenCalled();
-      (getApps as jest.Mock).mockReset().mockReturnValue([]);
+    });
+  });
 
-      const mockAuth = {
-        verifyIdToken: jest.fn(),
-        revokeRefreshTokens: jest.fn(),
-        deleteUser: jest.fn(),
-        createCustomToken: jest.fn(),
-      };
-      const verifier = new FirebaseLoungeAuthVerifier(mockAuth, false);
+  describe('FirebaseLoungeAuthVerifier', () => {
+    it('verifies a twitter.com federated identity with revocation checking enabled', async () => {
+      const mockAuth = buildMockIdentityClient();
       mockAuth.verifyIdToken.mockResolvedValueOnce({
         uid: 'u_fb_1',
         name: 'X User',
@@ -60,7 +84,10 @@ describe('Private Lounge Auth Verifier & Cloud Scheduler Batch Auth', () => {
         xHandle: '@x_user',
         firebase: { identities: { 'twitter.com': ['998877'] } },
       });
+
+      const verifier = new FirebaseLoungeAuthVerifier(mockAuth, false);
       const verified = await verifier.verifyBearerToken('tok-1');
+
       expect(mockAuth.verifyIdToken).toHaveBeenCalledWith('tok-1', true);
       expect(verified).toEqual({
         uid: 'u_fb_1',
@@ -69,52 +96,77 @@ describe('Private Lounge Auth Verifier & Cloud Scheduler Batch Auth', () => {
         displayName: 'X User',
         avatarUrl: 'https://example.com/ava.png',
       });
+    });
 
-      // Missing X provider identity throws 403 in non-emulator mode
-      mockAuth.verifyIdToken.mockResolvedValueOnce({ uid: 'u_no_x', firebase: { identities: {} } });
-      await expect(verifier.verifyBearerToken('tok-2')).rejects.toMatchObject({ statusCode: 403 });
-
-      // Valid custom-token X OAuth 2.0 identity enforces uid === "x_" + xUserId and sanitizes non-HTTPS picture
+    it('verifies a custom-token X OAuth 2.0 identity and sanitizes non-HTTPS avatar URLs', async () => {
+      const mockAuth = buildMockIdentityClient();
       mockAuth.verifyIdToken.mockResolvedValueOnce({
-        uid: 'x_2068292355',
-        xUserId: '2068292355',
+        uid: 'x_1000000001',
+        xUserId: '1000000001',
         xHandle: '@example_user',
         name: 'Example User',
         picture: 'http://insecure.example.com/avatar.jpg',
         firebase: { sign_in_provider: 'custom' },
       });
-      const verifiedCustom = await verifier.verifyBearerToken('tok-custom-ok');
-      expect(verifiedCustom).toEqual({
-        uid: 'x_2068292355',
-        xUserId: '2068292355',
+
+      const verifier = new FirebaseLoungeAuthVerifier(mockAuth, false);
+      expect(await verifier.verifyBearerToken('tok-custom-ok')).toEqual({
+        uid: 'x_1000000001',
+        xUserId: '1000000001',
         xHandle: '@example_user',
         displayName: 'Example User',
         avatarUrl: 'assets/gemitec_icon.svg',
       });
+    });
 
-      // Rejects custom claims when uid does not match "x_" + xUserId or sign_in_provider !== 'custom'
-      mockAuth.verifyIdToken.mockResolvedValueOnce({
-        uid: 'x_different_uid',
-        xUserId: '2068292355',
-        firebase: { sign_in_provider: 'custom' },
-      });
-      await expect(verifier.verifyBearerToken('tok-custom-mismatch')).rejects.toMatchObject({
+    it.each([
+      {
+        label: 'missing X provider identity',
+        claims: { uid: 'u_no_x', firebase: { identities: {} } },
+      },
+      {
+        label: 'custom claim uid mismatch',
+        claims: {
+          uid: 'x_different_uid',
+          xUserId: '1000000001',
+          firebase: { sign_in_provider: 'custom' },
+        },
+      },
+      {
+        label: 'custom claim with non-custom sign_in_provider',
+        claims: {
+          uid: 'x_1000000001',
+          xUserId: '1000000001',
+          firebase: { sign_in_provider: 'google.com' },
+        },
+      },
+      {
+        label: 'non-numeric X user ID outside emulator mode',
+        claims: {
+          uid: 'u_bad_x_id',
+          firebase: { identities: { 'twitter.com': ['non_numeric_handle'] } },
+        },
+      },
+    ])('rejects token with 403 for $label', async ({ claims }) => {
+      const mockAuth = buildMockIdentityClient();
+      mockAuth.verifyIdToken.mockResolvedValueOnce(claims);
+      const verifier = new FirebaseLoungeAuthVerifier(mockAuth, false);
+
+      await expect(verifier.verifyBearerToken('tok-invalid')).rejects.toMatchObject({
         statusCode: 403,
       });
-      mockAuth.verifyIdToken.mockResolvedValueOnce({
-        uid: 'x_2068292355',
-        xUserId: '2068292355',
-        firebase: { sign_in_provider: 'google.com' },
-      });
-      await expect(verifier.verifyBearerToken('tok-wrong-provider')).rejects.toMatchObject({
-        statusCode: 403,
-      });
+    });
 
-      // Client token rejections map to 401 while IAM/infra failures propagate as 503
+    it('maps expired Firebase tokens to 401 and IAM permission failures to 503', async () => {
+      const mockAuth = buildMockIdentityClient();
+      const verifier = new FirebaseLoungeAuthVerifier(mockAuth, false);
+
       mockAuth.verifyIdToken.mockRejectedValueOnce(
         Object.assign(new Error('expired'), { code: 'auth/id-token-expired' }),
       );
-      await expect(verifier.verifyBearerToken('tok-bad')).rejects.toMatchObject({ statusCode: 401 });
+      await expect(verifier.verifyBearerToken('tok-bad')).rejects.toMatchObject({
+        statusCode: 401,
+      });
 
       mockAuth.verifyIdToken.mockRejectedValueOnce(
         Object.assign(new Error('IAM denied'), { code: 'auth/insufficient-permission' }),
@@ -123,128 +175,126 @@ describe('Private Lounge Auth Verifier & Cloud Scheduler Batch Auth', () => {
         statusCode: 503,
         code: 'AUTH_SERVICE_UNAVAILABLE',
       });
-
-      // Non-emulator verifier enforces strictly numeric X user IDs
-      mockAuth.verifyIdToken.mockResolvedValueOnce({
-        uid: 'u_bad_x_id',
-        firebase: { identities: { 'twitter.com': ['non_numeric_handle'] } },
-      });
-      await expect(verifier.verifyBearerToken('tok-non-numeric')).rejects.toMatchObject({
-        statusCode: 403,
-      });
-
-      // Emulator mode disables revocation check and synthesizes xUserId fallback
-      const emuVerifier = new FirebaseLoungeAuthVerifier(mockAuth, true);
-      mockAuth.verifyIdToken.mockResolvedValueOnce({ uid: 'u_emu_9', x_user_id: 'emu_x_9' });
-      const emuIdentity = await emuVerifier.verifyBearerToken('emu-tok');
-      expect(mockAuth.verifyIdToken).toHaveBeenCalledWith('emu-tok', false);
-      expect(emuIdentity.xUserId).toBe('emu_x_9');
-      expect(emuIdentity.xHandle).toMatch(/^@member_/);
     });
 
-    it('authenticates non-prod timing-safe x-batch-secret and production/Cloud Run Google OIDC tokens', async () => {
-      const verifyIdToken = jest.fn();
-      const nonProdApp = express();
-      nonProdApp.use(rateLimit({ windowMs: 60_000, max: 100 }));
-      nonProdApp.post(
-        '/run',
-        createLoungeBatchAuthMiddleware({
+    it('disables revocation checks and derives fallback handle in emulator mode', async () => {
+      const mockAuth = buildMockIdentityClient();
+      mockAuth.verifyIdToken.mockResolvedValueOnce({ uid: 'u_emu_9', x_user_id: 'emu_x_9' });
+
+      const emuVerifier = new FirebaseLoungeAuthVerifier(mockAuth, true);
+      const identity = await emuVerifier.verifyBearerToken('emu-tok');
+
+      expect(mockAuth.verifyIdToken).toHaveBeenCalledWith('emu-tok', false);
+      expect(identity.xUserId).toBe('emu_x_9');
+      expect(identity.xHandle).toMatch(/^@member_/);
+    });
+  });
+
+  describe('createLoungeBatchAuthMiddleware', () => {
+    it.each([
+      { header: 'short', expectedStatus: 401 },
+      { header: 'wrong-secret-batch!', expectedStatus: 401 },
+      { header: 'super-secret-batch', expectedStatus: 200 },
+    ])(
+      'validates non-production x-batch-secret (%s -> $expectedStatus)',
+      async ({ header, expectedStatus }) => {
+        const app = buildBatchApp({
           nodeEnv: 'test',
           batchSecretKey: 'super-secret-batch',
           expectedAudience: 'https://lounge.example.com',
-          oidcClient: { verifyIdToken } as unknown as NonNullable<
-            Parameters<typeof createLoungeBatchAuthMiddleware>[0]['oidcClient']
-          >,
-        }),
-        (_req, res) => res.status(200).json({ ok: true }),
-      );
+        });
 
-      expect((await request(nonProdApp).post('/run').set('x-batch-secret', 'short')).status).toBe(401);
-      expect((await request(nonProdApp).post('/run').set('x-batch-secret', 'wrong-secret-batch!')).status).toBe(
+        const res = await request(app).post('/run').set('x-batch-secret', header);
+        expect(res.status).toBe(expectedStatus);
+      },
+    );
+
+    it('ignores x-batch-secret and rejects blank Bearer tokens in production', async () => {
+      const app = buildBatchApp({
+        nodeEnv: 'production',
+        isCloudRun: true,
+        batchSecretKey: 'super-secret-batch',
+        expectedAudience: 'https://lounge.example.com',
+        expectedServiceAccountEmail: 'scheduler@example.iam.gserviceaccount.com',
+        oidcClient: { verifyIdToken: jest.fn() } as unknown as NonNullable<
+          Parameters<typeof createLoungeBatchAuthMiddleware>[0]['oidcClient']
+        >,
+      });
+
+      expect((await request(app).post('/run').set('x-batch-secret', 'super-secret-batch')).status).toBe(
         401,
       );
-      expect(
-        (await request(nonProdApp).post('/run').set('x-batch-secret', 'super-secret-batch')).status,
-      ).toBe(200);
+      expect((await request(app).post('/run').set('Authorization', 'Bearer   ')).status).toBe(401);
+    });
 
-      // Production & Cloud Run ignore x-batch-secret and enforce Bearer OIDC verification
-      const prodApp = express();
-      prodApp.use(rateLimit({ windowMs: 60_000, max: 100 }));
-      prodApp.post(
-        '/run',
-        createLoungeBatchAuthMiddleware({
-          nodeEnv: 'production',
-          isCloudRun: true,
-          batchSecretKey: 'super-secret-batch',
-          expectedAudience: 'https://lounge.example.com',
-          expectedServiceAccountEmail: 'scheduler@example.iam.gserviceaccount.com',
-          oidcClient: { verifyIdToken } as unknown as NonNullable<
-            Parameters<typeof createLoungeBatchAuthMiddleware>[0]['oidcClient']
-          >,
-        }),
-        (_req, res) => res.status(200).json({ ok: true }),
-      );
-
-      expect(
-        (await request(prodApp).post('/run').set('x-batch-secret', 'super-secret-batch')).status,
-      ).toBe(401);
-      expect(
-        (await request(prodApp).post('/run').set('Authorization', 'Bearer   ')).status,
-      ).toBe(401);
-
-      verifyIdToken.mockRejectedValueOnce(new Error('invalid audience'));
-      expect(
-        (await request(prodApp).post('/run').set('Authorization', 'Bearer oidc-bad')).status,
-      ).toBe(401);
-
-      verifyIdToken.mockResolvedValueOnce({
-        getPayload: () => ({
-          iss: 'https://evil.example.com',
-          email: 'scheduler@example.iam.gserviceaccount.com',
-          email_verified: true,
-        }),
+    it.each([
+      {
+        label: 'OIDC verification error',
+        setup: (fn: jest.Mock) => fn.mockRejectedValueOnce(new Error('invalid audience')),
+        expectedStatus: 401,
+      },
+      {
+        label: 'untrusted issuer',
+        setup: (fn: jest.Mock) =>
+          fn.mockResolvedValueOnce({
+            getPayload: () => ({
+              iss: 'https://evil.example.com',
+              email: 'scheduler@example.iam.gserviceaccount.com',
+              email_verified: true,
+            }),
+          }),
+        expectedStatus: 401,
+      },
+      {
+        label: 'unexpected service account email',
+        setup: (fn: jest.Mock) =>
+          fn.mockResolvedValueOnce({
+            getPayload: () => ({
+              iss: 'https://accounts.google.com',
+              email: 'other@example.iam.gserviceaccount.com',
+              email_verified: true,
+            }),
+          }),
+        expectedStatus: 403,
+      },
+      {
+        label: 'valid Google OIDC token (case-insensitive email match)',
+        setup: (fn: jest.Mock) =>
+          fn.mockResolvedValueOnce({
+            getPayload: () => ({
+              iss: 'https://accounts.google.com',
+              email: 'SCHEDULER@example.iam.gserviceaccount.com',
+              email_verified: true,
+            }),
+          }),
+        expectedStatus: 200,
+      },
+    ])('handles production Google OIDC $label', async ({ setup, expectedStatus }) => {
+      const verifyIdToken = jest.fn();
+      setup(verifyIdToken);
+      const app = buildBatchApp({
+        nodeEnv: 'production',
+        isCloudRun: true,
+        expectedAudience: 'https://lounge.example.com',
+        expectedServiceAccountEmail: 'scheduler@example.iam.gserviceaccount.com',
+        oidcClient: { verifyIdToken } as unknown as NonNullable<
+          Parameters<typeof createLoungeBatchAuthMiddleware>[0]['oidcClient']
+        >,
       });
-      expect(
-        (await request(prodApp).post('/run').set('Authorization', 'Bearer oidc-bad-iss')).status,
-      ).toBe(401);
 
-      verifyIdToken.mockResolvedValueOnce({
-        getPayload: () => ({
-          iss: 'https://accounts.google.com',
-          email: 'other@example.iam.gserviceaccount.com',
-          email_verified: true,
-        }),
+      const res = await request(app).post('/run').set('Authorization', 'Bearer oidc-tok');
+      expect(res.status).toBe(expectedStatus);
+    });
+
+    it('fails closed with 401 when expectedServiceAccountEmail is omitted in production', async () => {
+      const app = buildBatchApp({
+        nodeEnv: 'production',
+        isCloudRun: true,
+        expectedAudience: 'https://lounge.example.com',
       });
-      expect(
-        (await request(prodApp).post('/run').set('Authorization', 'Bearer oidc-wrong-sa')).status,
-      ).toBe(403);
 
-      verifyIdToken.mockResolvedValueOnce({
-        getPayload: () => ({
-          iss: 'https://accounts.google.com',
-          email: 'SCHEDULER@example.iam.gserviceaccount.com',
-          email_verified: true,
-        }),
-      });
-      expect(
-        (await request(prodApp).post('/run').set('Authorization', 'Bearer oidc-good')).status,
-      ).toBe(200);
-
-      // Fail-closed when OIDC audience or service account email is missing in production
-      const unconfiguredBatchApp = express();
-      unconfiguredBatchApp.use(rateLimit({ windowMs: 60_000, max: 100 }));
-      unconfiguredBatchApp.post(
-        '/run',
-        createLoungeBatchAuthMiddleware({
-          nodeEnv: 'production',
-          isCloudRun: true,
-          expectedAudience: 'https://lounge.example.com',
-        }),
-        (_req, res) => res.status(200).json({ ok: true }),
-      );
-      expect(
-        (await request(unconfiguredBatchApp).post('/run').set('Authorization', 'Bearer oidc-good')).status,
-      ).toBe(401);
+      const res = await request(app).post('/run').set('Authorization', 'Bearer oidc-good');
+      expect(res.status).toBe(401);
     });
   });
 });
