@@ -56,6 +56,7 @@ export class LoungeShellStore {
   public readonly disclaimerVersion = signal<number>(environment.disclaimerVersion);
   public readonly phase2EeaEnabled = signal<boolean>(false);
   public readonly billingEnabled = signal<boolean>(true);
+  public readonly newPurchasesPaused = signal<boolean>(false);
   public readonly contactEmail = signal<string | null>(null);
   public readonly legalUrls = signal<LoungeLegalUrlsDto | null>(null);
   public readonly isLoading = signal<boolean>(false);
@@ -122,6 +123,7 @@ export class LoungeShellStore {
     if (typeof config.billingEnabled === 'boolean') {
       this.billingEnabled.set(config.billingEnabled);
     }
+    this.newPurchasesPaused.set(config.newPurchasesPaused === true);
     if (config.contactEmail !== undefined) {
       this.contactEmail.set(config.contactEmail);
     }
@@ -226,6 +228,8 @@ export class LoungeShellStore {
         return this.t('quotaExhaustedBanner');
       case 'COMING_SOON':
         return this.t('errorBillingComingSoon');
+      case 'NEW_PURCHASES_PAUSED':
+        return this.t('errorNewPurchasesPaused');
       case 'TRIAL_ALREADY_USED':
         return this.t('errorTrialAlreadyUsed');
       case 'SUBSCRIPTION_ALREADY_ACTIVE':

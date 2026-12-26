@@ -96,6 +96,83 @@ describe('LoungeBillingStore', () => {
     expect(accountStore.accountSummary()?.subscription.cancelAtPeriodEnd).toBe(true);
   });
 
+  it('syncs newPurchasesPaused from catalog and blocks pre-checkout and resume dialogs while paused', async () => {
+    fakeBff.catalog = createSyntheticCatalog({
+      newPurchasesPaused: true,
+      subscriptionStatus: 'CANCELING',
+    });
+    await store.selectBillingTab('PLANS');
+    expect(shell.newPurchasesPaused()).toBe(true);
+
+    store.openPreCheckoutModal(fakeBff.catalog.products[0]);
+    expect(store.selectedCheckoutProduct()).toBeNull();
+
+    store.requestSubscriptionResumeConfirmation();
+    expect(store.pendingSubscriptionResume()).toBe(false);
+  });
+
+  it('closes pre-checkout modal and flips paused signal when checkout returns NEW_PURCHASES_PAUSED mid-session', async () => {
+    const product = fakeBff.catalog.products[1];
+    store.openPreCheckoutModal(product);
+    const refreshedCatalog = createSyntheticCatalog({ newPurchasesPaused: true });
+    jest
+      .spyOn(fakeBff, 'createCheckout')
+      .mockRejectedValueOnce(new LoungeClientApiError(409, 'Paused', 'NEW_PURCHASES_PAUSED'));
+    const catalogSpy = jest.spyOn(fakeBff, 'getCatalog').mockResolvedValueOnce(refreshedCatalog);
+
+    await store.submitCheckout(
+      {
+        acceptedPurchaseDisclosure: true,
+        acceptedAutoRenewalOptIn: true,
+        confirmedAdultOrParentalConsent: true,
+      },
+      jest.fn(),
+    );
+
+    expect(shell.newPurchasesPaused()).toBe(true);
+    expect(store.selectedCheckoutProduct()).toBeNull();
+    expect(catalogSpy).toHaveBeenCalledTimes(1);
+    expect(store.billingCatalog()?.newPurchasesPaused).toBe(true);
+    expect(shell.errorMessage()).toBe(shell.t('errorNewPurchasesPaused'));
+  });
+
+  it('flips paused signal on resume 409 NEW_PURCHASES_PAUSED even if follow-up catalog refresh rejects', async () => {
+    jest
+      .spyOn(fakeBff, 'resumeSubscription')
+      .mockRejectedValueOnce(new LoungeClientApiError(409, 'Paused', 'NEW_PURCHASES_PAUSED'));
+    jest.spyOn(fakeBff, 'getCatalog').mockRejectedValueOnce(new Error('Network blip'));
+
+    await store.confirmResumeSubscription();
+
+    expect(shell.newPurchasesPaused()).toBe(true);
+    expect(shell.errorMessage()).toBe(shell.t('errorNewPurchasesPaused'));
+  });
+
+  it('keeps paused signal true on checkout 409 NEW_PURCHASES_PAUSED when refresh rejects and unpauses cleanly on reload', async () => {
+    const product = fakeBff.catalog.products[1];
+    store.openPreCheckoutModal(product);
+    jest
+      .spyOn(fakeBff, 'createCheckout')
+      .mockRejectedValueOnce(new LoungeClientApiError(409, 'Paused', 'NEW_PURCHASES_PAUSED'));
+    jest.spyOn(fakeBff, 'getCatalog').mockRejectedValueOnce(new Error('Refresh down'));
+
+    await store.submitCheckout(
+      {
+        acceptedPurchaseDisclosure: true,
+        acceptedAutoRenewalOptIn: true,
+        confirmedAdultOrParentalConsent: true,
+      },
+      jest.fn(),
+    );
+    expect(shell.newPurchasesPaused()).toBe(true);
+    expect(store.selectedCheckoutProduct()).toBeNull();
+
+    // Subsequent catalog reload returning newPurchasesPaused: false clears paused state
+    fakeBff.catalog = createSyntheticCatalog({ newPurchasesPaused: false });
+    await store.selectBillingTab('PLANS');
+    expect(shell.newPurchasesPaused()).toBe(false);
+  });
+
   it('rejects untrusted Stripe Checkout URLs and keeps loading lock on trusted redirect', async () => {
     const navSpy = jest.fn();
     const product = fakeBff.catalog.products[1];
@@ -319,6 +396,19 @@ describe('LoungeBillingStore', () => {
     window.history.replaceState({}, '', '/?portal_return=1');
     await store.handleBillingRedirectReturn();
     expect(shell.errorMessage()).toBe(shell.t('errorGeneric'));
+  });
+
+  it('syncs shell.newPurchasesPaused both ways (true -> false and false -> true) on checkout=success redirect return', async () => {
+    shell.newPurchasesPaused.set(true);
+    fakeBff.catalog = createSyntheticCatalog({ newPurchasesPaused: false });
+    window.history.replaceState({}, '', '/?checkout=success&session_id=cs_unpause');
+    await store.handleBillingRedirectReturn();
+    expect(shell.newPurchasesPaused()).toBe(false);
+
+    fakeBff.catalog = createSyntheticCatalog({ newPurchasesPaused: true });
+    window.history.replaceState({}, '', '/?checkout=success&session_id=cs_pause');
+    await store.handleBillingRedirectReturn();
+    expect(shell.newPurchasesPaused()).toBe(true);
   });
 
   it('resets all billing state cleanly via reset()', () => {

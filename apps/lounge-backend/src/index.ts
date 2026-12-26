@@ -13,6 +13,7 @@ app.listen(config.port, () => {
     nodeEnv: config.nodeEnv,
     phase2EeaEnabled: config.phase2EeaEnabled,
     billingEnabled: config.billingEnabled,
+    newPurchasesPaused: config.newPurchasesPaused,
     useEmulators: deps.useEmulators,
     useFirestoreEmulator:
       Boolean(config.firestoreEmulatorHost) && !config.isProd && !config.isCloudRun,

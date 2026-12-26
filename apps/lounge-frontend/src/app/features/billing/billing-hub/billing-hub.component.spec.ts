@@ -436,4 +436,100 @@ describe('BillingHubComponent', () => {
     );
     expect(cmp.formattedZeroTodayCharge()).toBe('$0.00');
   });
+
+  it('shows 60-day validity badge and disables purchases and resume while keeping portal enabled when paused', async () => {
+    const chargeCard = queryRequired<HTMLElement>(fixture, '#product-card-CHARGE_TICKET_100');
+    expect(chargeCard.textContent).toContain('60日間');
+
+    fakeBff.subscription = { ...fakeBff.subscription, status: 'CANCELING', cancelAtPeriodEnd: true };
+    facade.accountSummary.update((prev) =>
+      prev
+        ? { ...prev, subscription: { ...prev.subscription, status: 'CANCELING', cancelAtPeriodEnd: true } }
+        : prev,
+    );
+    facade.billingCatalog.set({
+      ...fakeBff.catalog,
+      newPurchasesPaused: true,
+      subscriptionStatus: 'CANCELING',
+      products: fakeBff.catalog.products.map((p) =>
+        p.productId === 'STANDARD_MONTHLY'
+          ? { ...p, eligible: false, ineligibleReason: 'SUBSCRIPTION_ALREADY_ACTIVE' }
+          : { ...p, eligible: false, ineligibleReason: 'NEW_PURCHASES_PAUSED' },
+      ),
+    });
+    fixture.detectChanges();
+
+    expect(
+      queryRequired<HTMLElement>(fixture, '#billing-new-purchases-paused-banner').getAttribute('role'),
+    ).toBe('status');
+    const trialBtn = queryRequired<HTMLButtonElement>(fixture, '#btn-select-product-TRIAL_TICKET_50');
+    expect(trialBtn.disabled).toBe(true);
+    expect(trialBtn.getAttribute('aria-disabled')).toBe('true');
+    expect(trialBtn.classList.contains('btn-disabled')).toBe(true);
+    expect(trialBtn.textContent).toContain('新規受付停止中');
+
+    const stdBtn = queryRequired<HTMLButtonElement>(fixture, '#btn-select-product-STANDARD_MONTHLY');
+    expect(stdBtn.disabled).toBe(true);
+    expect(stdBtn.getAttribute('aria-disabled')).toBe('true');
+    expect(stdBtn.classList.contains('btn-disabled')).toBe(true);
+    expect(stdBtn.textContent).toContain('新規受付停止中');
+    expect(fixture.componentInstance.canResumeSubscription()).toBe(false);
+
+    // Existing Customer Portal management button stays enabled in Subscription tab
+    const portalDefaultBtn = queryRequired<HTMLButtonElement>(fixture, '#btn-portal-default');
+    expect(portalDefaultBtn.disabled).toBe(false);
+  });
+
+  it('reacts immediately to mid-session pause signal even when cached catalog still shows unpaused', () => {
+    facade.billingCatalog.set({
+      ...fakeBff.catalog,
+      newPurchasesPaused: false,
+      products: fakeBff.catalog.products.map((p) => ({
+        ...p,
+        available: true,
+        eligible: true,
+        ineligibleReason: undefined,
+      })),
+    });
+    facade.newPurchasesPaused.set(true);
+    fixture.detectChanges();
+
+    expect(
+      queryRequired<HTMLElement>(fixture, '#billing-new-purchases-paused-banner').getAttribute('role'),
+    ).toBe('status');
+    const chargeCard = queryRequired<HTMLElement>(fixture, '#product-card-CHARGE_TICKET_100');
+    expect(chargeCard.classList.contains('product-disabled')).toBe(true);
+    const chargeBtn = queryRequired<HTMLButtonElement>(fixture, '#btn-select-product-CHARGE_TICKET_100');
+    expect(chargeBtn.disabled).toBe(true);
+    expect(chargeBtn.getAttribute('aria-disabled')).toBe('true');
+    expect(chargeBtn.classList.contains('btn-disabled')).toBe(true);
+    expect(chargeBtn.textContent).toContain('新規受付停止中');
+
+    const stdCard = queryRequired<HTMLElement>(fixture, '#product-card-STANDARD_MONTHLY');
+    expect(stdCard.classList.contains('product-recommended')).toBe(false);
+
+    // Mid-session pause also disables a canceling STANDARD_MONTHLY resume action immediately
+    facade.accountSummary.update((prev) =>
+      prev
+        ? { ...prev, subscription: { ...prev.subscription, status: 'CANCELING', cancelAtPeriodEnd: true } }
+        : prev,
+    );
+    facade.billingCatalog.set({
+      ...fakeBff.catalog,
+      newPurchasesPaused: false,
+      subscriptionStatus: 'CANCELING',
+      products: fakeBff.catalog.products.map((p) =>
+        p.productId === 'STANDARD_MONTHLY'
+          ? { ...p, available: true, eligible: false, ineligibleReason: 'SUBSCRIPTION_ALREADY_ACTIVE' }
+          : { ...p, available: true, eligible: true, ineligibleReason: undefined },
+      ),
+    });
+    fixture.detectChanges();
+
+    const stdBtn = queryRequired<HTMLButtonElement>(fixture, '#btn-select-product-STANDARD_MONTHLY');
+    expect(stdBtn.disabled).toBe(true);
+    expect(stdBtn.getAttribute('aria-disabled')).toBe('true');
+    expect(stdBtn.classList.contains('btn-disabled')).toBe(true);
+    expect(stdBtn.textContent).toContain('新規受付停止中');
+  });
 });

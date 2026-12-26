@@ -12,6 +12,7 @@ describe('HttpLoungeConfigAdapter', () => {
     appVersion: 'v1.46.0',
     disclaimerVersion: 2,
     billingEnabled: false,
+    newPurchasesPaused: true,
   });
 
   beforeEach(() => {
@@ -45,6 +46,7 @@ describe('HttpLoungeConfigAdapter', () => {
       'http://localhost:4300/api/v1/lounge/auth/x/emulator-authorize',
     );
     expect(loaded.billingEnabled).toBe(false);
+    expect(loaded.newPurchasesPaused).toBe(true);
     expect(loaded.contactEmail).toBe('support [at mark] example.com');
   });
 
@@ -65,6 +67,7 @@ describe('HttpLoungeConfigAdapter', () => {
     expect(stripped.firebase).toBeUndefined();
     expect(stripped.xOAuth2ClientId).toBeUndefined();
     expect(stripped.xOAuth2AuthorizeEndpoint).toBeUndefined();
+    expect(stripped.newPurchasesPaused).toBeUndefined();
   });
 
   it.each([

@@ -394,5 +394,39 @@ describe('Private Lounge Billing Subscription Cancellation & Resume Lifecycle', 
         code: 'COMING_SOON',
       });
     });
+
+    it('rejects resume with 409 NEW_PURCHASES_PAUSED without calling Stripe while keeping portal cancel active', async () => {
+      const pausedHarness = setupBillingAppHarness({ LOUNGE_NEW_PURCHASES_PAUSED: 'true' });
+      const activeHarness = await setupActiveSubscriptionHarness();
+      const userDoc = (await activeHarness.cols.loungeUsers.doc('uid_user_a').get()).data()!;
+      const subDoc = {
+        ...(await activeHarness.cols.loungeSubscriptions.doc('uid_user_a').get()).data()!,
+        status: 'CANCELING' as const,
+        cancelAtPeriodEnd: true,
+      };
+      await pausedHarness.cols.loungeUsers.doc('uid_user_a').set(userDoc);
+      await pausedHarness.cols.loungeSubscriptions.doc('uid_user_a').set(subDoc);
+
+      const resumeSpy = jest.spyOn(pausedHarness.stripeGateway, 'resumeCancelingSubscription');
+      const resumeRes = await request(pausedHarness.app)
+        .post('/api/v1/lounge/billing/subscription/resume')
+        .set('Authorization', 'Bearer uid_a');
+      expect(resumeRes.status).toBe(409);
+      expect(resumeRes.body.code).toBe('NEW_PURCHASES_PAUSED');
+      expect(resumeSpy).not.toHaveBeenCalled();
+
+      // Customer Portal flows remain available for existing subscribers
+      await pausedHarness.cols.loungeSubscriptions.doc('uid_user_a').set({
+        ...subDoc,
+        status: 'ACTIVE',
+        cancelAtPeriodEnd: false,
+      });
+      const portalRes = await request(pausedHarness.app)
+        .post('/api/v1/lounge/billing/portal')
+        .set('Authorization', 'Bearer uid_a')
+        .send({ flow: 'subscription_cancel' });
+      expect(portalRes.status).toBe(200);
+      expect(portalRes.body.portalUrl).toBeTruthy();
+    });
   });
 });

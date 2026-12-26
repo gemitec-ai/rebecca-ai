@@ -57,6 +57,7 @@ export class LoungeFacadeService {
   public readonly disclaimerVersion = this.shell.disclaimerVersion;
   public readonly phase2EeaEnabled = this.shell.phase2EeaEnabled;
   public readonly billingEnabled = this.shell.billingEnabled;
+  public readonly newPurchasesPaused = this.shell.newPurchasesPaused;
   public readonly contactEmail = this.shell.contactEmail;
   public readonly legalUrls = this.shell.legalUrls;
   public readonly isLoading = this.shell.isLoading;

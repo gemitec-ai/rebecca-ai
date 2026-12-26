@@ -40,7 +40,7 @@ export interface ILoungeBillingUseCase {
    *
    * @throws LoungeValidationError When statutory checkboxes or product selection are invalid.
    * @throws LoungeForbiddenError When caller geo fails Phase 1/2 policy (`GEO_BLOCKED` / `GEO_UNAVAILABLE`).
-   * @throws LoungeConflictError When product is Coming Soon, Trial already used, or Subscription already active.
+   * @throws LoungeConflictError When product is Coming Soon, new purchases are paused (`NEW_PURCHASES_PAUSED`), Trial already used, or Subscription already active.
    */
   createCheckoutSession(
     uid: string,
@@ -83,7 +83,7 @@ export interface ILoungeBillingUseCase {
    * immediate charge so normal recurring billing resumes at `currentPeriodEnd`.
    *
    * @throws LoungeForbiddenError When caller geo fails Phase 1/2 policy (`GEO_BLOCKED` / `GEO_UNAVAILABLE`).
-   * @throws LoungeConflictError When subscription already ended (`SUBSCRIPTION_ALREADY_CANCELED`), is past due, or billing is disabled.
+   * @throws LoungeConflictError When subscription already ended (`SUBSCRIPTION_ALREADY_CANCELED`), is past due, billing is disabled, or new purchases are paused (`NEW_PURCHASES_PAUSED`).
    */
   resumeSubscription(
     uid: string,

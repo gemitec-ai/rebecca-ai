@@ -138,6 +138,7 @@ export interface LoungeAppDependencies {
   readonly authEmulatorHost?: string;
   readonly useEmulators?: boolean;
   readonly billingEnabled?: boolean;
+  readonly newPurchasesPaused?: boolean;
   readonly contactEmail?: string | null;
 }
 
@@ -405,6 +406,7 @@ export function createProductionLoungeDependencies(
     authEmulatorHost: config.authEmulatorHost,
     useEmulators: useAuthEmulator,
     billingEnabled: config.billingEnabled,
+    newPurchasesPaused: config.newPurchasesPaused,
     contactEmail: config.contactEmail,
   };
 }
