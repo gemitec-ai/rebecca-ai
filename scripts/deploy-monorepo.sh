@@ -1,84 +1,106 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # Script: deploy-monorepo.sh
-# Description: Production Deployment Orchestrator for Rebecca AI Monorepo (Linux / macOS)
+# Description: Manual Production Deployment Orchestrator for Rebecca AI Monorepo (Linux / macOS)
 # ==============================================================================
-# Architecture Workflow:
+# Mirrors cloudbuild.yaml steps using immutable Git commit SHA image tags:
 #   1. Builds all shared TypeScript libraries and workspaces using Turborepo.
-#   2. Packages and pushes the `bot-backend` Docker container to Google Artifact Registry.
-#   3. Deploys the `bot-backend` microservice to Google Cloud Run (`rebecca-ai-gal`).
-#   4. Packages and pushes the `dashboard-backend` (BFF) Docker container.
-#   5. Deploys the `dashboard-backend` microservice to Google Cloud Run (`rebecca-dashboard-bff`).
-#   6. Deploys the static Angular SPA to Firebase Hosting and backend Cloud Functions.
+#   2. Builds, pushes, and deploys `bot-backend` to Cloud Run (`rebecca-ai-gal`).
+#   3. Builds, pushes, and deploys `dashboard-backend` to Cloud Run (`rebecca-dashboard-bff`).
+#   4. Builds, pushes, and deploys `lounge-backend` to Cloud Run (`rebecca-lounge-bff`).
+#   5. Deploys Firebase Hosting (portal-web, dashboard-frontend, lounge-frontend),
+#      Cloud Functions, Firestore rules/indexes, and Storage rules.
 #
 # Requirements:
 #   - Google Cloud SDK (`gcloud`) authenticated with sufficient IAM roles.
-#   - Docker CLI active.
-#   - Node.js >= 20 and npm.
+#   - Docker CLI active and authenticated to Artifact Registry.
+#   - Node.js >= 24 and npm >= 10.
 #
 # Usage:
-#   ./scripts/deploy-monorepo.sh [PROJECT_ID] [REGION]
+#   ./scripts/deploy-monorepo.sh [PROJECT_ID] [REGION] [IMAGE_TAG]
 # Example:
-#   ./scripts/deploy-monorepo.sh rebecca-ai-gal asia-northeast1
+#   ./scripts/deploy-monorepo.sh <GCP_PROJECT_ID> <DEPLOY_REGION>
 # ==============================================================================
 
 set -euo pipefail
 
-PROJECT_ID="${1:-rebecca-ai-gal}"
+if [[ $# -lt 1 ]]; then
+  echo "Usage: ./scripts/deploy-monorepo.sh <PROJECT_ID> [REGION] [IMAGE_TAG]" >&2
+  exit 1
+fi
+
+PROJECT_ID="$1"
 REGION="${2:-asia-northeast1}"
-PUBLIC_SITE_URL="${3:-https://rebecca-ai.net}"
+IMAGE_TAG="${3:-$(git rev-parse --verify HEAD)}"
 
-export CLOUDSDK_METRICS_ENVIRONMENT="datacloud.antigravity"
+AR_REGISTRY="${REGION}-docker.pkg.dev/${PROJECT_ID}/cloud-run-source-deploy"
+BOT_IMAGE="${AR_REGISTRY}/bot-backend:${IMAGE_TAG}"
+BFF_IMAGE="${AR_REGISTRY}/dashboard-backend:${IMAGE_TAG}"
+LOUNGE_IMAGE="${AR_REGISTRY}/lounge-backend:${IMAGE_TAG}"
 
-echo -e "\033[0;36m==========================================================\033[0m"
-echo -e "\033[0;36m   REBECCA AI - MONOREPO PRODUCTION DEPLOYMENT            \033[0m"
-echo -e "\033[0;36m   Target GCP Project : ${PROJECT_ID}                     \033[0m"
-echo -e "\033[0;36m   Deployment Region  : ${REGION}                         \033[0m"
-echo -e "\033[0;36m==========================================================\033[0m"
+echo "=========================================================="
+echo "   REBECCA AI - MONOREPO MANUAL DEPLOYMENT"
+echo "   Target GCP Project : ${PROJECT_ID}"
+echo "   Deployment Region  : ${REGION}"
+echo "   Image Tag          : ${IMAGE_TAG}"
+echo "=========================================================="
 
-# Step 1: Monorepo Compilation
-echo -e "\n\033[0;36m🚀 [1/5] Building all monorepo packages (Turborepo)...\033[0m"
-npm run build
+echo ""
+echo "[1/7] Installing dependencies and building all workspaces (Turborepo)..."
+npm ci
+npx turbo run build
 
-# Step 2: Bot Backend Container Build & Push
-echo -e "\n\033[0;36m🐳 [2/5] Building and pushing bot-backend container to Artifact Registry...\033[0m"
-BOT_IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/cloud-run-source-deploy/bot-backend:latest"
-docker build -t "${BOT_IMAGE}" -f apps/bot-backend/Dockerfile .
+echo ""
+echo "[2/7] Building and pushing bot-backend container (${BOT_IMAGE})..."
+docker build --no-cache -t "${BOT_IMAGE}" -f apps/bot-backend/Dockerfile .
 docker push "${BOT_IMAGE}"
 
-# Step 3: Cloud Run Deployment - Bot Backend
-echo -e "\n\033[0;36m🚀 [3/5] Deploying bot-backend to Cloud Run (rebecca-ai-gal)...\033[0m"
-gcloud run services update rebecca-ai-gal \
-    --platform=managed \
-    --image="${BOT_IMAGE}" \
-    --region="${REGION}" \
-    --quiet
+echo ""
+echo "[3/7] Deploying bot-backend to Cloud Run (rebecca-ai-gal)..."
+gcloud run deploy rebecca-ai-gal \
+  --platform=managed \
+  --image="${BOT_IMAGE}" \
+  --project="${PROJECT_ID}" \
+  --region="${REGION}" \
+  --memory=1Gi \
+  --allow-unauthenticated \
+  --quiet
 
-# Step 4: Dashboard BFF Container Build & Push
-echo -e "\n\033[0;36m🐳 [4/5] Building and pushing dashboard-backend container to Artifact Registry...\033[0m"
-BFF_IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/cloud-run-source-deploy/dashboard-backend:latest"
-docker build -t "${BFF_IMAGE}" -f apps/dashboard-backend/Dockerfile .
+echo ""
+echo "[4/7] Building and pushing dashboard-backend container (${BFF_IMAGE})..."
+docker build --no-cache -t "${BFF_IMAGE}" -f apps/dashboard-backend/Dockerfile .
 docker push "${BFF_IMAGE}"
 
-# Step 5: Cloud Run Deployment - Dashboard BFF
-echo -e "\n\033[0;36m🚀 [4/5] Deploying dashboard-backend to Cloud Run (rebecca-dashboard-bff)...\033[0m"
+echo ""
+echo "[5/7] Deploying dashboard-backend to Cloud Run (rebecca-dashboard-bff)..."
 gcloud run deploy rebecca-dashboard-bff \
-    --platform=managed \
-    --image="${BFF_IMAGE}" \
-    --region="${REGION}" \
-    --allow-unauthenticated \
-    --update-env-vars="NODE_ENV=production,GCP_PROJECT_ID=${PROJECT_ID},GCP_LOCATION=${REGION},PUBLIC_SITE_URL=${PUBLIC_SITE_URL}" \
-    --quiet
+  --platform=managed \
+  --image="${BFF_IMAGE}" \
+  --project="${PROJECT_ID}" \
+  --region="${REGION}" \
+  --memory=1Gi \
+  --allow-unauthenticated \
+  --quiet
 
-# Step 6: Firebase Hosting & Functions Deployment
-echo -e "\n\033[0;36m🔥 [5/6] Deploying Firebase Hosting and Cloud Functions...\033[0m"
-npx -y firebase-tools deploy --only hosting,functions --project "${PROJECT_ID}"
+echo ""
+echo "[6/7] Building, pushing, and deploying lounge-backend to Cloud Run (rebecca-lounge-bff)..."
+docker build --no-cache -t "${LOUNGE_IMAGE}" -f apps/lounge-backend/Dockerfile .
+docker push "${LOUNGE_IMAGE}"
+gcloud run deploy rebecca-lounge-bff \
+  --platform=managed \
+  --image="${LOUNGE_IMAGE}" \
+  --project="${PROJECT_ID}" \
+  --region="${REGION}" \
+  --memory=1Gi \
+  --allow-unauthenticated \
+  --quiet
 
-# Step 7: Cloud Scheduler Jobs Synchronization
-echo -e "\n\033[0;36m⏰ [6/6] Cloud Scheduler synchronization guide...\033[0m"
-echo -e "To update Cloud Scheduler jobs for bot-backend batches, run:"
-echo -e "  npm run setup:scheduler"
+echo ""
+echo "[7/7] Deploying Firebase Hosting, Cloud Functions, Firestore, and Storage..."
+npx -y firebase-tools deploy --only hosting,functions,firestore,storage --project "${PROJECT_ID}" --non-interactive
 
-echo -e "\n\033[0;32m==========================================================\033[0m"
-echo -e "\033[0;32m🎉 Monorepo deployment completed successfully!            \033[0m"
-echo -e "\033[0;32m==========================================================\033[0m"
+echo ""
+echo "=========================================================="
+echo "Monorepo manual deployment completed successfully."
+echo "Reminder: run 'npm run setup:scheduler' if scheduler definitions changed."
+echo "=========================================================="

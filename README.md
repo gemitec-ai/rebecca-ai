@@ -62,28 +62,34 @@ The codebase is organized as a unified monorepo using npm Workspaces and Turbore
 ```mermaid
 graph TD
     User([User on X]) <-->|Mentions & Replies| BotBackend[apps/bot-backend]
+    Supporter([Supporter / Visitor]) <-->|Static Portal| PortalWeb[apps/portal-web]
+    PortalWeb <-->|Support & Webhook API| BotBackend
     Admin([Dashboard Operator]) <-->|Angular UI| DashFrontend[apps/dashboard-frontend]
     DashFrontend <-->|JSON REST API| DashBackend[apps/dashboard-backend BFF]
-    
+    Member([Lounge Member]) <-->|Angular UI| LoungeFrontend[apps/lounge-frontend]
+    LoungeFrontend <-->|JSON REST API| LoungeBackend[apps/lounge-backend BFF]
+
     subgraph SharedModules ["Shared Modules"]
         Types[packages/types]
         DB[packages/db]
+        Logger[packages/logger]
         Persona[packages/persona]
         Memory[packages/memory]
         Prompt[packages/prompt]
         Tools[packages/tools]
-
     end
-    
+
     DashBackend <-->|Internal Worker HTTP API| BotBackend
+    DashBackend <-->|Internal Batch HTTP API| LoungeBackend
     BotBackend -.->|Persist Memory| Firestore[(Cloud Firestore)]
-    Firestore -.->|Event Trigger| Functions[apps/functions]
-    Functions -.->|Aggregate Read Models| Firestore
+    LoungeBackend -.->|Isolated lounge_* Collections| Firestore
+    Firestore -.->|Event Trigger| Functions[apps/functions standalone]
+    Functions -.->|Aggregate & Cascade Cleanup| Firestore
     DashBackend -->|Query Dashboard Stats| Firestore
-    
+
     DashBackend -.-> SharedModules
     BotBackend -.-> SharedModules
-    Functions -.-> SharedModules
+    LoungeBackend -.-> SharedModules
 ```
 
 ## Setup Instructions

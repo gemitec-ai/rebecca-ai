@@ -377,10 +377,10 @@ Cloud Functions用 Eventarc イベント重複実行防止ログ。
 
 管理ダッシュボードおよび公開X投稿パイプラインから物理的に分離された 1対1 会員制ラウンジ仕様（`apps/lounge-backend`: ポート `8083`、`apps/lounge-frontend`: ポート `4300`、E2E検証: `apps/lounge-e2e`）。
 
-### 8.1 データ分離と 11コレクション構成
-Private Lounge の永続化データはすべて専用の `lounge_*` 11コレクションに隔離する：
+### 8.1 データ分離と 12コレクション構成
+Private Lounge の永続化データはすべて専用の `lounge_*` 12コレクションに隔離する：
 - `lounge_users`, `lounge_sessions`, `lounge_messages`, `lounge_rag_memories`, `lounge_gallery`, `lounge_attachments`（TTL 180日、ユーザー添付画像の所有権メタデータ）
-- `lounge_subscriptions`, `lounge_credit_lots`, `lounge_quota_ledger`（TTL 180日）, `lounge_processed_events`（TTL 90日）, `lounge_trial_grants`（非PII HMAC `retainUntil` 3年保持）
+- `lounge_subscriptions`, `lounge_credit_lots`, `lounge_quota_ledger`（TTL 180日）, `lounge_processed_events`（TTL 90日）, `lounge_trial_grants`（非PII HMAC `retainUntil` 3年保持）, `lounge_system_counters`（TTL 30日、トランザクション制御の日次サインアップ上限カウンター）
 
 ### 8.2 ハイブリッド残回数エンジン ＆ 不正対策不変条件
 1. **日次繰り越しなし基本枠**: `FREE` は 1日 `3` 回、`STANDARD` サブスクリプション有効中は 1日 `50` 回。日次リセット不正（タイムゾーン連続変更）を防ぐため、ユーザーのタイムゾーン変更時のみ 24時間クールダウン（クランプ）を適用する。
