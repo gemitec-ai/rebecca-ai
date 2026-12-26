@@ -379,16 +379,17 @@ All Private Lounge persistence resides exclusively inside twelve dedicated `loun
 
 ### 8.2 Hybrid Quota Engine & Anti-Abuse Invariants
 1. **Daily Non-Rollover Allowance**: `FREE` accounts receive `3` turns/day; active `STANDARD` subscriptions receive `50` turns/day. Timezone rollover clamping applies a 24-hour cooldown solely on explicit user timezone changes.
-2. **180-Day FIFO Credit Lots**: Paid lots and the one-time `WELCOME_BONUS_20` grant expire after `180` days (`LOUNGE_CREDIT_LOT_VALIDITY_DAYS`) to stay clear of Japanese Payment Services Act prepaid issuer registration thresholds. Paid/welcome turns are deducted in oldest-expiration FIFO order only after daily turns are exhausted.
+2. **60-Day FIFO Credit Lots**: Newly issued paid lots and the one-time `WELCOME_BONUS_20` grant expire after `60` days (`LOUNGE_CREDIT_LOT_VALIDITY_DAYS=60`, well within Japanese Payment Services Act 180-day exemption thresholds; existing persisted lots keep their original `expiresAt`). Paid/welcome turns are deducted in oldest-expiration FIFO order only after daily turns are exhausted.
 3. **Zero-PII Trial & Dispute Continuity**: `lounge_trial_grants` records versioned HMAC-SHA256 hashes of X user IDs (`LOUNGE_TRIAL_HMAC_KEYS`) with a `3`-year `retainUntil` TTL, blocking duplicate `WELCOME_BONUS_20` / `TRIAL_TICKET_50` grants after withdrawal/re-signup and flagging chargeback disputes across re-registrations.
 
 ### 8.3 Stripe SAQ-A Billing, Geo-Currency Locking & Webhooks
 - **Zero Cardholder Data Storage**: Checkout and recurring self-service delegate strictly to Stripe Checkout and Stripe Customer Portal (`isAllowedStripeRedirectUrl` host verification; live Stripe keys fail closed outside `NODE_ENV=production`). Cancel-scheduled (`CANCELING`) subscriptions can be resumed cleanly via `POST /api/v1/lounge/billing/subscription/resume` (clears `cancel_at_period_end` / `cancel_at` on Stripe with zero immediate charge, restoring auto-renewal on `currentPeriodEnd`).
 - **Server-Locked Geo Currency & Phase 1 EEA Gate**: Resolved from CDN/LB Geo-IP headers (`x-client-country` -> `cf-ipcountry` -> `x-appengine-country`; `JP` -> `JPY`, otherwise `USD`) and locked at first purchase. Missing edge Geo headers outside local emulator mode (`ALLOW_GEO_FALLBACK_COUNTRY !== 'true'`) fail closed with HTTP `403 GEO_UNAVAILABLE`. EEA/UK/CH residents remain gated (`GEO_BLOCKED` HTTP `403`) across `signup`, `login`, `sendMessage`, and `createCheckout` until `LOUNGE_PHASE2_EEA_ENABLED=true`, reinforced by the mandatory 4th `agreedToNonEeaEligibility` onboarding/re-consent checkbox.
 - **Product Catalog**:
-  - `TRIAL_TICKET_50`: `¥200` (tax-inclusive) / `$1.50` — `50` turns (`180` days), one-time per X account.
-  - `CHARGE_TICKET_100`: `¥500` (tax-inclusive) / `$3.50` — `100` turns (`180` days), promotion codes allowed.
+  - `TRIAL_TICKET_50`: `¥200` (tax-inclusive) / `$1.50` — `50` turns (`60` days), one-time per X account.
+  - `CHARGE_TICKET_100`: `¥500` (tax-inclusive) / `$3.50` — `100` turns (`60` days), promotion codes allowed.
   - `STANDARD_MONTHLY`: `¥1,500` (tax-inclusive) / `$9.90` — `50` daily turns recurring monthly (includes unrestricted user image attachment turns without extra quota multipliers).
+- **New Purchases Pause Switch (`LOUNGE_NEW_PURCHASES_PAUSED`)**: Setting `LOUNGE_NEW_PURCHASES_PAUSED=true` rejects new Checkout creation and subscription resumes (`409 NEW_PURCHASES_PAUSED`), marks catalog products ineligible (`NEW_PURCHASES_PAUSED`), and surfaces a paused banner in Billing Hub while keeping existing credit lots, active/canceling subscriptions, Customer Portal, order history, receipts, EU withdrawals, account deletion cleanup, and Stripe webhooks operational.
 - **Webhook & Pre-Checkout Disclosure**: `/api/v1/lounge/webhooks/stripe` verifies `stripe-signature` over raw request bodies. Frontend `PreCheckoutModalComponent` (native `<dialog>`) requires acknowledgment linking to dynamic `legalUrls` (`/tos`, `/privacy`, `/legal` supplied by `/api/v1/lounge/config`) prior to Checkout launch.
 
 ### 8.4 Gemini 3 Flash-Lite, Autonomous Tool Loop, Dreaming & Withdrawal
