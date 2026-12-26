@@ -141,6 +141,10 @@ export const LOUNGE_ERROR_CODE_ATTACHMENT_DIMENSIONS_EXCEEDED =
 export const LOUNGE_ERROR_CODE_ATTACHMENT_NOT_FOUND =
   'ATTACHMENT_NOT_FOUND' as const;
 
+/** Machine-readable error code emitted when new paid purchases and subscription resumes are paused. */
+export const LOUNGE_ERROR_CODE_NEW_PURCHASES_PAUSED =
+  'NEW_PURCHASES_PAUSED' as const;
+
 /** Maximum raw image upload size in bytes permitted per Private Lounge chat turn (5 MiB). */
 export const LOUNGE_ATTACHMENT_MAX_BYTES = 5 * 1024 * 1024;
 

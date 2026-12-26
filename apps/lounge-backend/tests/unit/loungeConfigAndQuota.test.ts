@@ -251,6 +251,10 @@ describe('Private Lounge Config & Hybrid Quota Engine', () => {
         pattern: /Invalid boolean value/,
       },
       {
+        env: { ...VALID_PROD_ENV, LOUNGE_NEW_PURCHASES_PAUSED: 'yes' },
+        pattern: /Invalid boolean value/,
+      },
+      {
         env: { ...VALID_PROD_ENV, LOUNGE_GEMINI_THINKING_LEVEL: 'ULTRA' },
         pattern: /Invalid thinking level/,
       },
@@ -334,6 +338,7 @@ describe('Private Lounge Config & Hybrid Quota Engine', () => {
         LOUNGE_ALLOWED_X_USER_IDS: ' 1000000001 , 1000000002 ',
         LOUNGE_GEMINI_SEARCH_MODEL: ' custom-search-model ',
         LOUNGE_GEMINI_DREAMING_MODEL: ' custom-dreaming-model ',
+        LOUNGE_NEW_PURCHASES_PAUSED: 'true',
       });
 
       expect(cfg).toMatchObject({
@@ -347,6 +352,7 @@ describe('Private Lounge Config & Hybrid Quota Engine', () => {
         imageSimilarityThreshold: 0.75,
         noAuth: false,
         allowDefaultGeoFallback: false,
+        newPurchasesPaused: true,
       });
       expect(cfg.batchSecretKey).toBeUndefined();
       expect(Array.from(cfg.allowedXUserIds ?? [])).toEqual(['1000000001', '1000000002']);
@@ -357,6 +363,7 @@ describe('Private Lounge Config & Hybrid Quota Engine', () => {
       expect(loadLoungeRuntimeConfig(VALID_PROD_ENV)).toMatchObject({
         geminiMaxOutputTokens: 2048,
         imageSimilarityThreshold: 0.4,
+        newPurchasesPaused: false,
       });
       expect(loadLoungeRuntimeConfig(VALID_STAGING_ENV).isDeployedEnv).toBe(true);
       expect(

@@ -1,5 +1,6 @@
 import {
   CURRENT_LOUNGE_DISCLAIMER_VERSION,
+  LOUNGE_ERROR_CODE_NEW_PURCHASES_PAUSED,
   toPublicLoungeSubscription,
   type LoungeCreateCheckoutRequestDto,
   type LoungeCreateCheckoutResponseDto,
@@ -32,7 +33,7 @@ import {
   resolveBillingCurrency,
   type LoungeBillingUseCaseConfig,
 } from '../domain/loungeBilling.helpers';
-import { LOUNGE_PRODUCT_CATALOG_SPECS } from '../domain/loungeCatalog.constants';
+import { LOUNGE_CREDIT_LOT_VALIDITY_DAYS, LOUNGE_PRODUCT_CATALOG_SPECS } from '../domain/loungeCatalog.constants';
 import type {
   ILoungeStripeGatewayPort,
   LoungeStripeCheckoutSession,
@@ -100,6 +101,11 @@ export class LoungeBillingCheckoutUseCase {
         code: 'COMING_SOON',
       });
     }
+    if (this.config.newPurchasesPaused) {
+      throw new LoungeConflictError('New purchases and subscriptions are currently paused', {
+        code: LOUNGE_ERROR_CODE_NEW_PURCHASES_PAUSED,
+      });
+    }
 
     if (validated.productId === 'TRIAL_TICKET_50') {
       const eligibility = await evaluateTrialEligibility(
@@ -162,7 +168,7 @@ export class LoungeBillingCheckoutUseCase {
     const submitMessage =
       validated.productId === 'STANDARD_MONTHLY'
         ? 'Monthly subscription auto-renews until canceled in Customer Portal.'
-        : 'One-time credit lot valid for 180 days from payment confirmation.';
+        : `One-time credit lot valid for ${LOUNGE_CREDIT_LOT_VALIDITY_DAYS} days from payment confirmation.`;
 
     const session = await this.stripeGateway.createCheckoutSession({
       customerId,
@@ -326,6 +332,11 @@ export class LoungeBillingCheckoutUseCase {
     if (this.stripeGateway.isConfigured === false) {
       throw new LoungeConflictError('This plan or ticket is currently in preparation', {
         code: 'COMING_SOON',
+      });
+    }
+    if (this.config.newPurchasesPaused) {
+      throw new LoungeConflictError('New purchases and subscriptions are currently paused', {
+        code: LOUNGE_ERROR_CODE_NEW_PURCHASES_PAUSED,
       });
     }
     if (!sub.stripeSubscriptionId || sub.status === 'NONE' || sub.status === 'CANCELED') {

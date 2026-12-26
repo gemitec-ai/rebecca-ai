@@ -489,6 +489,7 @@ paths:
   /billing/checkout:
     post:
       summary: Create a Stripe Checkout Session for a pre-created Customer after statutory disclosure acceptance
+      description: Rejects with `409 Conflict` (`code: NEW_PURCHASES_PAUSED`) while `LOUNGE_NEW_PURCHASES_PAUSED=true`.
       requestBody:
         required: true
         content:
@@ -578,6 +579,7 @@ paths:
   /billing/subscription/resume:
     post:
       summary: Clear scheduled end-of-period cancellation so recurring billing resumes at next renewal date (zero immediate charge)
+      description: Rejects with `409 Conflict` (`code: NEW_PURCHASES_PAUSED`) while `LOUNGE_NEW_PURCHASES_PAUSED=true`.
       responses:
         '200':
           description: Synchronized subscription state after clearing scheduled cancellation
@@ -849,6 +851,8 @@ components:
         phase2EeaEnabled:
           type: boolean
         billingEnabled:
+          type: boolean
+        newPurchasesPaused:
           type: boolean
         contactEmail:
           type: string
@@ -1291,7 +1295,7 @@ components:
           type: boolean
         ineligibleReason:
           type: string
-          enum: [COMING_SOON, TRIAL_ALREADY_USED, SUBSCRIPTION_ALREADY_ACTIVE, GEO_BLOCKED]
+          enum: [COMING_SOON, TRIAL_ALREADY_USED, SUBSCRIPTION_ALREADY_ACTIVE, GEO_BLOCKED, NEW_PURCHASES_PAUSED]
     LoungeBillingCatalogDto:
       type: object
       required: [currency, currencyLocked, countryCode, isEeaResident, phase2EeaEnabled, trialEligible, subscriptionStatus, products]
@@ -1306,6 +1310,8 @@ components:
         isEeaResident:
           type: boolean
         phase2EeaEnabled:
+          type: boolean
+        newPurchasesPaused:
           type: boolean
         trialEligible:
           type: boolean

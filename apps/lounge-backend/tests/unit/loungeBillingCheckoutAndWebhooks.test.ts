@@ -604,5 +604,190 @@ describe('Private Lounge Billing Checkout, Webhooks & Withdrawal', () => {
 
       expect((await cols.loungeUsers.doc('uid_user_b').get()).data()!.status).toBe('SUSPENDED');
     });
+
+    it('issues 60-day credit lots and 60-day Stripe Checkout submitMessage', async () => {
+      const { app, cols, stripeGateway } = setupBillingAppHarness();
+      const createSessionSpy = jest.spyOn(stripeGateway, 'createCheckoutSession');
+      await signUp(app, 'uid_a', 'JP');
+
+      const welcomeLot = (await cols.loungeCreditLots.doc('welcome_uid_user_a').get()).data()!;
+      const welcomeDeltaDays = Math.round(
+        (Date.parse(welcomeLot.expiresAt) - Date.parse(welcomeLot.purchasedAt)) /
+          (24 * 60 * 60 * 1000),
+      );
+      expect(welcomeDeltaDays).toBe(60);
+
+      const { sessionId } = await buyAndVerify(app, 'uid_a', 'TRIAL_TICKET_50');
+      expect(createSessionSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          submitMessage: 'One-time credit lot valid for 60 days from payment confirmation.',
+        }),
+      );
+
+      const paidLot = (await cols.loungeCreditLots.doc(sessionId).get()).data()!;
+      const paidDeltaDays = Math.round(
+        (Date.parse(paidLot.expiresAt) - Date.parse(paidLot.purchasedAt)) /
+          (24 * 60 * 60 * 1000),
+      );
+      expect(paidDeltaDays).toBe(60);
+
+      const catRes = await request(app)
+        .get('/api/v1/lounge/billing/catalog')
+        .set('Authorization', 'Bearer uid_a');
+      expect(catRes.body.newPurchasesPaused).toBe(false);
+      expect(
+        catRes.body.products.find((p: { productId: string }) => p.productId === 'TRIAL_TICKET_50')
+          .validityDays,
+      ).toBe(60);
+    });
+
+    it('pauses new checkouts while preserving catalog precedence, verify, portal, history, receipts, and webhooks', async () => {
+      const activeHarness = setupBillingAppHarness();
+      await signUp(activeHarness.app, 'uid_a', 'JP');
+      const { sessionId: completedSessionId } = await buyAndVerify(
+        activeHarness.app,
+        'uid_a',
+        'TRIAL_TICKET_50',
+      );
+      const pendingCheckout = await request(activeHarness.app)
+        .post('/api/v1/lounge/billing/checkout')
+        .set('Authorization', 'Bearer uid_a')
+        .send({
+          productId: 'CHARGE_TICKET_100',
+          acceptedPurchaseDisclosure: true,
+          acceptedAutoRenewalOptIn: true,
+          confirmedAdultOrParentalConsent: true,
+        });
+      const pendingSessionId = new URL(pendingCheckout.body.checkoutUrl).searchParams.get(
+        'session_id',
+      )!;
+      const ordersBeforePause = await request(activeHarness.app)
+        .get('/api/v1/lounge/billing/orders?limit=1')
+        .set('Authorization', 'Bearer uid_a');
+      const existingChargeId = ordersBeforePause.body.orders[0].chargeId as string;
+
+      const pausedHarness = setupBillingAppHarness({
+        LOUNGE_NEW_PURCHASES_PAUSED: 'true',
+      });
+      await signUp(pausedHarness.app, 'uid_a', 'JP');
+      const priorUser = (await activeHarness.cols.loungeUsers.doc('uid_user_a').get()).data()!;
+      const priorSub = (
+        await activeHarness.cols.loungeSubscriptions.doc('uid_user_a').get()
+      ).data()!;
+      const priorLot = (
+        await activeHarness.cols.loungeCreditLots.doc(completedSessionId).get()
+      ).data()!;
+      await pausedHarness.cols.loungeUsers.doc('uid_user_a').set(priorUser);
+      await pausedHarness.cols.loungeSubscriptions.doc('uid_user_a').set(priorSub);
+      await pausedHarness.cols.loungeCreditLots.doc(completedSessionId).set(priorLot);
+
+      // Copy existing Stripe session/customer context by using the same gateway instance in-memory
+      const ensureCustomerSpy = jest.spyOn(pausedHarness.stripeGateway, 'ensureCustomer');
+      const createCheckoutSpy = jest.spyOn(pausedHarness.stripeGateway, 'createCheckoutSession');
+
+      const configRes = await request(pausedHarness.app).get('/api/v1/lounge/config');
+      expect(configRes.status).toBe(200);
+      expect(configRes.body.newPurchasesPaused).toBe(true);
+
+      const catRes = await request(pausedHarness.app)
+        .get('/api/v1/lounge/billing/catalog')
+        .set('Authorization', 'Bearer uid_a');
+      expect(catRes.status).toBe(200);
+      expect(catRes.body.newPurchasesPaused).toBe(true);
+      expect(catRes.body.trialEligible).toBe(false);
+      const byId = new Map<string, { eligible: boolean; ineligibleReason?: string }>(
+        catRes.body.products.map(
+          (p: { productId: string; eligible: boolean; ineligibleReason?: string }) => [
+            p.productId,
+            p,
+          ],
+        ),
+      );
+      expect(byId.get('TRIAL_TICKET_50')).toMatchObject({
+        eligible: false,
+        ineligibleReason: 'TRIAL_ALREADY_USED',
+      });
+      expect(byId.get('CHARGE_TICKET_100')).toMatchObject({
+        eligible: false,
+        ineligibleReason: 'NEW_PURCHASES_PAUSED',
+      });
+      expect(byId.get('STANDARD_MONTHLY')).toMatchObject({
+        eligible: false,
+        ineligibleReason: 'NEW_PURCHASES_PAUSED',
+      });
+
+      // Precedence: GEO_BLOCKED overrides NEW_PURCHASES_PAUSED
+      const geoCatRes = await request(pausedHarness.app)
+        .get('/api/v1/lounge/billing/catalog')
+        .set('Authorization', 'Bearer uid_a')
+        .set('x-client-country', 'DE');
+      expect(
+        geoCatRes.body.products.every(
+          (p: { ineligibleReason?: string }) => p.ineligibleReason === 'GEO_BLOCKED',
+        ),
+      ).toBe(true);
+
+      // New checkout rejected before calling Stripe
+      const blockedCheckout = await request(pausedHarness.app)
+        .post('/api/v1/lounge/billing/checkout')
+        .set('Authorization', 'Bearer uid_a')
+        .send({
+          productId: 'CHARGE_TICKET_100',
+          acceptedPurchaseDisclosure: true,
+          acceptedAutoRenewalOptIn: true,
+          confirmedAdultOrParentalConsent: true,
+        });
+      expect(blockedCheckout.status).toBe(409);
+      expect(blockedCheckout.body.code).toBe('NEW_PURCHASES_PAUSED');
+      expect(ensureCustomerSpy).not.toHaveBeenCalled();
+      expect(createCheckoutSpy).not.toHaveBeenCalled();
+
+      // Existing read/manage endpoints remain operational while paused
+      const subDetailRes = await request(pausedHarness.app)
+        .get('/api/v1/lounge/billing/subscription')
+        .set('Authorization', 'Bearer uid_a');
+      expect(subDetailRes.status).toBe(200);
+      expect(subDetailRes.body.subscription.purchasedRemainingTurns).toBe(70);
+
+      const portalRes = await request(pausedHarness.app)
+        .post('/api/v1/lounge/billing/portal')
+        .set('Authorization', 'Bearer uid_a')
+        .send({ flow: 'default' });
+      expect(portalRes.status).toBe(200);
+      expect(portalRes.body.portalUrl).toBeTruthy();
+
+      // Existing Stripe orders, receipts, and in-flight verify work when sharing Stripe state
+      const retrieveSpy = jest
+        .spyOn(pausedHarness.stripeGateway, 'retrieveCheckoutSession')
+        .mockImplementation((id) => activeHarness.stripeGateway.retrieveCheckoutSession(id));
+      const listChargesSpy = jest
+        .spyOn(pausedHarness.stripeGateway, 'listCharges')
+        .mockImplementation((q) => activeHarness.stripeGateway.listCharges(q));
+      const retrieveChargeSpy = jest
+        .spyOn(pausedHarness.stripeGateway, 'retrieveCharge')
+        .mockImplementation((id) => activeHarness.stripeGateway.retrieveCharge(id));
+
+      const verifyRes = await request(pausedHarness.app)
+        .post('/api/v1/lounge/billing/checkout/verify')
+        .set('Authorization', 'Bearer uid_a')
+        .send({ sessionId: pendingSessionId });
+      expect(verifyRes.status).toBe(200);
+      expect(verifyRes.body.verified).toBe(true);
+
+      const ordersRes = await request(pausedHarness.app)
+        .get('/api/v1/lounge/billing/orders?limit=5')
+        .set('Authorization', 'Bearer uid_a');
+      expect(ordersRes.status).toBe(200);
+      expect(ordersRes.body.orders.length).toBeGreaterThanOrEqual(1);
+
+      const receiptRes = await request(pausedHarness.app)
+        .get(`/api/v1/lounge/billing/orders/${existingChargeId}/receipt`)
+        .set('Authorization', 'Bearer uid_a');
+      expect(receiptRes.status).toBe(200);
+
+      retrieveSpy.mockRestore();
+      listChargesSpy.mockRestore();
+      retrieveChargeSpy.mockRestore();
+    });
   });
 });

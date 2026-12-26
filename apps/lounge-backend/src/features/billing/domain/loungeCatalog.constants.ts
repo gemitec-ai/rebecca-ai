@@ -3,8 +3,8 @@ import type { LoungeCurrency, LoungeProductId } from '@rebecca/types';
 /** Default IANA timezone used strictly for initial provisioning defaults or explicit migration recovery. */
 export const DEFAULT_LOUNGE_TIMEZONE = 'Asia/Tokyo';
 
-/** Billing lot validity duration in days (180-day statutory PSA exemption ceiling). */
-export const LOUNGE_CREDIT_LOT_VALIDITY_DAYS = 180;
+/** Billing lot validity duration in days (60 days, well within the 180-day statutory PSA exemption ceiling). */
+export const LOUNGE_CREDIT_LOT_VALIDITY_DAYS = 60;
 
 /** Initial welcome bonus turns granted once per X identity. */
 export const LOUNGE_WELCOME_BONUS_CREDITS = 20;

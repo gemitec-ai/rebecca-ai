@@ -352,6 +352,8 @@ export interface LoungeRuntimeEnvironmentConfig {
     Record<LoungeCurrency, Readonly<Record<Exclude<LoungeProductId, 'WELCOME_BONUS_20'>, string | null>>>
   >;
   readonly billingEnabled: boolean;
+  /** When true, rejects new Checkout creations and subscription resumes while keeping existing entitlements active. */
+  readonly newPurchasesPaused: boolean;
   readonly contactEmail: string | null;
   readonly geminiApiKey?: string;
   readonly geminiChatModel: string;
@@ -621,6 +623,7 @@ export function loadLoungeRuntimeConfig(
   const disclaimerVersion = resolveDisclaimerVersion(env);
   const noAuthRequested = parseBooleanEnv(env, 'NO_AUTH', false);
   const phase2EeaEnabled = parseBooleanEnv(env, 'LOUNGE_PHASE2_EEA_ENABLED', false);
+  const newPurchasesPaused = parseBooleanEnv(env, 'LOUNGE_NEW_PURCHASES_PAUSED', false);
   const geminiPaidTierEnabled = parseBooleanEnv(env, 'LOUNGE_GEMINI_PAID_TIER', false);
   const batchSecretKey = isDeployedEnv ? undefined : readOptionalEnv(env, 'BATCH_SECRET_KEY');
 
@@ -689,6 +692,7 @@ export function loadLoungeRuntimeConfig(
       : {}),
     stripePriceIds,
     billingEnabled,
+    newPurchasesPaused,
     contactEmail,
     ...(geminiApiKey ? { geminiApiKey } : {}),
     geminiChatModel: readOptionalEnv(env, 'LOUNGE_GEMINI_CHAT_MODEL') ?? 'gemini-3.5-flash-lite',

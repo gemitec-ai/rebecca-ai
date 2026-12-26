@@ -103,6 +103,7 @@ export class LoungeBillingCatalogUseCase {
     const isEeaResident = Boolean(user.isEeaResident || clientGeo.isEeaResident);
     const countryCode = user.countryCode ?? clientGeo.countryCode;
     const geoBlocked = !this.config.phase2EeaEnabled && isEeaResident;
+    const newPurchasesPaused = Boolean(this.config.newPurchasesPaused);
 
     const { eligible: trialEligible } = await evaluateTrialEligibility(
       this.billingRepository,
@@ -129,6 +130,8 @@ export class LoungeBillingCatalogUseCase {
         ineligibleReason = 'TRIAL_ALREADY_USED';
       } else if (productId === 'STANDARD_MONTHLY' && subAlreadyActive) {
         ineligibleReason = 'SUBSCRIPTION_ALREADY_ACTIVE';
+      } else if (newPurchasesPaused) {
+        ineligibleReason = 'NEW_PURCHASES_PAUSED';
       }
       return {
         productId,
@@ -152,7 +155,8 @@ export class LoungeBillingCatalogUseCase {
       countryCode,
       isEeaResident,
       phase2EeaEnabled: this.config.phase2EeaEnabled,
-      trialEligible: !geoBlocked && trialEligible,
+      newPurchasesPaused,
+      trialEligible: !geoBlocked && !newPurchasesPaused && trialEligible,
       subscriptionStatus: sub.status,
       products,
     };
