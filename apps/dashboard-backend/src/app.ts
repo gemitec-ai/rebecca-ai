@@ -1,7 +1,7 @@
 import express, { Express } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import { Firestore } from 'firebase-admin/firestore';
 import { Storage } from '@google-cloud/storage';
 import { getGcsStorageClient } from './lib/storage';

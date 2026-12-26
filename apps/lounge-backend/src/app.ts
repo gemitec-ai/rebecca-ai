@@ -5,7 +5,7 @@ import express, {
   type Request,
   type Response,
 } from 'express';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import helmet from 'helmet';
 import type { LoungeRuntimeConfigDto } from '@rebecca/types';
 import { createLoungeAuthMiddleware } from './middleware/loungeAuth';

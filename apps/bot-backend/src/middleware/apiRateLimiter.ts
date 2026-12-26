@@ -1,4 +1,4 @@
-import rateLimit, { type RateLimitRequestHandler } from 'express-rate-limit';
+import { rateLimit, type RateLimitRequestHandler } from 'express-rate-limit';
 
 /**
  * Creates rate limiter middleware for public-facing endpoints (webhooks, credits, rewards).
