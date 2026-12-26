@@ -1,5 +1,5 @@
 import { Router, type NextFunction, type Request, type Response } from 'express';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import type { LoungeAuthenticatedRequest } from '../../../middleware/loungeAuth';
 import { LoungeAuthController } from '../controllers/loungeAuth.controller';
 

@@ -80,6 +80,20 @@ export class LoungeAttachmentBlobCacheService implements OnDestroy {
     return objectUrl;
   }
 
+  /** Revokes and evicts a single cached `ObjectURL` entry (no-op if blank or absent). */
+  public invalidate(attachmentId: string): void {
+    const cleanId = attachmentId.trim();
+    if (!cleanId) {
+      return;
+    }
+    const existing = this.urlByAttachmentId.get(cleanId);
+    if (!existing) {
+      return;
+    }
+    URL.revokeObjectURL(existing);
+    this.urlByAttachmentId.delete(cleanId);
+  }
+
   /** Revokes all cached `ObjectURL` handles and invalidates in-flight fetches on logout/withdrawal. */
   public revokeAll(): void {
     this.generation.update((n) => n + 1);
