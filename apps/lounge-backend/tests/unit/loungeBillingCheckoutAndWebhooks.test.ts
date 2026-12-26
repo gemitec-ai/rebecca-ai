@@ -681,7 +681,7 @@ describe('Private Lounge Billing Checkout, Webhooks & Withdrawal', () => {
       await pausedHarness.cols.loungeSubscriptions.doc('uid_user_a').set(priorSub);
       await pausedHarness.cols.loungeCreditLots.doc(completedSessionId).set(priorLot);
 
-      // Copy existing Stripe session/customer context by using the same gateway instance in-memory
+      // Delegate individual Stripe read/list calls below to activeHarness.stripeGateway to reuse pre-pause sessions/charges.
       const ensureCustomerSpy = jest.spyOn(pausedHarness.stripeGateway, 'ensureCustomer');
       const createCheckoutSpy = jest.spyOn(pausedHarness.stripeGateway, 'createCheckoutSession');
 
@@ -784,6 +784,48 @@ describe('Private Lounge Billing Checkout, Webhooks & Withdrawal', () => {
         .get(`/api/v1/lounge/billing/orders/${existingChargeId}/receipt`)
         .set('Authorization', 'Bearer uid_a');
       expect(receiptRes.status).toBe(200);
+
+      // Precedence: COMING_SOON and SUBSCRIPTION_ALREADY_ACTIVE override NEW_PURCHASES_PAUSED
+      const unconfiguredPaused = setupBillingAppHarness({
+        LOUNGE_NEW_PURCHASES_PAUSED: 'true',
+        STRIPE_PRICE_CHARGE_JPY: 'DISABLED',
+      });
+      await signUp(unconfiguredPaused.app, 'uid_a', 'JP');
+      const unconfSub = (
+        await unconfiguredPaused.cols.loungeSubscriptions.doc('uid_user_a').get()
+      ).data()!;
+      await unconfiguredPaused.cols.loungeSubscriptions.doc('uid_user_a').set({
+        ...unconfSub,
+        status: 'ACTIVE',
+      });
+      const precCatRes = await request(unconfiguredPaused.app)
+        .get('/api/v1/lounge/billing/catalog')
+        .set('Authorization', 'Bearer uid_a');
+      const precById = new Map<string, { ineligibleReason?: string }>(
+        precCatRes.body.products.map((p: { productId: string; ineligibleReason?: string }) => [
+          p.productId,
+          p,
+        ]),
+      );
+      expect(precById.get('CHARGE_TICKET_100')?.ineligibleReason).toBe('COMING_SOON');
+      expect(precById.get('STANDARD_MONTHLY')?.ineligibleReason).toBe(
+        'SUBSCRIPTION_ALREADY_ACTIVE',
+      );
+      expect(precById.get('TRIAL_TICKET_50')?.ineligibleReason).toBe('NEW_PURCHASES_PAUSED');
+
+      // Webhooks remain operational while paused (replayable Stripe event accepted)
+      const webhookEvent = createSignedStripeWebhookArgs({
+        id: 'evt_paused_webhook_ok',
+        type: 'checkout.session.completed',
+        data: { object: { id: pendingSessionId } },
+      });
+      const webhookRes = await request(pausedHarness.app)
+        .post('/api/v1/lounge/webhooks/stripe')
+        .set('stripe-signature', webhookEvent.signature)
+        .set('Content-Type', 'application/json')
+        .send(webhookEvent.rawText);
+      expect(webhookRes.status).toBe(200);
+      expect(webhookRes.body.received).toBe(true);
 
       retrieveSpy.mockRestore();
       listChargesSpy.mockRestore();

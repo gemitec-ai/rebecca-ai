@@ -46,8 +46,10 @@ export class BillingHubComponent {
     return Boolean(catalog && catalog.isEeaResident && !catalog.phase2EeaEnabled);
   });
 
-  public readonly isNewPurchasesPaused = computed(() =>
-    Boolean(this.facade.billingCatalog()?.newPurchasesPaused ?? this.facade.newPurchasesPaused()),
+  public readonly isNewPurchasesPaused = computed(
+    () =>
+      this.facade.newPurchasesPaused() ||
+      Boolean(this.facade.billingCatalog()?.newPurchasesPaused),
   );
 
   public readonly hasStripeCustomerHistory = computed(() => {
@@ -203,6 +205,17 @@ export class BillingHubComponent {
   /** Returns whether a billing product is unconfigured on Stripe and shown as Coming Soon. */
   public isComingSoon(product: LoungeBillingProductDto): boolean {
     return !product.available || product.ineligibleReason === 'COMING_SOON';
+  }
+
+  /**
+   * Returns whether a purchasable product is paused for new purchases, including during a
+   * mid-session transition before the catalog snapshot finishes refreshing.
+   */
+  public isProductPaused(product: LoungeBillingProductDto): boolean {
+    return (
+      product.ineligibleReason === 'NEW_PURCHASES_PAUSED' ||
+      (product.available && product.eligible && this.isNewPurchasesPaused())
+    );
   }
 
   /** Returns whether the STANDARD_MONTHLY card represents an active cancel-scheduled plan eligible to resume. */

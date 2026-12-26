@@ -114,9 +114,11 @@ describe('LoungeBillingStore', () => {
   it('closes pre-checkout modal and flips paused signal when checkout returns NEW_PURCHASES_PAUSED mid-session', async () => {
     const product = fakeBff.catalog.products[1];
     store.openPreCheckoutModal(product);
+    const refreshedCatalog = createSyntheticCatalog({ newPurchasesPaused: true });
     jest
       .spyOn(fakeBff, 'createCheckout')
       .mockRejectedValueOnce(new LoungeClientApiError(409, 'Paused', 'NEW_PURCHASES_PAUSED'));
+    const catalogSpy = jest.spyOn(fakeBff, 'getCatalog').mockResolvedValueOnce(refreshedCatalog);
 
     await store.submitCheckout(
       {
@@ -129,6 +131,20 @@ describe('LoungeBillingStore', () => {
 
     expect(shell.newPurchasesPaused()).toBe(true);
     expect(store.selectedCheckoutProduct()).toBeNull();
+    expect(catalogSpy).toHaveBeenCalledTimes(1);
+    expect(store.billingCatalog()?.newPurchasesPaused).toBe(true);
+    expect(shell.errorMessage()).toBe(shell.t('errorNewPurchasesPaused'));
+  });
+
+  it('flips paused signal on resume 409 NEW_PURCHASES_PAUSED even if follow-up catalog refresh rejects', async () => {
+    jest
+      .spyOn(fakeBff, 'resumeSubscription')
+      .mockRejectedValueOnce(new LoungeClientApiError(409, 'Paused', 'NEW_PURCHASES_PAUSED'));
+    jest.spyOn(fakeBff, 'getCatalog').mockRejectedValueOnce(new Error('Network blip'));
+
+    await store.confirmResumeSubscription();
+
+    expect(shell.newPurchasesPaused()).toBe(true);
     expect(shell.errorMessage()).toBe(shell.t('errorNewPurchasesPaused'));
   });
 

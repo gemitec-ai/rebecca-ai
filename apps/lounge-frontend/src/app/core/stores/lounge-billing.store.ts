@@ -233,11 +233,16 @@ export class LoungeBillingStore {
       navigateExternalUrl(response.checkoutUrl);
     } catch (err) {
       redirectingExternally = false;
+      this.shell.errorMessage.set(this.shell.mapUiError(err, 'errorGeneric'));
       if (err instanceof LoungeClientApiError && err.code === 'NEW_PURCHASES_PAUSED') {
         this.shell.newPurchasesPaused.set(true);
         this.selectedCheckoutProduct.set(null);
+        try {
+          this.applyCatalog(await this.billingPort.getCatalog());
+        } catch {
+          // Best-effort refresh; shell.newPurchasesPaused is already flipped to true.
+        }
       }
-      this.shell.errorMessage.set(this.shell.mapUiError(err, 'errorGeneric'));
     } finally {
       if (!redirectingExternally) {
         this.isLoadingBilling.set(false);
@@ -405,6 +410,9 @@ export class LoungeBillingStore {
       }
     } catch (err) {
       this.shell.errorMessage.set(this.shell.mapUiError(err, 'errorGeneric'));
+      if (err instanceof LoungeClientApiError && err.code === 'NEW_PURCHASES_PAUSED') {
+        this.shell.newPurchasesPaused.set(true);
+      }
       if (err instanceof LoungeClientApiError && err.statusCode === 409) {
         const [catalogRes, detailRes] = await Promise.allSettled([
           this.billingPort.getCatalog(),

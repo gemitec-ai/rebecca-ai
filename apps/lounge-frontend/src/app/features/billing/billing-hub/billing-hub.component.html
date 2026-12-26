@@ -115,7 +115,10 @@
               [id]="'product-card-' + product.productId"
               class="product-card"
               [class.product-recommended]="
-                product.productId === 'STANDARD_MONTHLY' && product.available && product.eligible
+                product.productId === 'STANDARD_MONTHLY' &&
+                product.available &&
+                product.eligible &&
+                !isNewPurchasesPaused()
               "
               [class.product-canceling]="
                 product.productId === 'STANDARD_MONTHLY' &&
@@ -124,7 +127,7 @@
               "
               [class.product-disabled]="
                 !facade.isLoadingBilling() &&
-                (!product.available || !product.eligible) &&
+                (!product.available || !product.eligible || isProductPaused(product)) &&
                 !(
                   product.productId === 'STANDARD_MONTHLY' &&
                   product.ineligibleReason === 'SUBSCRIPTION_ALREADY_ACTIVE' &&
@@ -212,13 +215,17 @@
                     !facade.isLoadingBilling() &&
                     (isCancelingStandardProduct(product)
                       ? !canResumeSubscription()
-                      : !product.available || !product.eligible || isAccountSuspended())
+                      : !product.available ||
+                        !product.eligible ||
+                        isProductPaused(product) ||
+                        isAccountSuspended())
                   "
                   [disabled]="
                     isCancelingStandardProduct(product)
                       ? !canResumeSubscription() || facade.isLoadingBilling()
                       : !product.available ||
                         !product.eligible ||
+                        isProductPaused(product) ||
                         isAccountSuspended() ||
                         facade.isLoadingBilling()
                   "
@@ -228,6 +235,7 @@
                         ? !canResumeSubscription() || facade.isLoadingBilling()
                         : !product.available ||
                           !product.eligible ||
+                          isProductPaused(product) ||
                           isAccountSuspended() ||
                           facade.isLoadingBilling()
                     )
@@ -250,21 +258,19 @@
                       <span class="material-icons" aria-hidden="true">autorenew</span>
                       <span>{{ facade.t('billingResumeSubCta') }}</span>
                     }
+                  } @else if (isProductPaused(product)) {
+                    <span class="material-icons btn-lock-icon" aria-hidden="true">pause_circle</span>
+                    <span>{{ facade.t('billingNewPurchasesPausedBtn') }}</span>
                   } @else if (!product.eligible) {
-                    @if (product.ineligibleReason === 'NEW_PURCHASES_PAUSED') {
-                      <span class="material-icons btn-lock-icon" aria-hidden="true">pause_circle</span>
-                      <span>{{ facade.t('billingNewPurchasesPausedBtn') }}</span>
-                    } @else {
-                      <span>
-                        {{
-                          product.ineligibleReason === 'TRIAL_ALREADY_USED'
-                            ? facade.t('billingPlanUsedBadge')
-                            : product.ineligibleReason === 'SUBSCRIPTION_ALREADY_ACTIVE'
-                              ? facade.t('billingPlanActiveBadge')
-                              : facade.t('billingUnavailableBtn')
-                        }}
-                      </span>
-                    }
+                    <span>
+                      {{
+                        product.ineligibleReason === 'TRIAL_ALREADY_USED'
+                          ? facade.t('billingPlanUsedBadge')
+                          : product.ineligibleReason === 'SUBSCRIPTION_ALREADY_ACTIVE'
+                            ? facade.t('billingPlanActiveBadge')
+                            : facade.t('billingUnavailableBtn')
+                      }}
+                    </span>
                   } @else {
                     <span>
                       {{
