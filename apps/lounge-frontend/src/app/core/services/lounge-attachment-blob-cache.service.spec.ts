@@ -108,4 +108,31 @@ describe('LoungeAttachmentBlobCacheService', () => {
     expect(revokeUrlSpy).toHaveBeenCalledWith('blob:lounge-test/2');
     expect(fetchAttachmentBlobMock).toHaveBeenCalledTimes(64);
   });
+
+  it('revokes and removes only the targeted entry on invalidate()', async () => {
+    const first = service.prime('att_keep', new Blob(['keep']));
+    const second = service.prime('att_drop', new Blob(['drop']));
+
+    service.invalidate('  att_drop  ');
+    expect(revokeUrlSpy).toHaveBeenCalledWith(second);
+    expect(revokeUrlSpy).not.toHaveBeenCalledWith(first);
+
+    expect(await service.getOrFetchObjectUrl('att_keep')).toBe(first);
+    expect(fetchAttachmentBlobMock).not.toHaveBeenCalled();
+
+    const refetched = await service.getOrFetchObjectUrl('att_drop');
+    expect(refetched).not.toBe(second);
+    expect(fetchAttachmentBlobMock).toHaveBeenCalledWith('att_drop');
+  });
+
+  it('treats blank and unknown IDs as no-ops on invalidate()', () => {
+    service.prime('att_keep', new Blob(['keep']));
+    revokeUrlSpy?.mockClear();
+
+    service.invalidate('');
+    service.invalidate('   ');
+    service.invalidate('att_missing');
+
+    expect(revokeUrlSpy).not.toHaveBeenCalled();
+  });
 });

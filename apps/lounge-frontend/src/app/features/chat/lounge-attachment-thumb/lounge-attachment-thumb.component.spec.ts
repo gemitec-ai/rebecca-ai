@@ -5,17 +5,19 @@ import { LoungeAttachmentThumbComponent } from './lounge-attachment-thumb.compon
 
 describe('LoungeAttachmentThumbComponent', () => {
   let getOrFetchMock: jest.Mock<Promise<string>, [string]>;
+  let invalidateMock: jest.Mock<void, [string]>;
   let fixture: ComponentFixture<LoungeAttachmentThumbComponent>;
 
   beforeEach(async () => {
     getOrFetchMock = jest.fn();
+    invalidateMock = jest.fn();
     await TestBed.configureTestingModule({
       imports: [LoungeAttachmentThumbComponent],
       providers: [
         provideZonelessChangeDetection(),
         {
           provide: LoungeAttachmentBlobCacheService,
-          useValue: { getOrFetchObjectUrl: getOrFetchMock },
+          useValue: { getOrFetchObjectUrl: getOrFetchMock, invalidate: invalidateMock },
         },
       ],
     }).compileComponents();
@@ -121,5 +123,90 @@ describe('LoungeAttachmentThumbComponent', () => {
     expect(getOrFetchMock).toHaveBeenCalledWith('att_server_1');
     const imgEl = fixture.nativeElement.querySelector('img.chat-user-attachment-img') as HTMLImageElement;
     expect(imgEl.src).toContain('blob:lounge-test/server-1');
+  });
+
+  it('shows retry state without fetching when attachmentId is whitespace-only', async () => {
+    fixture.componentRef.setInput('attachmentId', '   \t\n  ');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(getOrFetchMock).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.querySelector('button.chat-attachment-retry-btn')).not.toBeNull();
+  });
+
+  it('evicts cached blob URL on image decode error and re-fetches from BFF on retry', async () => {
+    getOrFetchMock
+      .mockResolvedValueOnce('blob:lounge-test/corrupt')
+      .mockResolvedValueOnce('blob:lounge-test/fresh');
+
+    fixture.componentRef.setInput('attachmentId', '  att_decode_err  ');
+    fixture.componentRef.setInput('retryLabel', 'Retry');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const imgEl = fixture.nativeElement.querySelector(
+      'img.chat-user-attachment-img',
+    ) as HTMLImageElement;
+    imgEl.dispatchEvent(new Event('error'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(invalidateMock).toHaveBeenCalledWith('att_decode_err');
+    const retryBtn = fixture.nativeElement.querySelector(
+      'button.chat-attachment-retry-btn',
+    ) as HTMLButtonElement | null;
+    expect(retryBtn).not.toBeNull();
+
+    retryBtn?.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(getOrFetchMock).toHaveBeenLastCalledWith('att_decode_err');
+    const recoveredImg = fixture.nativeElement.querySelector(
+      'img.chat-user-attachment-img',
+    ) as HTMLImageElement;
+    expect(recoveredImg.src).toContain('blob:lounge-test/fresh');
+  });
+
+  it('switches to retry state on optimistic preview decode error without invalidating cache', async () => {
+    fixture.componentRef.setInput('attachmentId', 'att_opt_err');
+    fixture.componentRef.setInput('optimisticUrl', 'blob:lounge-test/bad-local');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const imgEl = fixture.nativeElement.querySelector(
+      'img.chat-user-attachment-img',
+    ) as HTMLImageElement;
+    imgEl.dispatchEvent(new Event('error'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(invalidateMock).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.querySelector('button.chat-attachment-retry-btn')).not.toBeNull();
+  });
+
+  it('ignores stale in-flight BFF fetch when attachmentId becomes blank before resolve', async () => {
+    let resolveStale!: (url: string) => void;
+    getOrFetchMock.mockImplementationOnce(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveStale = resolve;
+        }),
+    );
+
+    fixture.componentRef.setInput('attachmentId', 'att_stale');
+    fixture.detectChanges();
+
+    fixture.componentRef.setInput('attachmentId', '   ');
+    fixture.detectChanges();
+    resolveStale('blob:lounge-test/stale');
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('img.chat-user-attachment-img')).toBeNull();
+    expect(fixture.nativeElement.querySelector('button.chat-attachment-retry-btn')).not.toBeNull();
   });
 });
