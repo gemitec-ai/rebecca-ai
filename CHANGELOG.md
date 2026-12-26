@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.52.0](https://github.com/gemitec-ai/rebecca-ai/compare/v1.51.0...v1.52.0) (2026-12-26)
+
+
+### Features
+
+* **lounge:** enforce daily signup cap via transactional Firestore counter ([#599](https://github.com/gemitec-ai/rebecca-ai/issues/599)) ([c99ab5f](https://github.com/gemitec-ai/rebecca-ai/commit/c99ab5f0f8bd063ba82377b4b7842d9d48d0febc))
+
+
+### Bug Fixes
+
+* **lounge,backend:** guard attachment thumb errors and switch rate-limit to named import ([#603](https://github.com/gemitec-ai/rebecca-ai/issues/603)) ([deec4f4](https://github.com/gemitec-ai/rebecca-ai/commit/deec4f4338aef28372e599df8f1baa3cb833de37))
+* **security:** hash support transactionId and unify cloud auth guards ([#598](https://github.com/gemitec-ai/rebecca-ai/issues/598)) ([dd0a0ff](https://github.com/gemitec-ai/rebecca-ai/commit/dd0a0ffdff3d891a9677cd8f5e6142a6be435a77))
+
 ## [1.51.0](https://github.com/gemitec-ai/rebecca-ai/compare/v1.50.0...v1.51.0) (2026-12-25)
 
 
