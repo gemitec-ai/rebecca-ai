@@ -208,6 +208,7 @@ export class PublicSupportController {
    * @param res - Express Response.
    */
   verifySession = async (req: Request, res: Response): Promise<void> => {
+    res.setHeader('Cache-Control', 'no-store');
     try {
       const sessionId = this.extractSessionIdFromRequest(req);
       if (!sessionId) {
@@ -285,6 +286,18 @@ export class PublicSupportController {
           const created = await this.deps.supportRepo.createSupportTransaction(transactionDoc);
           if (created) {
             transaction = transactionDoc;
+            if (activeRewardForSync?.id) {
+              try {
+                await this.deps.supportRepo.incrementRewardImageDistributedCount(
+                  activeRewardForSync.id,
+                );
+              } catch (telemetryErr) {
+                logger.warn(
+                  '[PublicSupportController] Failed to increment reward distribution count during auto-sync',
+                  { rewardImageId: activeRewardForSync.id, error: telemetryErr },
+                );
+              }
+            }
             logger.info('[PublicSupportController] Auto-created support transaction on session verification', {
               transactionId: sanitizeTransactionIdForLog(transactionDoc.id),
             });
@@ -319,7 +332,7 @@ export class PublicSupportController {
         const maxAgeSeconds = Math.max(1, Math.floor((expiresAtMs - Date.now()) / 1000));
         const cookieAttributes = [
           `${REWARD_TICKET_COOKIE_NAME}=${encodeURIComponent(sessionId)}`,
-          'Path=/',
+          'Path=/api/v1/support',
           `Max-Age=${maxAgeSeconds}`,
           'HttpOnly',
           'SameSite=Lax',
@@ -333,9 +346,6 @@ export class PublicSupportController {
         // so infrastructure access logs, proxy logs, and browser history never record the identifier.
         const downloadUrl = '/api/v1/support/rewards/download?type=master';
         const thumbnailUrl = '/api/v1/support/rewards/download?type=thumbnail';
-
-        // Record distribution telemetry
-        await this.deps.supportRepo.incrementRewardImageDistributedCount(activeReward.id);
 
         rewardPayload = {
           title: activeReward.title,
@@ -551,6 +561,16 @@ export class PublicSupportController {
         if (!created) {
           res.status(200).json({ received: true, status: 'already_processed' });
           return;
+        }
+        if (activeReward?.id) {
+          try {
+            await this.deps.supportRepo.incrementRewardImageDistributedCount(activeReward.id);
+          } catch (telemetryErr) {
+            logger.warn(
+              '[PublicSupportController] Failed to increment reward distribution count on webhook',
+              { rewardImageId: activeReward.id, error: telemetryErr },
+            );
+          }
         }
         logger.info('[PublicSupportController] Created support transaction', {
           transactionId: sanitizeTransactionIdForLog(transactionDoc.id),

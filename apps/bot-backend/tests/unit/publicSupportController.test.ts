@@ -3,8 +3,11 @@ import { deriveSupportTransactionId } from '../../src/features/support/transacti
 import { logger } from '../../src/utils/logger';
 import config from '../../src/config';
 import { createMockDeps } from './core/testUtils';
+import type { PublicSupporterCreditsResponse } from '@rebecca/types';
 import { Request, Response } from 'express';
 import Stripe from 'stripe';
+
+type RawBodyRequest = Partial<Request> & { rawBody?: Buffer };
 
 /**
  * Builds an expanded Stripe PaymentIntent stub whose `created` (epoch seconds) is `minutesAgo` minutes in the past.
@@ -20,7 +23,7 @@ describe('PublicSupportController Unit Tests', () => {
   let mockStripe: any;
   let controller: PublicSupportController;
 
-  let req: Partial<Request>;
+  let req: RawBodyRequest;
   let res: Partial<Response>;
   let statusMock: jest.Mock;
   let jsonMock: jest.Mock;
@@ -183,10 +186,15 @@ describe('PublicSupportController Unit Tests', () => {
       await controller.verifySession(req as Request, res as Response);
 
       expect(statusMock).toHaveBeenCalledWith(200);
-      expect(deps.supportRepo.incrementRewardImageDistributedCount).toHaveBeenCalledWith('reward_2026_10');
+      expect(res.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
+      expect(deps.supportRepo.incrementRewardImageDistributedCount).not.toHaveBeenCalled();
       expect(res.setHeader).toHaveBeenCalledWith(
         'Set-Cookie',
         expect.stringContaining('__session='),
+      );
+      expect(res.setHeader).toHaveBeenCalledWith(
+        'Set-Cookie',
+        expect.stringContaining('Path=/api/v1/support'),
       );
       expect(res.setHeader).toHaveBeenCalledWith(
         'Set-Cookie',
@@ -422,6 +430,36 @@ describe('PublicSupportController Unit Tests', () => {
           createdAt: new Date(intent.created * 1000).toISOString(),
         }),
       );
+      expect(deps.supportRepo.incrementRewardImageDistributedCount).not.toHaveBeenCalled();
+    });
+
+    it('increments reward distribution count once during auto-sync and tolerates telemetry failure', async () => {
+      req.headers = { 'x-stripe-session-id': 'cs_autosync_reward_123' };
+      const intent = paidIntent(2);
+      mockStripe.checkout.sessions.retrieve.mockResolvedValue({
+        id: 'cs_autosync_reward_123',
+        payment_status: 'paid',
+        amount_total: 1000,
+        payment_intent: intent,
+      });
+      deps.supportRepo.getSupportTransactionBySessionId.mockResolvedValue(null);
+      deps.supportRepo.getActiveRewardImage.mockResolvedValue({
+        id: 'reward_autosync_01',
+        title: 'Auto Sync Reward',
+        storagePath: 'rewards/auto.png',
+      });
+      deps.supportRepo.createSupportTransaction.mockResolvedValueOnce(true);
+      deps.supportRepo.incrementRewardImageDistributedCount.mockRejectedValueOnce(
+        new Error('telemetry unavailable'),
+      );
+
+      await controller.verifySession(req as Request, res as Response);
+
+      expect(statusMock).toHaveBeenCalledWith(200);
+      expect(deps.supportRepo.incrementRewardImageDistributedCount).toHaveBeenCalledTimes(1);
+      expect(deps.supportRepo.incrementRewardImageDistributedCount).toHaveBeenCalledWith(
+        'reward_autosync_01',
+      );
     });
 
     it('returns 500 if unexpected error occurs during verification', async () => {
@@ -442,7 +480,7 @@ describe('PublicSupportController Unit Tests', () => {
 
   describe('getCredits', () => {
     it('returns 200 with paginated list of public supporters', async () => {
-      const mockResult = {
+      const mockResult: PublicSupporterCreditsResponse = {
         credits: [
           { id: 'tx_1', safeName: 'マスターA', tier: 'gold', itemLabel: '¥3,000', createdAt: '2026-10-21T01:00:00Z' },
           { id: 'tx_2', safeName: 'マスターB', tier: 'silver', itemLabel: '¥1,000', createdAt: '2026-10-20T12:00:00Z' },
@@ -452,7 +490,7 @@ describe('PublicSupportController Unit Tests', () => {
         limit: 120,
         totalPages: 1,
       };
-      deps.supportRepo.getPublicSupporters.mockResolvedValue(mockResult as any);
+      deps.supportRepo.getPublicSupporters.mockResolvedValue(mockResult);
 
       await controller.getCredits(req as Request, res as Response);
 
@@ -463,14 +501,14 @@ describe('PublicSupportController Unit Tests', () => {
 
     it('respects page and limit query parameters', async () => {
       req.query = { page: '2', limit: '50' };
-      const mockResult = {
+      const mockResult: PublicSupporterCreditsResponse = {
         credits: [],
         total: 100,
         page: 2,
         limit: 50,
         totalPages: 2,
       };
-      deps.supportRepo.getPublicSupporters.mockResolvedValue(mockResult as any);
+      deps.supportRepo.getPublicSupporters.mockResolvedValue(mockResult);
 
       await controller.getCredits(req as Request, res as Response);
 
@@ -501,7 +539,7 @@ describe('PublicSupportController Unit Tests', () => {
         mockStripe as unknown as Stripe,
       );
       req.headers = { 'stripe-signature': 'sig_123' };
-      (req as any).rawBody = Buffer.from('{}');
+      req.rawBody = Buffer.from('{}');
 
       await unconfiguredController.handleWebhook(req as Request, res as Response);
 
@@ -513,7 +551,7 @@ describe('PublicSupportController Unit Tests', () => {
 
     it('returns 400 when stripe-signature header is missing (Fail-Closed)', async () => {
       req.headers = {};
-      (req as any).rawBody = Buffer.from('{}');
+      req.rawBody = Buffer.from('{}');
 
       await controller.handleWebhook(req as Request, res as Response);
 
@@ -534,7 +572,7 @@ describe('PublicSupportController Unit Tests', () => {
 
     it('returns 400 when webhook signature verification fails', async () => {
       req.headers = { 'stripe-signature': 'invalid_sig' };
-      (req as any).rawBody = Buffer.from('{"id":"evt_test"}');
+      req.rawBody = Buffer.from('{"id":"evt_test"}');
       mockStripe.webhooks.constructEvent.mockImplementation(() => {
         throw new Error('Signature verification failed');
       });
@@ -559,7 +597,7 @@ describe('PublicSupportController Unit Tests', () => {
       };
       mockStripe.webhooks.constructEvent.mockReturnValue(mockEvent);
       req.headers = { 'stripe-signature': 'valid_sig' };
-      (req as any).rawBody = Buffer.from('{}');
+      req.rawBody = Buffer.from('{}');
 
       deps.supportRepo.getSupportTransactionBySessionId.mockResolvedValue({
         id: 'tx_already_processed',
@@ -584,7 +622,7 @@ describe('PublicSupportController Unit Tests', () => {
         data: { object: { id: sessionId, amount_total: 1000 } },
       });
       req.headers = { 'stripe-signature': 'valid_sig' };
-      (req as any).rawBody = Buffer.from('{}');
+      req.rawBody = Buffer.from('{}');
       deps.supportRepo.getSupportTransactionBySessionId.mockResolvedValue({
         id: `tx_live_${secretSuffix}`,
         stripeSessionId: sessionId,
@@ -632,7 +670,7 @@ describe('PublicSupportController Unit Tests', () => {
       };
       mockStripe.webhooks.constructEvent.mockReturnValue(mockEvent);
       req.headers = { 'stripe-signature': 'valid_sig' };
-      (req as any).rawBody = Buffer.from('{}');
+      req.rawBody = Buffer.from('{}');
 
       deps.supportRepo.getSupportTransactionBySessionId.mockResolvedValue(null);
       deps.supportRepo.getActiveRewardImage.mockResolvedValue({ id: 'reward_gold_oct' });
@@ -661,6 +699,10 @@ describe('PublicSupportController Unit Tests', () => {
         expect(mockStripe.checkout.sessions.retrieve).toHaveBeenCalledWith('cs_test_abc123', {
           expand: ['payment_intent'],
         });
+        expect(deps.supportRepo.incrementRewardImageDistributedCount).toHaveBeenCalledTimes(1);
+        expect(deps.supportRepo.incrementRewardImageDistributedCount).toHaveBeenCalledWith(
+          'reward_gold_oct',
+        );
         expect(deps.tasks.enqueueSupportTask).toHaveBeenCalledWith({ transactionId: expectedTxId });
         expect(jsonMock).toHaveBeenCalledWith({
           received: true,
@@ -684,7 +726,7 @@ describe('PublicSupportController Unit Tests', () => {
         data: { object: { id: 'cs_test_nopi', amount_total: 1000, custom_fields: [] } },
       });
       req.headers = { 'stripe-signature': 'valid_sig' };
-      (req as any).rawBody = Buffer.from('{}');
+      req.rawBody = Buffer.from('{}');
       deps.supportRepo.getSupportTransactionBySessionId.mockResolvedValue(null);
 
       await controller.handleWebhook(req as Request, res as Response);
@@ -718,7 +760,7 @@ describe('PublicSupportController Unit Tests', () => {
       };
       mockStripe.webhooks.constructEvent.mockReturnValue(mockEvent);
       req.headers = { 'stripe-signature': 'valid_sig' };
-      (req as any).rawBody = Buffer.from('{}');
+      req.rawBody = Buffer.from('{}');
 
       deps.supportRepo.getSupportTransactionBySessionId.mockResolvedValue(null);
       deps.supportRepo.getActiveRewardImage.mockResolvedValue(null);
@@ -749,7 +791,7 @@ describe('PublicSupportController Unit Tests', () => {
       };
       mockStripe.webhooks.constructEvent.mockReturnValue(mockEvent);
       req.headers = { 'stripe-signature': 'valid_sig' };
-      (req as any).rawBody = Buffer.from('{}');
+      req.rawBody = Buffer.from('{}');
 
       deps.supportRepo.getSupportTransactionBySessionId.mockResolvedValue(null);
       deps.supportRepo.createSupportTransaction.mockRejectedValue(new Error('Database write failure'));
@@ -767,7 +809,7 @@ describe('PublicSupportController Unit Tests', () => {
       };
       mockStripe.webhooks.constructEvent.mockReturnValue(mockEvent);
       req.headers = { 'stripe-signature': 'valid_sig' };
-      (req as any).rawBody = Buffer.from('{}');
+      req.rawBody = Buffer.from('{}');
 
       await controller.handleWebhook(req as Request, res as Response);
 

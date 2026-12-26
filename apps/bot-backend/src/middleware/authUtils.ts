@@ -57,7 +57,7 @@ export const verifyOidcToken = async (
                 .split(',')
                 .map((e) => e.trim().toLowerCase())
                 .filter(Boolean);
-            if (!tokenEmail || payload.email_verified === false || !allowedEmails.includes(tokenEmail)) {
+            if (!tokenEmail || payload.email_verified !== true || !allowedEmails.includes(tokenEmail)) {
                 logger.warn('[Security Alert] OIDC token service account email mismatch', {
                     expected: allowedEmails.join(','),
                     received: tokenEmail,

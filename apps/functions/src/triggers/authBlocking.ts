@@ -40,12 +40,21 @@ export const beforeAdminSignIn = beforeUserSignedIn(async (event) => {
     );
   }
 
+  if (!user?.uid) {
+    logger.warn('[Security Alert] Blocked sign-in attempt missing UID');
+    throw new HttpsError(
+      'permission-denied',
+      'Access Denied: Administrator identity is required.'
+    );
+  }
+
   const db = getFirestore();
   const adminSnapshot = await db
     .collection('admin_users')
+    .where('uid', '==', user.uid)
     .where('email', '==', email)
     .where('status', '==', 'ACTIVE')
-    .limit(1)
+    .limit(2)
     .get();
 
   if (adminSnapshot.empty) {
@@ -53,6 +62,16 @@ export const beforeAdminSignIn = beforeUserSignedIn(async (event) => {
     throw new HttpsError(
       'permission-denied',
       'Access Denied: Your account is not registered as an authorized administrator.'
+    );
+  }
+
+  if (adminSnapshot.size > 1) {
+    logger.warn('[Security Alert] Duplicate active admin_users records detected; failing closed', {
+      uid: user?.uid,
+    });
+    throw new HttpsError(
+      'permission-denied',
+      'Access Denied: Ambiguous administrator record configuration.'
     );
   }
 

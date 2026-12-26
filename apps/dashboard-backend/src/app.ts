@@ -1,10 +1,11 @@
-import express, { Express } from 'express';
+import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import { rateLimit } from 'express-rate-limit';
 import { Firestore } from 'firebase-admin/firestore';
 import { Storage } from '@google-cloud/storage';
 import { getGcsStorageClient } from './lib/storage';
+import { logger } from './utils/logger';
 
 import { config } from './config';
 // Middleware
@@ -69,6 +70,12 @@ export function createApp(
       credentials: true,
     })
   );
+  // Prevent browser or proxy caching on all /api/v1/* responses including early parser/rate-limit rejections.
+  app.use('/api/v1', function dashboardNoStoreMiddleware(_req: Request, res: Response, next: NextFunction): void {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
+
   app.use(express.json({ limit: '20mb' }));
 
   // Rate Limiting (Protection for BFF: 100 req/min average, burst up to 1500 per 15m)
@@ -92,27 +99,70 @@ export function createApp(
   const { campaignsRouter } = initializeCampaignsModule(firestore, storage);
   const { supportersRouter } = initializeSupportersModule(firestore, storage);
 
-  // Mount Public Routes
+  // Mount Public Zone (explicitly unauthenticated endpoints only)
   app.use('/api/v1/config', configRouter);
 
-
   // Healthcheck endpoint
-  app.get('/health', (req, res) => {
+  app.get('/health', (_req, res) => {
     res.status(200).json({ status: 'OK', service: 'dashboard-bff' });
   });
 
-  // Mount Protected Routes with verifyAuth middleware
-  app.use('/api/v1/auth', verifyAuth, authRouter);
-  app.use('/api/v1/copilot', verifyAuth, copilotRouter);
-  app.use('/api/v1', verifyAuth, timelineRouter);
-  app.use('/api/v1/posts', verifyAuth, postsRouter);
-  app.use('/api/v1/users', verifyAuth, usersRouter);
-  app.use('/api/v1/memory', verifyAuth, systemMemoryRouter);
-  app.use('/api/v1/assets', verifyAuth, assetsRouter);
-  app.use('/api/v1/images', verifyAuth, assetsRouter);
-  app.use('/api/v1/settings', verifyAuth, settingsRouter);
-  app.use('/api/v1/campaigns', verifyAuth, campaignsRouter);
-  app.use('/api/v1/supporters', verifyAuth, supportersRouter);
+  // Mount Protected Zone — verifyAuth applies once to every router mounted inside protectedApi.
+  const protectedApi = express.Router();
+  protectedApi.use(verifyAuth);
+  protectedApi.use('/auth', authRouter);
+  protectedApi.use('/copilot', copilotRouter);
+  protectedApi.use('/posts', postsRouter);
+  protectedApi.use('/users', usersRouter);
+  protectedApi.use('/memory', systemMemoryRouter);
+  protectedApi.use('/assets', assetsRouter);
+  protectedApi.use('/images', assetsRouter);
+  protectedApi.use('/settings', settingsRouter);
+  protectedApi.use('/campaigns', campaignsRouter);
+  protectedApi.use('/supporters', supportersRouter);
+  protectedApi.use('/', timelineRouter);
+  app.use('/api/v1', protectedApi);
+
+  // Global Express error boundary preventing HTML stack-trace leakage on malformed/oversized payloads.
+  app.use(function dashboardGlobalErrorBoundary(
+    err: unknown,
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): void {
+    if (res.headersSent) {
+      next(err);
+      return;
+    }
+    const bodyErrType =
+      typeof err === 'object' && err !== null && 'type' in err
+        ? (err as { type?: unknown }).type
+        : undefined;
+    const bodyErrStatus =
+      typeof err === 'object' && err !== null && 'status' in err
+        ? (err as { status?: unknown }).status
+        : undefined;
+    if (err instanceof SyntaxError && bodyErrType === 'entity.parse.failed') {
+      logger.warn('Rejected malformed JSON payload', {
+        path: req.path.replace(/[\r\n]+/g, ' '),
+      });
+      res.status(400).json({ error: 'Malformed JSON request body' });
+      return;
+    }
+    if (bodyErrType === 'entity.too.large' || bodyErrStatus === 413) {
+      logger.warn('Rejected oversized request payload', {
+        path: req.path.replace(/[\r\n]+/g, ' '),
+      });
+      res.status(413).json({ error: 'Request payload too large' });
+      return;
+    }
+    const normalized =
+      err instanceof Error ? err : new Error('Unhandled Express middleware failure', { cause: err });
+    logger.error('Unhandled Express middleware error', normalized, {
+      path: req.path.replace(/[\r\n]+/g, ' '),
+    });
+    res.status(500).json({ error: 'Internal Server Error' });
+  });
 
   return app;
 }

@@ -38,15 +38,21 @@ async function resolveAdminAuthorization(uid: string, email: string): Promise<{
   revoked?: boolean;
   insufficientRole?: boolean;
   uidMismatch?: boolean;
+  duplicateRecord?: boolean;
 }> {
   const snapshot = await getAdminFirestore()
     .collection(COLLECTIONS.ADMIN_USERS)
+    .where('uid', '==', uid)
     .where('email', '==', email)
-    .limit(1)
+    .limit(2)
     .get();
 
   if (snapshot.empty) {
     return { authorized: false };
+  }
+
+  if (snapshot.size > 1) {
+    return { authorized: false, duplicateRecord: true };
   }
 
   const data = snapshot.docs[0].data();
@@ -164,7 +170,14 @@ export const verifyAuth = async (req: AuthenticatedRequest, res: Response, next:
       return;
     }
 
-    const { authorized, role, revoked, insufficientRole, uidMismatch } = authResult;
+    const { authorized, role, revoked, insufficientRole, uidMismatch, duplicateRecord } = authResult;
+    if (duplicateRecord) {
+      logger.warn('[Security Alert] Duplicate admin_users records detected; failing closed', {
+        uid: decodedToken.uid,
+      });
+      res.status(403).json({ error: 'Forbidden: Ambiguous administrator record configuration.' });
+      return;
+    }
     if (revoked) {
       logger.warn('[Security Alert] Revoked admin attempted access', { uid: decodedToken.uid });
       res.status(403).json({ error: 'Forbidden: Your admin access has been revoked.' });

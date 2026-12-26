@@ -1,25 +1,22 @@
-import { Router, type NextFunction, type Response } from 'express';
+import { Router, type Response } from 'express';
 import type { LoungeAuthenticatedRequest } from '../../../middleware/loungeAuth';
 import { LoungeAccountController } from '../controllers/loungeAccount.controller';
 
 /**
- * Mounts `/account` routes behind verified Lounge authentication.
+ * Registers `/account` routes. Caller must mount this router inside an authenticated Security Zone.
  */
-export function createLoungeAccountRouter(
-  controller: LoungeAccountController,
-  requireAuth: (req: LoungeAuthenticatedRequest, res: Response, next: NextFunction) => Promise<void>,
-): Router {
+export function createLoungeAccountRouter(controller: LoungeAccountController): Router {
   const router = Router();
-  router.get('/', requireAuth, (req: LoungeAuthenticatedRequest, res: Response) =>
+  router.get('/', (req: LoungeAuthenticatedRequest, res: Response) =>
     controller.getSummary(req, res),
   );
-  router.patch('/preferences', requireAuth, (req: LoungeAuthenticatedRequest, res: Response) =>
+  router.patch('/preferences', (req: LoungeAuthenticatedRequest, res: Response) =>
     controller.updatePreferences(req, res),
   );
-  router.post('/consent', requireAuth, (req: LoungeAuthenticatedRequest, res: Response) =>
+  router.post('/consent', (req: LoungeAuthenticatedRequest, res: Response) =>
     controller.updateConsent(req, res),
   );
-  router.delete('/', requireAuth, (req: LoungeAuthenticatedRequest, res: Response) =>
+  router.delete('/', (req: LoungeAuthenticatedRequest, res: Response) =>
     controller.deleteAccount(req, res),
   );
   return router;

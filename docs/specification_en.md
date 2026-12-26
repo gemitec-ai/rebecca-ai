@@ -372,10 +372,10 @@ Visual and temporal campaign orchestration suite for episodic storytelling arcs 
 
 Isolated 1-on-1 member lounge (`apps/lounge-backend` on port `8083`, `apps/lounge-frontend` on port `4300`, verified by `apps/lounge-e2e`) physically decoupled from the Admin Dashboard and Public X posting pipelines.
 
-### 8.1 Data Isolation & 11-Collection Schema
-All Private Lounge persistence resides exclusively inside eleven dedicated `lounge_*` Firestore collections:
+### 8.1 Data Isolation & 12-Collection Schema
+All Private Lounge persistence resides exclusively inside twelve dedicated `lounge_*` Firestore collections:
 - `lounge_users`, `lounge_sessions`, `lounge_messages`, `lounge_rag_memories`, `lounge_gallery`, `lounge_attachments` (`180`-day TTL, user-uploaded WebP thumbnail ownership)
-- `lounge_subscriptions`, `lounge_credit_lots`, `lounge_quota_ledger` (180-day TTL), `lounge_processed_events` (90-day TTL), `lounge_trial_grants` (3-year non-PII HMAC retention via `retainUntil`)
+- `lounge_subscriptions`, `lounge_credit_lots`, `lounge_quota_ledger` (180-day TTL), `lounge_processed_events` (90-day TTL), `lounge_trial_grants` (3-year non-PII HMAC retention via `retainUntil`), `lounge_system_counters` (30-day TTL, transactional daily signup counter)
 
 ### 8.2 Hybrid Quota Engine & Anti-Abuse Invariants
 1. **Daily Non-Rollover Allowance**: `FREE` accounts receive `3` turns/day; active `STANDARD` subscriptions receive `50` turns/day. Timezone rollover clamping applies a 24-hour cooldown solely on explicit user timezone changes.

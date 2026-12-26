@@ -131,8 +131,32 @@ describe('Firebase Cloud Functions Unit Tests', () => {
       expect(thrown.code).toBe('permission-denied');
       expect(thrown.message).toContain('Access Denied');
       expect(mockCollection).toHaveBeenCalledWith('admin_users');
+      expect(mockWhere).toHaveBeenCalledWith('uid', '==', 'uid_unauth');
       expect(mockWhere).toHaveBeenCalledWith('email', '==', 'unauthorized@example.com');
       expect(mockWhere).toHaveBeenCalledWith('status', '==', 'ACTIVE');
+      expect(mockLimit).toHaveBeenCalledWith(2);
+    });
+
+    it('should throw permission-denied when duplicate active admin_users records match (fail-closed)', async () => {
+      mockGet.mockResolvedValueOnce({
+        empty: false,
+        size: 2,
+        docs: [
+          { data: () => ({ uid: 'uid_dup_admin', role: 'ADMIN', status: 'ACTIVE' }) },
+          { data: () => ({ uid: 'uid_dup_admin', role: 'ADMIN', status: 'ACTIVE' }) },
+        ],
+      });
+
+      const event = { data: { uid: 'uid_dup_admin', email: 'admin@example.com', emailVerified: true } };
+      let thrown: any = null;
+      try {
+        await authBlockingHandler(event);
+      } catch (e) {
+        thrown = e;
+      }
+      expect(thrown).toBeDefined();
+      expect(thrown.code).toBe('permission-denied');
+      expect(thrown.message).toContain('Ambiguous administrator record configuration');
     });
 
     it('should throw permission-denied when admin_users doc has missing or mismatched uid', async () => {
