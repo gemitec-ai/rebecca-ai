@@ -1,9 +1,12 @@
 :host {
   display: block;
   width: 100%;
+  flex-shrink: 0;
+  position: relative;
+  z-index: 150;
 }
 
-.topbar { height: 64px; min-height: 64px; border-bottom: 1px solid var(--border-color); display: flex; align-items: center; justify-content: space-between; padding: 0 2rem; position: sticky; top: 0; z-index: 100; border-radius: 0; }
+.topbar { height: 64px; min-height: 64px; border-bottom: 1px solid var(--border-color); display: flex; align-items: center; justify-content: space-between; padding: 0 2rem; border-radius: 0; }
 .breadcrumb { color: var(--text-muted); font-size: 0.9rem; display: flex; align-items: center; gap: 8px; min-width: 0; }
 .breadcrumb-prefix { color: var(--text-muted); font-weight: 400; }
 .breadcrumb-current { color: var(--text-main); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -20,21 +23,6 @@
 .avatar { width: 32px; height: 32px; border-radius: 50%; object-fit: cover; border: 1px solid var(--border-color); flex-shrink: 0; }
 .sparkle-btn { color: #d7bde2; background: rgba(155, 89, 182, 0.1); border: 1px solid rgba(155, 89, 182, 0.4); font-size: 0.8rem; padding: 6px 14px; border-radius: 20px; display: flex; align-items: center; gap: 6px; cursor: pointer; transition: all 0.2s; font-weight: 500; white-space: nowrap; }
 .sparkle-btn:hover { background: rgba(155, 89, 182, 0.25); box-shadow: 0 0 15px var(--color-primary-glow); transform: translateY(-1px); }
-
-.user-dropdown-panel {
-  position: absolute;
-  top: 44px;
-  right: 0;
-  min-width: 210px;
-  z-index: 1020;
-  padding: 8px 0;
-  border-radius: 12px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
-  background: rgba(18, 18, 22, 0.96);
-  border: 1px solid var(--border-highlight);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-}
 
 .user-dropdown-header {
   padding: 8px 16px 10px 16px;
