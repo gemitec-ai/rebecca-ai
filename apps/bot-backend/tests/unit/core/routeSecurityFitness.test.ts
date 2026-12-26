@@ -119,15 +119,20 @@ function collectRoutes(
 
   for (const layer of stack) {
     if (RECOGNIZED_AUTH_MIDDLEWARES.has(layer.name)) {
-      activeAuth.push(layer.name);
+      const mountPrefix = layerPrefixes.get(layer) ?? '/';
+      if (mountPrefix === '/') {
+        activeAuth.push(layer.name);
+      }
       continue;
     }
 
     if (layer.route) {
       const routePaths = Array.isArray(layer.route.path) ? layer.route.path : [layer.route.path];
+      const terminalHandlerIndex = layer.route.stack.length - 1;
       const routeAuth = [
         ...activeAuth,
         ...layer.route.stack
+          .slice(0, Math.max(0, terminalHandlerIndex))
           .map((rl) => rl.name)
           .filter((name) => RECOGNIZED_AUTH_MIDDLEWARES.has(name)),
       ];
@@ -181,6 +186,16 @@ describe('Bot Backend Route-Security Architecture Fitness Tests', () => {
     const lastLayer = stack[stack.length - 1];
     expect(lastLayer.name).toBe('botGlobalErrorBoundary');
     expect(lastLayer.handle.length).toBe(4);
+
+    // Every mounted zone router (/api/v1, /batch, /worker) carries a rate limiter middleware.
+    const zoneRouters = stack.filter((layer) => Array.isArray(layer.handle?.stack));
+    expect(zoneRouters.length).toBe(3);
+    for (const zone of zoneRouters) {
+      const hasRateLimiter = zone.handle.stack!.some(
+        (sub) => typeof sub.handle?.resetKey === 'function',
+      );
+      expect(hasRateLimiter).toBe(true);
+    }
   });
 
   it('guarantees every registered route either enforces OIDC/worker auth or is allowlisted as public', () => {

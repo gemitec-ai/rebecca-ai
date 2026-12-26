@@ -142,15 +142,20 @@ function collectRoutes(
 
   for (const layer of stack) {
     if (RECOGNIZED_AUTH_MIDDLEWARES.has(layer.name)) {
-      activeAuth.push(layer.name);
+      const mountPrefix = layerPrefixes.get(layer) ?? '/';
+      if (mountPrefix === '/') {
+        activeAuth.push(layer.name);
+      }
       continue;
     }
 
     if (layer.route) {
       const routePaths = Array.isArray(layer.route.path) ? layer.route.path : [layer.route.path];
+      const terminalHandlerIndex = layer.route.stack.length - 1;
       const routeAuth = [
         ...activeAuth,
         ...layer.route.stack
+          .slice(0, Math.max(0, terminalHandlerIndex))
           .map((rl) => rl.name)
           .filter((name) => RECOGNIZED_AUTH_MIDDLEWARES.has(name)),
       ];

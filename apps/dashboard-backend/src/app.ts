@@ -70,6 +70,12 @@ export function createApp(
       credentials: true,
     })
   );
+  // Prevent browser or proxy caching on all /api/v1/* responses including early parser/rate-limit rejections.
+  app.use('/api/v1', function dashboardNoStoreMiddleware(_req: Request, res: Response, next: NextFunction): void {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
+
   app.use(express.json({ limit: '20mb' }));
 
   // Rate Limiting (Protection for BFF: 100 req/min average, burst up to 1500 per 15m)
@@ -92,12 +98,6 @@ export function createApp(
   const configRouter = initializeConfigModule();
   const { campaignsRouter } = initializeCampaignsModule(firestore, storage);
   const { supportersRouter } = initializeSupportersModule(firestore, storage);
-
-  // Prevent browser or proxy caching on all /api/v1/* responses including early rejections.
-  app.use('/api/v1', function dashboardNoStoreMiddleware(_req: Request, res: Response, next: NextFunction): void {
-    res.setHeader('Cache-Control', 'no-store');
-    next();
-  });
 
   // Mount Public Zone (explicitly unauthenticated endpoints only)
   app.use('/api/v1/config', configRouter);
