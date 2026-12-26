@@ -209,6 +209,7 @@ describe('Lounge Backend Route-Security Architecture Fitness Tests', () => {
 
     expect(app.get('trust proxy')).toBe(1);
     expect(stack.some((layer) => layer.name === 'helmetMiddleware')).toBe(true);
+    expect(stack.some((layer) => layer.name === 'loungeNoStoreMiddleware')).toBe(true);
     expect(stack.some((layer) => typeof layer.handle?.resetKey === 'function')).toBe(true);
 
     const lastLayer = stack[stack.length - 1];

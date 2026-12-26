@@ -72,10 +72,13 @@ export function createLoungeApp(deps: LoungeAppDependencies): Express {
     }),
   );
   // Prevent browser or proxy caching on all /api/v1/lounge/* responses including early parser/rate-limit rejections.
-  app.use('/api/v1/lounge', (_req: Request, res: Response, next: NextFunction) => {
-    res.setHeader('Cache-Control', 'no-store');
-    next();
-  });
+  app.use(
+    '/api/v1/lounge',
+    function loungeNoStoreMiddleware(_req: Request, res: Response, next: NextFunction): void {
+      res.setHeader('Cache-Control', 'no-store');
+      next();
+    },
+  );
 
   const trustedGeoHeader = deps.trustedGeoHeader;
   const billingController = deps.billingUseCase
