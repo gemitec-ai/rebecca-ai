@@ -10,7 +10,11 @@ import { logger } from '../utils/logger';
 export const createWorkerAuthMiddleware = (
   authConfig: ServerAuthMiddlewareConfig,
 ): RequestHandler => {
-  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  return async function workerAuthMiddleware(
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> {
     try {
       const isAuthenticated = await verifyServerToServerAuth(
         req,

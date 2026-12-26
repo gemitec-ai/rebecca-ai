@@ -71,22 +71,19 @@ function optionalMultipartAttachmentMiddleware(
 }
 
 /**
- * Mounts single-session routes (`/session` and `/session/messages`) behind verified Lounge authentication.
+ * Registers single-session routes (`/session` and `/session/messages`).
+ * Caller must mount this router inside an authenticated Security Zone.
  */
-export function createLoungeSessionRouter(
-  controller: LoungeSessionController,
-  requireAuth: (req: LoungeAuthenticatedRequest, res: Response, next: NextFunction) => Promise<void>,
-): Router {
+export function createLoungeSessionRouter(controller: LoungeSessionController): Router {
   const router = Router();
-  router.get('/', requireAuth, (req: LoungeAuthenticatedRequest, res: Response) =>
+  router.get('/', (req: LoungeAuthenticatedRequest, res: Response) =>
     controller.getSession(req, res),
   );
-  router.get('/messages', requireAuth, (req: LoungeAuthenticatedRequest, res: Response) =>
+  router.get('/messages', (req: LoungeAuthenticatedRequest, res: Response) =>
     controller.listMessages(req, res),
   );
   router.post(
     '/messages',
-    requireAuth,
     optionalMultipartAttachmentMiddleware,
     (req: LoungeAuthenticatedRequest, res: Response) => controller.sendMessage(req, res),
   );
