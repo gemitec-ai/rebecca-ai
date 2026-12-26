@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.52.1](https://github.com/gemitec-ai/rebecca-ai/compare/v1.52.0...v1.52.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **security,logger:** sanitize log context on emit, harden OIDC/admin auth, and sync docs/scripts ([#606](https://github.com/gemitec-ai/rebecca-ai/issues/606)) ([7967241](https://github.com/gemitec-ai/rebecca-ai/commit/79672414eea8d53d1b430dd36f541a89e176b5d5))
+
 ## [1.52.0](https://github.com/gemitec-ai/rebecca-ai/compare/v1.51.0...v1.52.0) (2026-12-26)
 
 
