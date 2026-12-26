@@ -615,7 +615,7 @@ Synthesized by `@rebecca/memory` (`DreamingConsolidationEngine`) and orchestrate
 
 ### 4.18 Isolated Private Lounge Collections (`lounge_*`)
 
-The **Rebecca Private Lounge** enforces a strict **1 X account = 1 Private Lounge account = 1 continuous conversation session** architecture inside ten dedicated collections completely isolated from the Public X Bot (`users`, `conversation_logs`, `rag_memories`, `processed_events`, `system/persona`, `timeline_history`) and Admin Dashboard (`admin_users`), guarded in application repositories via `createUserScopedLoungeDb(collections, uid)` and `assertLoungeRecordOwnedByUid`:
+The **Rebecca Private Lounge** enforces a strict **1 X account = 1 Private Lounge account = 1 continuous conversation session** architecture inside twelve dedicated collections completely isolated from the Public X Bot (`users`, `conversation_logs`, `rag_memories`, `processed_events`, `system/persona`, `timeline_history`) and Admin Dashboard (`admin_users`), guarded in application repositories via `createUserScopedLoungeDb(collections, uid)` and `assertLoungeRecordOwnedByUid`:
 
 - **Two-Layer Cognitive Memory Architecture**:
   - *Independent Private Lounge Memory (`lounge_*`)*: Stores per-user Dreaming structured profiles (`lounge_users.coreProfile`), sliding episodic turns (`lounge_users.episodicBuffer`), vectorized episodic semantic memories (`lounge_rag_memories.embedding`), and raw turns (`lounge_messages`) completely separate from Public X.

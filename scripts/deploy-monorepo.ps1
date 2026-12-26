@@ -33,10 +33,11 @@ param (
 $ErrorActionPreference = "Stop"
 
 if ([string]::IsNullOrWhiteSpace($ImageTag)) {
-    $ImageTag = (git rev-parse --verify HEAD).Trim()
-    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($ImageTag)) {
+    $rawSha = git rev-parse --verify HEAD
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($rawSha)) {
         throw "Failed to resolve Git commit SHA for immutable image tag. Pass -ImageTag explicitly."
     }
+    $ImageTag = $rawSha.Trim()
 }
 
 $ArRegistry = "$Region-docker.pkg.dev/$ProjectId/cloud-run-source-deploy"

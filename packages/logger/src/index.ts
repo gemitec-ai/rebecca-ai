@@ -10,7 +10,7 @@ const SENSITIVE_LOG_KEY_PATTERNS: readonly RegExp[] = [
   /^headers$/i,
   /^config$/i,
   /stripe-signature/i,
-  /email(?!_?verified)/i,
+  /email/i,
   /phone/i,
 ];
 
@@ -23,10 +23,22 @@ const SAFE_NUMERIC_METRIC_KEY_PATTERNS: readonly RegExp[] = [
   /^(maxOutput|input|output|total)Tokens$/i,
 ];
 
+/**
+ * Explicit allowlist of boolean verification flags exempted from the `/email/i` redaction pattern
+ * so non-PII status flags remain observable while string values under those keys stay redacted.
+ */
+const SAFE_BOOLEAN_FLAG_KEY_PATTERNS: readonly RegExp[] = [/^email_?verified$/i];
+
 function isSensitiveLogKey(key: string, value: unknown): boolean {
   if (
     typeof value === 'number' &&
     SAFE_NUMERIC_METRIC_KEY_PATTERNS.some((pattern) => pattern.test(key))
+  ) {
+    return false;
+  }
+  if (
+    typeof value === 'boolean' &&
+    SAFE_BOOLEAN_FLAG_KEY_PATTERNS.some((pattern) => pattern.test(key))
   ) {
     return false;
   }
@@ -52,8 +64,14 @@ function sanitizeLogValue(
   if (typeof value === 'bigint') {
     return value.toString();
   }
+  if (typeof value === 'function') {
+    return '[Function]';
+  }
   if (value === null || typeof value !== 'object') {
     return value;
+  }
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? 'Invalid Date' : value.toISOString();
   }
   if (seen.has(value)) {
     return '[Circular]';
@@ -64,7 +82,7 @@ function sanitizeLogValue(
   seen.add(value);
   if (value instanceof Error) {
     const errorObj: Record<string, unknown> = {
-      name: value.name,
+      name: sanitizeSingleLineString(value.name, maxStringLen),
       message: sanitizeSingleLineString(value.message, maxStringLen),
     };
     if (value.cause !== undefined) {

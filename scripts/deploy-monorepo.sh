@@ -14,10 +14,11 @@
 # Requirements:
 #   - Google Cloud SDK (`gcloud`) authenticated with sufficient IAM roles.
 #   - Docker CLI active and authenticated to Artifact Registry.
+#   - Git CLI available when omitting IMAGE_TAG.
 #   - Node.js >= 24 and npm >= 10.
 #
 # Usage:
-#   ./scripts/deploy-monorepo.sh [PROJECT_ID] [REGION] [IMAGE_TAG]
+#   ./scripts/deploy-monorepo.sh <PROJECT_ID> [REGION] [IMAGE_TAG]
 # Example:
 #   ./scripts/deploy-monorepo.sh <GCP_PROJECT_ID> <DEPLOY_REGION>
 # ==============================================================================

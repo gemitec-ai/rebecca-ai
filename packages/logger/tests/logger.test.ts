@@ -333,5 +333,39 @@ describe('packages/logger', () => {
       expect(output.context).toEqual({ token: '[REDACTED]' });
       expect(rawLine).not.toContain('secret-tok');
     });
+
+    it('preserves Date ISO strings, strips CR/LF in nested Error.name, redacts non-boolean emailVerified, and guards function/toJSON properties', () => {
+      const logger = createLogger('unit-service');
+      const createdAt = new Date('2026-12-26T12:00:00.000Z');
+      const invalidDate = new Date('not-a-date');
+      const customErr = new Error('boom');
+      customErr.name = 'Custom\r\nError';
+
+      logger.info('Audit edge cases', {
+        createdAt,
+        invalidDate,
+        emailVerified: 'leak@example.com',
+        email_verified: true,
+        customErr,
+        callback: () => 'noop',
+        toJSON: () => {
+          throw new Error('should never execute');
+        },
+      });
+
+      expect(stdoutWriteSpy).toHaveBeenCalledTimes(1);
+      const rawLine: string = stdoutWriteSpy.mock.calls[0][0];
+      const output = JSON.parse(rawLine);
+      expect(output.context).toEqual({
+        createdAt: '2026-12-26T12:00:00.000Z',
+        invalidDate: 'Invalid Date',
+        emailVerified: '[REDACTED]',
+        email_verified: true,
+        customErr: { name: 'Custom Error', message: 'boom' },
+        callback: '[Function]',
+        toJSON: '[Function]',
+      });
+      expect(rawLine).not.toContain('leak@example.com');
+    });
   });
 });
