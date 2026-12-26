@@ -99,3 +99,95 @@ test.describe('Responsive Breakpoints Verification (1024px boundary)', () => {
     await page.screenshot({ path: 'screenshots/responsive_05_mobile_390x844.png', fullPage: false });
   });
 });
+
+test.describe('Fixed Top Header & Overlay Stacking Regression (#610)', () => {
+  const routesToVerify = ['/dashboard', '/posts', '/supporters'];
+
+  for (const vp of [
+    { name: 'Desktop (1366x900)', width: 1366, height: 900 },
+    { name: 'Mobile (390x844)', width: 390, height: 844 },
+  ]) {
+    test(`${vp.name} - keeps header.topbar pinned at y=0 while scrolling and resets scrollTop on navigation`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await loginWithEmulatorAndSeedDB(page, 'admin@example.com', 'password123');
+
+      const header = page.locator('header.topbar');
+      const scrollViewport = page.locator('main.main-scroll-viewport');
+
+      for (const route of routesToVerify) {
+        await page.goto(route);
+        await expect(header).toBeVisible({ timeout: 15000 });
+        await expect(scrollViewport).toBeVisible();
+
+        const beforeBox = await header.boundingBox();
+        expect(beforeBox?.y).toBeCloseTo(0, 0);
+
+        // Ensure deterministic scrollability even on short seeded views.
+        await scrollViewport.evaluate((el) => {
+          let spacer = el.querySelector('[data-e2e-scroll-spacer]');
+          if (!spacer) {
+            spacer = document.createElement('div');
+            spacer.setAttribute('data-e2e-scroll-spacer', 'true');
+            (spacer as HTMLElement).style.height = '1800px';
+            el.appendChild(spacer);
+          }
+          el.scrollTop = 600;
+        });
+
+        await expect.poll(() => scrollViewport.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+
+        const afterBox = await header.boundingBox();
+        expect(afterBox?.y).toBeCloseTo(0, 0);
+
+        // Confirm navigation resets scrollTop to 0 via Angular Router handler.
+        const targetIcon = route === '/posts' ? 'dashboard' : 'article';
+        await page.locator('.sidebar .nav-item', { hasText: targetIcon }).click();
+        await expect(header).toBeVisible();
+        await expect.poll(() => scrollViewport.evaluate((el) => el.scrollTop)).toBe(0);
+        await scrollViewport.evaluate((el) => el.querySelector('[data-e2e-scroll-spacer]')?.remove());
+      }
+    });
+  }
+
+  test('renders user dropdown above main content and AI Copilot drawer above top header', async ({ page }) => {
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await loginWithEmulatorAndSeedDB(page, 'admin@example.com', 'password123');
+    await page.goto('/dashboard');
+    await expect(page.locator('header.topbar')).toBeVisible({ timeout: 15000 });
+
+    // User dropdown menu renders unclipped above main-scroll-viewport.
+    await page.locator('header.topbar img.avatar').click();
+    const userMenu = page.locator('.user-dropdown-menu');
+    await expect(userMenu).toBeVisible();
+    const menuBox = await userMenu.boundingBox();
+    expect(menuBox).not.toBeNull();
+    if (menuBox) {
+      await expect
+        .poll(() =>
+          page.evaluate(
+            ({ x, y }) => Boolean(document.elementFromPoint(x, y)?.closest('.user-dropdown-menu')),
+            { x: menuBox.x + menuBox.width / 2, y: menuBox.y + menuBox.height / 2 },
+          ),
+        )
+        .toBe(true);
+    }
+
+    // AI Copilot drawer (z-index: 1060) renders above app-top-nav (z-index: 150).
+    await page.locator('#header-rebecca-btn').click();
+    const aiDrawer = page.locator('.drawer.ai-drawer.open');
+    await expect(aiDrawer).toBeVisible();
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const el = document.querySelector('.drawer.ai-drawer.open');
+          if (!el) return false;
+          const rect = el.getBoundingClientRect();
+          if (rect.right > window.innerWidth + 1) return false;
+          return Boolean(document.elementFromPoint(rect.right - 24, 24)?.closest('.drawer.ai-drawer'));
+        }),
+      )
+      .toBe(true);
+  });
+});
