@@ -255,6 +255,31 @@ describe('Dashboard Backend Middleware Unit Tests', () => {
       expect(next).not.toHaveBeenCalled();
     });
 
+    it('should return 403 when duplicate admin_users records match uid and email (fail-closed)', async () => {
+      mockVerifyIdToken.mockResolvedValueOnce({
+        uid: 'admin_dup',
+        email: 'admin@example.com',
+        email_verified: true,
+      });
+      mockFirestoreGet.mockResolvedValueOnce({
+        empty: false,
+        size: 2,
+        docs: [
+          { data: () => ({ uid: 'admin_dup', role: 'ADMIN', status: 'ACTIVE' }) },
+          { data: () => ({ uid: 'admin_dup', role: 'ADMIN', status: 'ACTIVE' }) },
+        ],
+      });
+
+      const req = { method: 'GET', headers: { authorization: 'Bearer dup_token' } } as unknown as Request;
+      const res = { status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis() } as unknown as Response;
+      const next = jest.fn() as NextFunction;
+
+      await verifyAuth(req, res, next);
+      expect(res.status).toHaveBeenCalledWith(403);
+      expect(res.json).toHaveBeenCalledWith({ error: 'Forbidden: Ambiguous administrator record configuration.' });
+      expect(next).not.toHaveBeenCalled();
+    });
+
     it('should return 403 when user is not found in Firestore admin_users', async () => {
       mockVerifyIdToken.mockResolvedValueOnce({
         uid: 'unauthorized_user',

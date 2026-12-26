@@ -544,7 +544,7 @@ Stores financial donation/tipping records initiated through the official sponsor
 Tracks fulfillment lifecycle, automated X gratitude post status, and Hall of Fame credit display settings.
 Documents are indexed at the root collection level and serialized via `@rebecca/db` (`supportTransactionsConverter`).
 
-- **Document ID**: Auto-generated UID or Stripe Checkout Session ID prefix (e.g. `tx_...`).
+- **Document ID**: Deterministic non-reversible SHA-256 hash of the Stripe Checkout Session ID (`tx_<32-hex>`, via `deriveSupportTransactionId`); legacy records may use auto-generated IDs or historical prefixes.
 - **Access Pattern**:
   - `getTransactions`: Filterable by `status` and `tier`, ordered by `createdAt` DESC for Dashboard supporter ledger.
   - `getHallOfFameSupporters`: Queries `status == 'completed'`, `isBanned == false`, and `creditVisibility == 'show'` to populate the public Hall of Fame.
@@ -615,7 +615,7 @@ Synthesized by `@rebecca/memory` (`DreamingConsolidationEngine`) and orchestrate
 
 ### 4.18 Isolated Private Lounge Collections (`lounge_*`)
 
-The **Rebecca Private Lounge** enforces a strict **1 X account = 1 Private Lounge account = 1 continuous conversation session** architecture inside ten dedicated collections completely isolated from the Public X Bot (`users`, `conversation_logs`, `rag_memories`, `processed_events`, `system/persona`, `timeline_history`) and Admin Dashboard (`admin_users`), guarded in application repositories via `createUserScopedLoungeDb(collections, uid)` and `assertLoungeRecordOwnedByUid`:
+The **Rebecca Private Lounge** enforces a strict **1 X account = 1 Private Lounge account = 1 continuous conversation session** architecture inside twelve dedicated collections completely isolated from the Public X Bot (`users`, `conversation_logs`, `rag_memories`, `processed_events`, `system/persona`, `timeline_history`) and Admin Dashboard (`admin_users`), guarded in application repositories via `createUserScopedLoungeDb(collections, uid)` and `assertLoungeRecordOwnedByUid`:
 
 - **Two-Layer Cognitive Memory Architecture**:
   - *Independent Private Lounge Memory (`lounge_*`)*: Stores per-user Dreaming structured profiles (`lounge_users.coreProfile`), sliding episodic turns (`lounge_users.episodicBuffer`), vectorized episodic semantic memories (`lounge_rag_memories.embedding`), and raw turns (`lounge_messages`) completely separate from Public X.

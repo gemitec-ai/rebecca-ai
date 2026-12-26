@@ -4,6 +4,7 @@ import * as path from 'path';
 
 import { config as appConfig } from '../../config';
 import { getActivePersona } from '@rebecca/persona';
+import { isDeployedCloudRuntime } from '@rebecca/types';
 
 function getAppVersion(): string {
   if (process.env.npm_package_version) {
@@ -35,7 +36,7 @@ export class ConfigController {
    */
   getConfig = (req: Request, res: Response): void => {
     const projectId = process.env.GCP_PROJECT_ID || 'rebecca-ai-gal';
-    const isProd = process.env.NODE_ENV === 'production';
+    const isProd = isDeployedCloudRuntime(process.env);
     const activePersona = getActivePersona(appConfig.persona.activeId);
 
     const config = {

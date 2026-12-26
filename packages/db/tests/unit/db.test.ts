@@ -1,4 +1,12 @@
-import { Timestamp } from '@google-cloud/firestore';
+import {
+  type CollectionReference,
+  type Firestore,
+  type QueryDocumentSnapshot,
+  Timestamp,
+} from '@google-cloud/firestore';
+
+/** Wraps a minimal collection mock stub as a typed CollectionReference for scoped DB helper tests. */
+const asCol = <T>(mock: unknown): CollectionReference<T> => mock as CollectionReference<T>;
 import {
   COLLECTIONS,
   assertLoungeRecordOwnedByUid,
@@ -104,7 +112,7 @@ describe('@rebecca/db Unit Tests', () => {
           firstSeen: '2026-01-01T00:00:00Z',
           lastSeen: '2026-01-02T00:00:00Z',
         }),
-      } as any;
+      } as unknown as QueryDocumentSnapshot;
 
       const result = userConverter.fromFirestore(mockSnapshot);
       expect(result.id).toBe('u1');
@@ -123,7 +131,7 @@ describe('@rebecca/db Unit Tests', () => {
           last_reply_date: '2026-02-03T00:00:00Z',
           daily_reply_count: 5,
         }),
-      } as any;
+      } as unknown as QueryDocumentSnapshot;
 
       const result = userConverter.fromFirestore(mockSnapshot);
       expect(result.id).toBe('u2');
@@ -142,7 +150,7 @@ describe('@rebecca/db Unit Tests', () => {
         data: () => ({
           last_reply_date: '2026-03-01T00:00:00Z',
         }),
-      } as any;
+      } as unknown as QueryDocumentSnapshot;
 
       const result = userConverter.fromFirestore(mockSnapshot);
       expect(result.lastSeen).toBe('2026-03-01T00:00:00Z');
@@ -170,7 +178,10 @@ describe('@rebecca/db Unit Tests', () => {
         aiText: 'hi',
         timestamp: '2026-04-01T12:00:00.000Z',
       };
-      const result = conversationLogConverter.toFirestore(log as any);
+      const result = conversationLogConverter.toFirestore({
+        ...log,
+        expireAt: '',
+      });
       expect(result.expireAt).toBeNull();
     });
 
@@ -184,7 +195,7 @@ describe('@rebecca/db Unit Tests', () => {
           timestamp: '2026-04-01T12:00:00.000Z',
           expireAt: Timestamp.fromDate(d),
         }),
-      } as any;
+      } as unknown as QueryDocumentSnapshot;
 
       const result = conversationLogConverter.fromFirestore(mockSnapshot);
       expect(result.expireAt).toBe(d.toISOString());
@@ -197,7 +208,7 @@ describe('@rebecca/db Unit Tests', () => {
           userId: 'u1',
           expireAt: d,
         }),
-      } as any;
+      } as unknown as QueryDocumentSnapshot;
       expect(conversationLogConverter.fromFirestore(mockSnapshot1).expireAt).toBe(d.toISOString());
 
       const mockSnapshot2 = {
@@ -205,7 +216,7 @@ describe('@rebecca/db Unit Tests', () => {
           userId: 'u1',
           expireAt: 'already-iso',
         }),
-      } as any;
+      } as unknown as QueryDocumentSnapshot;
       expect(conversationLogConverter.fromFirestore(mockSnapshot2).expireAt).toBe('already-iso');
 
       const mockSnapshot3 = {
@@ -213,7 +224,7 @@ describe('@rebecca/db Unit Tests', () => {
           userId: 'u1',
           expireAt: null,
         }),
-      } as any;
+      } as unknown as QueryDocumentSnapshot;
       expect(conversationLogConverter.fromFirestore(mockSnapshot3).expireAt).toBe('');
     });
   });
@@ -278,7 +289,7 @@ describe('@rebecca/db Unit Tests', () => {
           newsEmbedding: [0.1, 0.2],
           thought: '実は私も気になる話題ね',
         }),
-      } as any;
+      } as unknown as QueryDocumentSnapshot;
 
       const post = timelinePostConverter.fromFirestore(mockSnapshot);
       expect(post.mediaUrls).toEqual(['https://image.png']);
@@ -293,7 +304,7 @@ describe('@rebecca/db Unit Tests', () => {
     it('fromFirestore should fallback gracefully for missing fields', () => {
       const mockSnapshot = {
         data: () => ({}),
-      } as any;
+      } as unknown as QueryDocumentSnapshot;
 
       const post = timelinePostConverter.fromFirestore(mockSnapshot);
       expect(post.text).toBe('');
@@ -317,7 +328,7 @@ describe('@rebecca/db Unit Tests', () => {
 
       const mockSnapshot = {
         data: () => memory,
-      } as any;
+      } as unknown as QueryDocumentSnapshot;
       expect(ragMemoryConverter.fromFirestore(mockSnapshot)).toEqual(memory);
     });
   });
@@ -354,7 +365,7 @@ describe('@rebecca/db Unit Tests', () => {
           lastUsedAt: Timestamp.fromDate(d),
           status: AssetStatus.SUCCESS,
         }),
-      } as any;
+      } as unknown as QueryDocumentSnapshot;
 
       const img = imageDocConverter.fromFirestore(mockSnapshot);
       expect(img.lastUsedAt).toBe(d.toISOString());
@@ -368,7 +379,7 @@ describe('@rebecca/db Unit Tests', () => {
           embedding: [0.1],
           createdAt: Timestamp.fromDate(d),
         }),
-      } as any);
+      } as unknown as QueryDocumentSnapshot);
       expect(withCreatedAt.createdAt).toBe(d.toISOString());
     });
   });
@@ -384,18 +395,18 @@ describe('@rebecca/db Unit Tests', () => {
       };
       const raw = adminUserConverter.toFirestore(admin);
       expect(raw['createdAt']).toBeInstanceOf(Timestamp);
-      expect(adminUserConverter.fromFirestore({ id: 'adm_1', data: () => raw } as any)).toEqual(admin);
+      expect(adminUserConverter.fromFirestore({ id: 'adm_1', data: () => raw } as unknown as QueryDocumentSnapshot)).toEqual(admin);
       expect(
         adminUserConverter.fromFirestore({
           id: 'adm_fallback_uid',
           data: () => ({ email: 'a@example.com', role: 'ADMIN', status: 'REVOKED', createdAt: '2026-11-22T12:00:00.000Z' }),
-        } as any).uid,
+        } as unknown as QueryDocumentSnapshot).uid,
       ).toBe('adm_fallback_uid');
       expect(() =>
         adminUserConverter.fromFirestore({
           id: 'bad_role',
           data: () => ({ email: 'a@example.com', role: 'USER', status: 'ACTIVE', createdAt: '2026-11-22T12:00:00.000Z' }),
-        } as any),
+        } as unknown as QueryDocumentSnapshot),
       ).toThrow(/Invalid enum value "USER" for "role"/);
     });
   });
@@ -404,11 +415,11 @@ describe('@rebecca/db Unit Tests', () => {
     it('processedFollowerConverter should convert data correctly', () => {
       const follower: ProcessedFollower = { userId: 'f1', timestamp: '2026-04-01T00:00:00Z', listStatus: 'ADDED' };
       expect(processedFollowerConverter.toFirestore(follower)).toEqual(follower);
-      expect(processedFollowerConverter.fromFirestore({ data: () => follower } as any)).toEqual(follower);
+      expect(processedFollowerConverter.fromFirestore({ data: () => follower } as unknown as QueryDocumentSnapshot)).toEqual(follower);
 
       const skippedFollower: ProcessedFollower = { userId: 'f2', timestamp: '2026-01-01T00:00:00Z', listStatus: 'SKIPPED' };
       expect(processedFollowerConverter.toFirestore(skippedFollower)).toEqual(skippedFollower);
-      expect(processedFollowerConverter.fromFirestore({ data: () => skippedFollower } as any)).toEqual(skippedFollower);
+      expect(processedFollowerConverter.fromFirestore({ data: () => skippedFollower } as unknown as QueryDocumentSnapshot)).toEqual(skippedFollower);
     });
 
     it('listInteractionConverter should convert lastInteractionAt correctly', () => {
@@ -418,7 +429,7 @@ describe('@rebecca/db Unit Tests', () => {
 
       const mockSnapshot = {
         data: () => ({ userId: 'u1', lastInteractionAt: Timestamp.fromDate(new Date('2026-04-01T00:00:00Z')) }),
-      } as any;
+      } as unknown as QueryDocumentSnapshot;
       expect(listInteractionConverter.fromFirestore(mockSnapshot).lastInteractionAt).toBe('2026-04-01T00:00:00.000Z');
     });
   });
@@ -426,10 +437,10 @@ describe('@rebecca/db Unit Tests', () => {
   describe('pass-through converters', () => {
     it('rateLimitConverter, personaConverter, xApiStateConverter should passthrough data', () => {
       const raw = { foo: 'bar', count: 1 };
-      expect(rateLimitConverter.toFirestore(raw as any)).toEqual(raw);
-      expect(rateLimitConverter.fromFirestore({ data: () => raw } as any)).toEqual(raw);
-      expect(personaConverter.toFirestore(raw as any)).toEqual(raw);
-      expect(xApiStateConverter.toFirestore(raw as any)).toEqual(raw);
+      expect(rateLimitConverter.toFirestore(raw)).toEqual(raw);
+      expect(rateLimitConverter.fromFirestore({ data: () => raw } as unknown as QueryDocumentSnapshot)).toEqual(raw);
+      expect(personaConverter.toFirestore(raw as unknown as Parameters<typeof personaConverter.toFirestore>[0])).toEqual(raw);
+      expect(xApiStateConverter.toFirestore(raw as unknown as Parameters<typeof xApiStateConverter.toFirestore>[0])).toEqual(raw);
     });
   });
 
@@ -508,7 +519,7 @@ describe('@rebecca/db Unit Tests', () => {
           createdAt: '2026-06-01T00:00:00.000Z',
           updatedAt: '2026-06-01T00:00:00.000Z',
         }),
-      } as any;
+      } as unknown as QueryDocumentSnapshot;
 
       const campaign = campaignDocConverter.fromFirestore(mockSnapshot);
       expect(campaign.id).toBe('camp_12345');
@@ -589,7 +600,7 @@ describe('@rebecca/db Unit Tests', () => {
           title: 'Minimal Campaign',
           // missing startDate, endDate, status
         }),
-      } as any;
+      } as unknown as QueryDocumentSnapshot;
 
       expect(() => campaignDocConverter.fromFirestore(mockCorruptedSnapshot)).toThrow(
         'Corrupted Campaign document [camp_empty]: missing required root fields',
@@ -611,7 +622,7 @@ describe('@rebecca/db Unit Tests', () => {
             },
           ],
         }),
-      } as any;
+      } as unknown as QueryDocumentSnapshot;
 
       expect(() => campaignDocConverter.fromFirestore(mockSnapshot)).toThrow(
         'Corrupted CampaignSlot at index 0 in document [camp_invalid_slot]: missing required slot fields',
@@ -628,7 +639,7 @@ describe('@rebecca/db Unit Tests', () => {
           status: 'draft',
           slots: null,
         }),
-      } as any;
+      } as unknown as QueryDocumentSnapshot;
 
       expect(() => campaignDocConverter.fromFirestore(mockSnapshot)).toThrow(
         'Corrupted Campaign document [camp_no_slots]: slots must be an array.',
@@ -640,7 +651,7 @@ describe('@rebecca/db Unit Tests', () => {
     it('should return typed collection references bound to converters', () => {
       const mockWithConverter = jest.fn().mockImplementation((c) => ({ converter: c }));
       const mockCollection = jest.fn().mockReturnValue({ withConverter: mockWithConverter });
-      const mockDb = { collection: mockCollection } as any;
+      const mockDb = { collection: mockCollection } as unknown as Firestore;
 
       const collections = getCollections(mockDb);
 
@@ -733,7 +744,7 @@ describe('@rebecca/db Unit Tests', () => {
       const roundTrip = loungeUserConverter.fromFirestore({
         id: 'uid_lounge_001',
         data: () => raw,
-      } as any);
+      } as unknown as QueryDocumentSnapshot);
       expect(roundTrip).toEqual(user);
 
       const userWithDreamingMemory: LoungeUserDoc = {
@@ -757,42 +768,42 @@ describe('@rebecca/db Unit Tests', () => {
       const rawDream = loungeUserConverter.toFirestore(userWithDreamingMemory);
       expect(rawDream['lastDreamedAt']).toBeInstanceOf(Timestamp);
       expect(
-        loungeUserConverter.fromFirestore({ id: 'uid_lounge_001', data: () => rawDream } as any),
+        loungeUserConverter.fromFirestore({ id: 'uid_lounge_001', data: () => rawDream } as unknown as QueryDocumentSnapshot),
       ).toEqual(userWithDreamingMemory);
 
       expect(() =>
         loungeUserConverter.fromFirestore({
           id: 'bad_core',
           data: () => ({ ...raw, coreProfile: ['not-object'] }),
-        } as any),
+        } as unknown as QueryDocumentSnapshot),
       ).toThrow(/Invalid non-object field "coreProfile"/);
 
       expect(() =>
         loungeUserConverter.fromFirestore({
           id: 'bad_buf',
           data: () => ({ ...raw, episodicBuffer: 'not-array' }),
-        } as any),
+        } as unknown as QueryDocumentSnapshot),
       ).toThrow(/Invalid non-array field "episodicBuffer"/);
 
       expect(() =>
         loungeUserConverter.fromFirestore({
           id: 'bad_buf_null',
           data: () => ({ ...raw, episodicBuffer: [null] }),
-        } as any),
+        } as unknown as QueryDocumentSnapshot),
       ).toThrow(/Corrupted episodicBuffer entry at index 0/);
 
       expect(() =>
         loungeUserConverter.fromFirestore({
           id: 'bad_buf_role',
           data: () => ({ ...raw, episodicBuffer: [{ role: 'admin', content: 'hi' }] }),
-        } as any),
+        } as unknown as QueryDocumentSnapshot),
       ).toThrow(/Corrupted episodicBuffer entry at index 0/);
 
       expect(() =>
         loungeUserConverter.toFirestore({ ...user, createdAt: 'not-a-date' }),
       ).toThrow(/Invalid ISO 8601 datetime string/);
       expect(() =>
-        loungeUserConverter.fromFirestore({ id: 'bad', data: () => ({ xHandle: '@x' }) } as any),
+        loungeUserConverter.fromFirestore({ id: 'bad', data: () => ({ xHandle: '@x' }) } as unknown as QueryDocumentSnapshot),
       ).toThrow(/Invalid or missing string field "xUserId"/);
       expect(() =>
         loungeUserConverter.fromFirestore({
@@ -801,14 +812,14 @@ describe('@rebecca/db Unit Tests', () => {
             ...raw,
             disclaimerConsent: null,
           }),
-        } as any),
+        } as unknown as QueryDocumentSnapshot),
       ).toThrow(/Missing "disclaimerConsent" object/);
 
       expect(() =>
         loungeUserConverter.fromFirestore({
           id: 'uid_bad_avatar',
           data: () => ({ ...raw, avatarUrl: null }),
-        } as any),
+        } as unknown as QueryDocumentSnapshot),
       ).toThrow(/Invalid non-string field "avatarUrl"/);
 
       expect(() =>
@@ -821,21 +832,21 @@ describe('@rebecca/db Unit Tests', () => {
               agreedToGeminiTrainingUsage: 'false',
             },
           }),
-        } as any),
+        } as unknown as QueryDocumentSnapshot),
       ).toThrow(/Invalid or missing boolean field "disclaimerConsent.agreedToGeminiTrainingUsage"/);
 
       expect(() =>
         loungeUserConverter.fromFirestore({
           id: 'uid_bad_status',
           data: () => ({ ...raw, status: 'UNKNOWN_STATUS' }),
-        } as any),
+        } as unknown as QueryDocumentSnapshot),
       ).toThrow(/Invalid enum value "UNKNOWN_STATUS" for "status"/);
 
       expect(() =>
         loungeUserConverter.fromFirestore({
           id: 'uid_bad_lang',
           data: () => ({ ...raw, language: 'fr' }),
-        } as any),
+        } as unknown as QueryDocumentSnapshot),
       ).toThrow(/Invalid enum value "fr" for "language"/);
 
       const incompleteUserRaw = { ...raw };
@@ -844,7 +855,7 @@ describe('@rebecca/db Unit Tests', () => {
         loungeUserConverter.fromFirestore({
           id: 'uid_missing_onboarding',
           data: () => incompleteUserRaw,
-        } as any),
+        } as unknown as QueryDocumentSnapshot),
       ).toThrow(/Invalid or missing boolean field "onboardingCompleted"/);
 
       const missingLangRaw = { ...raw };
@@ -853,7 +864,7 @@ describe('@rebecca/db Unit Tests', () => {
         loungeUserConverter.fromFirestore({
           id: 'uid_missing_lang',
           data: () => missingLangRaw,
-        } as any),
+        } as unknown as QueryDocumentSnapshot),
       ).toThrow(/Invalid or missing string field "language"/);
 
       expect(() =>
@@ -863,14 +874,14 @@ describe('@rebecca/db Unit Tests', () => {
             ...raw,
             disclaimerConsent: { ...raw['disclaimerConsent'], disclaimerVersion: '1' },
           }),
-        } as any),
+        } as unknown as QueryDocumentSnapshot),
       ).toThrow(/Invalid positive integer field "disclaimerConsent.disclaimerVersion"/);
 
       expect(() =>
         loungeUserConverter.fromFirestore({
           id: 'uid_bad_iso',
           data: () => ({ ...raw, lastLoginAt: 'not-a-valid-date' }),
-        } as any),
+        } as unknown as QueryDocumentSnapshot),
       ).toThrow(/Invalid or missing datetime field "lastLoginAt"/);
     });
 
@@ -896,7 +907,7 @@ describe('@rebecca/db Unit Tests', () => {
       const rawWithoutStripe = loungeSubscriptionConverter.toFirestore(baseSub);
       expect('stripeCustomerId' in rawWithoutStripe).toBe(false);
       expect(
-        loungeSubscriptionConverter.fromFirestore({ id: 'uid_lounge_001', data: () => rawWithoutStripe } as any),
+        loungeSubscriptionConverter.fromFirestore({ id: 'uid_lounge_001', data: () => rawWithoutStripe } as unknown as QueryDocumentSnapshot),
       ).toEqual(baseSub);
 
       const withStripe: LoungeSubscriptionDoc = {
@@ -915,7 +926,7 @@ describe('@rebecca/db Unit Tests', () => {
       const parsedWithStripe = loungeSubscriptionConverter.fromFirestore({
         id: 'uid_lounge_001',
         data: () => rawWithStripe,
-      } as any);
+      } as unknown as QueryDocumentSnapshot);
       expect(parsedWithStripe).toEqual(withStripe);
 
       const publicProjection = toPublicLoungeSubscription(parsedWithStripe);
@@ -938,7 +949,7 @@ describe('@rebecca/db Unit Tests', () => {
             currentPeriodEnd: '2026-12-22T12:00:00.000Z',
             updatedAt: '2026-11-22T12:05:00.000Z',
           }),
-        } as any),
+        } as unknown as QueryDocumentSnapshot),
       ).toThrow(/Invalid enum value "SUPPORTER" for "tier"/);
 
       const missingQuotaFieldRaw = { ...rawWithoutStripe };
@@ -947,14 +958,14 @@ describe('@rebecca/db Unit Tests', () => {
         loungeSubscriptionConverter.fromFirestore({
           id: 'uid_missing_trial_flag',
           data: () => missingQuotaFieldRaw,
-        } as any),
+        } as unknown as QueryDocumentSnapshot),
       ).toThrow(/Invalid or missing boolean field "trialTicketUsed"/);
 
       expect(() =>
         loungeSubscriptionConverter.fromFirestore({
           id: 'bad',
           data: () => ({ ...rawWithoutStripe, dailyTurnQuota: '30' }),
-        } as any),
+        } as unknown as QueryDocumentSnapshot),
       ).toThrow(/Invalid or missing numeric field "dailyTurnQuota"/);
     });
 
@@ -974,7 +985,7 @@ describe('@rebecca/db Unit Tests', () => {
       const rawSession = loungeSessionConverter.toFirestore(session);
       expect(rawSession['archivedAt']).toBeInstanceOf(Timestamp);
       expect(
-        loungeSessionConverter.fromFirestore({ id: 'sess_001', data: () => rawSession } as any),
+        loungeSessionConverter.fromFirestore({ id: 'sess_001', data: () => rawSession } as unknown as QueryDocumentSnapshot),
       ).toEqual(session);
 
       const message: LoungeMessageDoc = {
@@ -995,7 +1006,7 @@ describe('@rebecca/db Unit Tests', () => {
       const roundTripMessage = loungeMessageConverter.fromFirestore({
         id: 'msg_001',
         data: () => rawMsg,
-      } as any);
+      } as unknown as QueryDocumentSnapshot);
       expect(roundTripMessage).toEqual(message);
       const publicMsg = toPublicLoungeMessage(roundTripMessage);
       expect('thought' in publicMsg).toBe(false);
@@ -1019,7 +1030,7 @@ describe('@rebecca/db Unit Tests', () => {
       expect('attachmentSummary' in rawMinimalMsg).toBe(false);
       expect('imageCaption' in rawMinimalMsg).toBe(false);
       expect(
-        loungeMessageConverter.fromFirestore({ id: 'msg_002', data: () => rawMinimalMsg } as any),
+        loungeMessageConverter.fromFirestore({ id: 'msg_002', data: () => rawMinimalMsg } as unknown as QueryDocumentSnapshot),
       ).toEqual(minimalMsg);
 
       const attachedUserMsg: LoungeMessageDoc = {
@@ -1038,7 +1049,7 @@ describe('@rebecca/db Unit Tests', () => {
       const roundTripAttached = loungeMessageConverter.fromFirestore({
         id: 'msg_003',
         data: () => rawAttachedMsg,
-      } as any);
+      } as unknown as QueryDocumentSnapshot);
       expect(roundTripAttached).toEqual(attachedUserMsg);
       const publicAttachedMsg = toPublicLoungeMessage(roundTripAttached);
       expect(publicAttachedMsg.attachmentId).toBe('att_001');
@@ -1089,19 +1100,19 @@ describe('@rebecca/db Unit Tests', () => {
         loungeAttachmentConverter.fromFirestore({
           id: 'att_001',
           data: () => rawAttachment,
-        } as any),
+        } as unknown as QueryDocumentSnapshot),
       ).toEqual(attachmentDoc);
       expect(() =>
         loungeAttachmentConverter.fromFirestore({
           id: 'att_bad_mime',
           data: () => ({ ...rawAttachment, mimeType: 'image/svg+xml' }),
-        } as any),
+        } as unknown as QueryDocumentSnapshot),
       ).toThrow(/mimeType/);
       expect(() =>
         loungeAttachmentConverter.fromFirestore({
           id: 'att_bad_width',
           data: () => ({ ...rawAttachment, width: 0 }),
-        } as any),
+        } as unknown as QueryDocumentSnapshot),
       ).toThrow(/width/);
 
       const rag: LoungeRagMemoryDoc = {
@@ -1117,7 +1128,7 @@ describe('@rebecca/db Unit Tests', () => {
       const rawRag = loungeRagMemoryConverter.toFirestore(rag);
       expect(typeof (rawRag['embedding'] as { toArray?: unknown }).toArray).toBe('function');
       expect(
-        loungeRagMemoryConverter.fromFirestore({ id: 'mem_001', data: () => rawRag } as any),
+        loungeRagMemoryConverter.fromFirestore({ id: 'mem_001', data: () => rawRag } as unknown as QueryDocumentSnapshot),
       ).toEqual(rag);
       const emptyRagRaw = loungeRagMemoryConverter.toFirestore({ ...rag, embedding: [] });
       expect(emptyRagRaw['embedding']).toEqual([]);
@@ -1127,25 +1138,25 @@ describe('@rebecca/db Unit Tests', () => {
         loungeRagMemoryConverter.fromFirestore({
           id: 'mem_vec',
           data: () => ({ ...rawRag, embedding: { toArray: () => [0.5, 0.25] } }),
-        } as any).embedding,
+        } as unknown as QueryDocumentSnapshot).embedding,
       ).toEqual([0.5, 0.25]);
       expect(
         loungeRagMemoryConverter.fromFirestore({
           id: 'mem_legacy',
           data: () => ({ ...rawRag, embedding: undefined }),
-        } as any).embedding,
+        } as unknown as QueryDocumentSnapshot).embedding,
       ).toEqual([]);
       expect(() =>
         loungeRagMemoryConverter.fromFirestore({
           id: 'mem_bad_vec',
           data: () => ({ ...rawRag, embedding: 'invalid' }),
-        } as any),
+        } as unknown as QueryDocumentSnapshot),
       ).toThrow(/Invalid non-array field "embedding"/);
       expect(() =>
         loungeRagMemoryConverter.fromFirestore({
           id: 'mem_nan_vec',
           data: () => ({ ...rawRag, embedding: [Number.NaN] }),
-        } as any),
+        } as unknown as QueryDocumentSnapshot),
       ).toThrow(/Invalid non-numeric embedding element/);
 
       const galleryItem: LoungeGalleryItemDoc = {
@@ -1163,14 +1174,14 @@ describe('@rebecca/db Unit Tests', () => {
         loungeGalleryConverter.fromFirestore({
           id: 'uid_lounge_001_img_asset_01',
           data: () => rawGallery,
-        } as any),
+        } as unknown as QueryDocumentSnapshot),
       ).toEqual(galleryItem);
 
       expect(() =>
         loungeRagMemoryConverter.fromFirestore({
           id: 'bad',
           data: () => ({ ...rawRag, updatedAt: null }),
-        } as any),
+        } as unknown as QueryDocumentSnapshot),
       ).toThrow(/Invalid or missing datetime field "updatedAt"/);
 
       const minimalSession: LoungeSessionDoc = {
@@ -1190,7 +1201,7 @@ describe('@rebecca/db Unit Tests', () => {
         loungeSessionConverter.fromFirestore({
           id: 'sess_bad_preview',
           data: () => ({ ...rawMinSession, lastMessagePreview: 123 }),
-        } as any),
+        } as unknown as QueryDocumentSnapshot),
       ).toThrow(/Invalid non-string field "lastMessagePreview"/);
 
       const lockedGallery: LoungeGalleryItemDoc = {
@@ -1207,21 +1218,21 @@ describe('@rebecca/db Unit Tests', () => {
         loungeGalleryConverter.fromFirestore({
           id: 'uid_lounge_001_img_asset_02',
           data: () => rawLocked,
-        } as any),
+        } as unknown as QueryDocumentSnapshot),
       ).toEqual(lockedGallery);
 
       expect(() =>
         loungeGalleryConverter.fromFirestore({
           id: 'uid_bad_unlock',
           data: () => ({ ...rawLocked, unlocked: 'false' }),
-        } as any),
+        } as unknown as QueryDocumentSnapshot),
       ).toThrow(/Invalid or missing boolean field "unlocked"/);
 
       expect(() =>
         loungeMessageConverter.fromFirestore({
           id: 'msg_bad_content',
           data: () => ({ ...rawMinimalMsg, content: 99, tokenUsage: null }),
-        } as any),
+        } as unknown as QueryDocumentSnapshot),
       ).toThrow(/Invalid non-string field "content"/);
 
       // Strict optional field type rejection prevents silently ignoring corrupted data
@@ -1249,28 +1260,28 @@ describe('@rebecca/db Unit Tests', () => {
             }),
             stripeCustomerId: 12345,
           }),
-        } as any),
+        } as unknown as QueryDocumentSnapshot),
       ).toThrow(/Invalid non-string optional field "stripeCustomerId"/);
 
       expect(() =>
         loungeMessageConverter.fromFirestore({
           id: 'msg_bad_usage',
           data: () => ({ ...rawMinimalMsg, tokenUsage: ['corrupt'] }),
-        } as any),
+        } as unknown as QueryDocumentSnapshot),
       ).toThrow(/Invalid non-object field "tokenUsage"/);
 
       expect(() =>
         loungeMessageConverter.fromFirestore({
           id: 'msg_bad_asset',
           data: () => ({ ...rawMinimalMsg, imageAssetId: 777 }),
-        } as any),
+        } as unknown as QueryDocumentSnapshot),
       ).toThrow(/Invalid non-string optional field "imageAssetId"/);
 
       expect(() =>
         loungeGalleryConverter.fromFirestore({
           id: 'gal_bad_source',
           data: () => ({ ...rawLocked, sourceSessionId: { nested: true } }),
-        } as any),
+        } as unknown as QueryDocumentSnapshot),
       ).toThrow(/Invalid non-string optional field "sourceSessionId"/);
 
       // Isolated lounge_processed_events idempotency serialization
@@ -1286,7 +1297,7 @@ describe('@rebecca/db Unit Tests', () => {
         loungeProcessedEventConverter.fromFirestore({
           id: 'evt_test_001',
           data: () => rawEvt,
-        } as any),
+        } as unknown as QueryDocumentSnapshot),
       ).toEqual(processedEvent);
       const minimalEvt: LoungeProcessedEventDoc = {
         eventId: 'evt_test_002',
@@ -1299,7 +1310,7 @@ describe('@rebecca/db Unit Tests', () => {
         loungeProcessedEventConverter.fromFirestore({
           id: 'evt_test_002',
           data: () => rawMinEvt,
-        } as any),
+        } as unknown as QueryDocumentSnapshot),
       ).toEqual(minimalEvt);
 
       expect(COLLECTIONS.LOUNGE_PROCESSED_EVENTS).not.toBe(COLLECTIONS.PROCESSED_EVENTS);
@@ -1307,13 +1318,13 @@ describe('@rebecca/db Unit Tests', () => {
         loungeProcessedEventConverter.fromFirestore({
           id: 'evt_bad_uid',
           data: () => ({ ...rawMinEvt, uid: 12345 }),
-        } as any),
+        } as unknown as QueryDocumentSnapshot),
       ).toThrow(/Invalid non-string optional field "uid"/);
       expect(() =>
         loungeProcessedEventConverter.fromFirestore({
           id: 'evt_bad_ts',
           data: () => ({ ...rawMinEvt, processedAt: 12345 }),
-        } as any),
+        } as unknown as QueryDocumentSnapshot),
       ).toThrow(/Invalid or missing datetime field "processedAt"/);
 
       const ttlEvent: LoungeProcessedEventDoc = {
@@ -1330,7 +1341,7 @@ describe('@rebecca/db Unit Tests', () => {
         loungeProcessedEventConverter.fromFirestore({
           id: 'evt_ttl_001',
           data: () => rawTtlEvt,
-        } as any),
+        } as unknown as QueryDocumentSnapshot),
       ).toEqual(ttlEvent);
     });
 
@@ -1355,7 +1366,7 @@ describe('@rebecca/db Unit Tests', () => {
       const parsedLot = loungeCreditLotConverter.fromFirestore({
         id: 'cs_test_001',
         data: () => rawLot,
-      } as any);
+      } as unknown as QueryDocumentSnapshot);
       expect(parsedLot).toEqual(lot);
       const publicLot = toPublicLoungeCreditLot(parsedLot);
       expect('stripePaymentIntentId' in publicLot).toBe(false);
@@ -1364,7 +1375,7 @@ describe('@rebecca/db Unit Tests', () => {
         loungeCreditLotConverter.fromFirestore({
           id: 'lot_bad_neg',
           data: () => ({ ...rawLot, remainingTurns: -1 }),
-        } as any),
+        } as unknown as QueryDocumentSnapshot),
       ).toThrow(/Invalid non-negative integer field "remainingTurns"/);
 
       const ledger: LoungeQuotaLedgerDoc = {
@@ -1385,7 +1396,7 @@ describe('@rebecca/db Unit Tests', () => {
         loungeQuotaLedgerConverter.fromFirestore({
           id: 'ledger_001',
           data: () => rawLedger,
-        } as any),
+        } as unknown as QueryDocumentSnapshot),
       ).toEqual(ledger);
 
       const grant: LoungeTrialGrantDoc = {
@@ -1402,7 +1413,7 @@ describe('@rebecca/db Unit Tests', () => {
         loungeTrialGrantConverter.fromFirestore({
           id: 'hmac_digest_v1',
           data: () => rawGrant,
-        } as any),
+        } as unknown as QueryDocumentSnapshot),
       ).toEqual(grant);
 
       expect(() =>
@@ -1416,7 +1427,7 @@ describe('@rebecca/db Unit Tests', () => {
         loungeTrialGrantConverter.fromFirestore({
           id: 'hmac_leak',
           data: () => ({ ...rawGrant, stripeSessionId: 'cs_leak' }),
-        } as any),
+        } as unknown as QueryDocumentSnapshot),
       ).toThrow(/Forbidden PII field "stripeSessionId"/);
     });
 
@@ -1437,7 +1448,7 @@ describe('@rebecca/db Unit Tests', () => {
       const parsed = loungeSystemCounterConverter.fromFirestore({
         id: 'daily_signups_2026-12-26',
         data: () => rawCounter,
-      } as any);
+      } as unknown as QueryDocumentSnapshot);
       expect(parsed).toEqual(counter);
 
       expect(() =>
@@ -1458,35 +1469,35 @@ describe('@rebecca/db Unit Tests', () => {
         loungeSystemCounterConverter.fromFirestore({
           id: 'daily_signups_bad',
           data: () => ({ ...rawCounter, count: 1.5 }),
-        } as any),
+        } as unknown as QueryDocumentSnapshot),
       ).toThrow(/Invalid non-negative integer field "count"/);
 
       expect(() =>
         loungeSystemCounterConverter.fromFirestore({
           id: 'daily_signups_bad_date',
           data: () => ({ ...rawCounter, dateUtc: 'not-a-date' }),
-        } as any),
+        } as unknown as QueryDocumentSnapshot),
       ).toThrow(/Invalid or missing "dateUtc"/);
 
       expect(() =>
         loungeSystemCounterConverter.fromFirestore({
           id: 'daily_signups_impossible_date',
           data: () => ({ ...rawCounter, dateUtc: '2026-02-31' }),
-        } as any),
+        } as unknown as QueryDocumentSnapshot),
       ).toThrow(/Invalid or missing "dateUtc"/);
 
       expect(() =>
         loungeSystemCounterConverter.fromFirestore({
           id: 'daily_signups_no_updated',
           data: () => ({ ...rawCounter, updatedAt: undefined }),
-        } as any),
+        } as unknown as QueryDocumentSnapshot),
       ).toThrow(/Invalid or missing datetime field "updatedAt"/);
 
       expect(() =>
         loungeSystemCounterConverter.fromFirestore({
           id: 'daily_signups_no_expire',
           data: () => ({ ...rawCounter, expireAt: undefined }),
-        } as any),
+        } as unknown as QueryDocumentSnapshot),
       ).toThrow(/Invalid or missing datetime field "expireAt"/);
     });
 
@@ -1494,14 +1505,14 @@ describe('@rebecca/db Unit Tests', () => {
       const mockWhere = jest.fn().mockReturnValue({ scoped: true });
       const mockDoc = jest.fn((id: string) => ({ docId: id }));
       const scopedCollections = {
-        loungeUsers: { doc: mockDoc } as any,
-        loungeSubscriptions: { doc: mockDoc } as any,
-        loungeSessions: { doc: mockDoc } as any,
-        loungeMessages: { where: mockWhere } as any,
-        loungeRagMemories: { where: mockWhere } as any,
-        loungeGallery: { doc: mockDoc, where: mockWhere } as any,
-        loungeCreditLots: { doc: mockDoc, where: mockWhere } as any,
-        loungeQuotaLedger: { where: mockWhere } as any,
+        loungeUsers: asCol<LoungeUserDoc>({ doc: mockDoc }),
+        loungeSubscriptions: asCol<LoungeSubscriptionDoc>({ doc: mockDoc }),
+        loungeSessions: asCol<LoungeSessionDoc>({ doc: mockDoc }),
+        loungeMessages: asCol<LoungeMessageDoc>({ where: mockWhere }),
+        loungeRagMemories: asCol<LoungeRagMemoryDoc>({ where: mockWhere }),
+        loungeGallery: asCol<LoungeGalleryItemDoc>({ doc: mockDoc, where: mockWhere }),
+        loungeCreditLots: asCol<LoungeCreditLotDoc>({ doc: mockDoc, where: mockWhere }),
+        loungeQuotaLedger: asCol<LoungeQuotaLedgerDoc>({ where: mockWhere }),
       };
 
       expect(() => createUserScopedLoungeDb(scopedCollections, '   ')).toThrow(
@@ -1550,8 +1561,8 @@ describe('@rebecca/db Unit Tests', () => {
       expect(sessionScoped.sessionDoc()).toEqual({ docId: 'uid_owner_01' });
 
       const attachmentCollections = {
-        loungeUsers: { doc: mockDoc } as any,
-        loungeAttachments: { doc: mockDoc, where: mockWhere } as any,
+        loungeUsers: asCol<LoungeUserDoc>({ doc: mockDoc }),
+        loungeAttachments: asCol<LoungeAttachmentDoc>({ doc: mockDoc, where: mockWhere }),
       };
       const attachmentScoped = createUserScopedLoungeAttachmentDb(
         attachmentCollections,

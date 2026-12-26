@@ -142,7 +142,7 @@ export interface LoungeAppDependencies {
 }
 
 /**
- * Instantiates full production/emulator dependencies backed by Firestore (`11 lounge_* collections`),
+ * Instantiates full production/emulator dependencies backed by Firestore (`12 lounge_* collections`),
  * Firebase Auth, Gemini Flash-Lite + Gemini 3 `search_web`, Stripe SDK `^23.2.0` (test-key enforced outside prod),
  * and `@rebecca/memory` Nightly Batch Dreaming.
  */

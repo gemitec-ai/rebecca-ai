@@ -9,7 +9,7 @@ Organize code strictly by responsibility:
 - **`src/routes/` (`publicRoutes.ts`, `batchRoutes.ts`, `workerRoutes.ts`)**: Express route registration and authentication/rate-limit middleware attachment only.
 - **`src/middleware/` (`batchAuth.ts`, `workerAuth.ts`, `apiRateLimiter.ts`)**:
   - `batchRoutes` and `workerRoutes` require verified Google OIDC tokens in production.
-  - `BATCH_SECRET_KEY` is strictly forced to `undefined` when `NODE_ENV === 'production'` to prevent OIDC downgrade attacks—never weaken or bypass this check.
+  - `BATCH_SECRET_KEY` is strictly forced to `undefined` whenever `isDeployedCloudRuntime` is `true` (`NODE_ENV` in `{'production', 'staging'}`, `K_SERVICE`, or non-emulated `FUNCTION_TARGET`) to prevent OIDC downgrade attacks—never weaken or bypass this check.
   - Public endpoints (`publicRoutes.ts`) must apply `apiRateLimiter` and input sanitization.
 - **`src/features/<feature>/`**: Vertical feature slices (`routes.ts` -> `controller.ts` -> `usecase.ts` -> `repository.ts`, plus `types.ts` and `index.ts`).
   - `controller.ts`: Parse HTTP inputs, enforce boundary validation, invoke use cases, and map results/errors to HTTP responses.

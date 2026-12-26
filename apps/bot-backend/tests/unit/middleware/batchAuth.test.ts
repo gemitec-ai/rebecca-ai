@@ -156,6 +156,25 @@ describe('Server-to-Server Auth & Rate Limiter Middlewares', () => {
     expect(mockRes.status).toHaveBeenCalledWith(401);
   });
 
+  it('should reject access if OIDC token omits email_verified (fail-closed)', async () => {
+    mockReq.headers = { authorization: 'Bearer valid_token' };
+    (OAuth2Client.prototype.verifyIdToken as jest.Mock) = jest.fn().mockResolvedValue({
+      getPayload: () => ({
+        iss: 'https://accounts.google.com',
+        email: 'sa@example.iam.gserviceaccount.com',
+      }),
+    });
+
+    await createBatchAuthMiddleware(authConfig)(
+      mockReq as Request,
+      mockRes as Response,
+      nextFunction,
+    );
+
+    expect(nextFunction).not.toHaveBeenCalled();
+    expect(mockRes.status).toHaveBeenCalledWith(401);
+  });
+
   it('should handle internal errors gracefully in batchAuth and workerAuth', async () => {
     Object.defineProperty(mockReq, 'headers', {
       get: () => {

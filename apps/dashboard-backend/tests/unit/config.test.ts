@@ -88,6 +88,31 @@ describe('Config Feature Unit Tests', () => {
     });
   });
 
+  it('should treat K_SERVICE or staging NODE_ENV as deployed runtime (disable emulators)', () => {
+    delete process.env.FIREBASE_WEB_API_KEY;
+    process.env.GCP_PROJECT_ID = 'test-project';
+
+    process.env.NODE_ENV = 'staging';
+    delete process.env.K_SERVICE;
+    const resStaging = { status: jest.fn().mockReturnThis(), json: jest.fn() } as unknown as Response;
+    controller.getConfig({} as Request, resStaging);
+    expect(resStaging.json).toHaveBeenCalledWith(expect.objectContaining({
+      production: true,
+      useEmulators: false,
+      firebase: expect.objectContaining({ apiKey: '' }),
+    }));
+
+    process.env.NODE_ENV = 'development';
+    process.env.K_SERVICE = 'dashboard-bff';
+    const resCloudRun = { status: jest.fn().mockReturnThis(), json: jest.fn() } as unknown as Response;
+    controller.getConfig({} as Request, resCloudRun);
+    expect(resCloudRun.json).toHaveBeenCalledWith(expect.objectContaining({
+      production: true,
+      useEmulators: false,
+      firebase: expect.objectContaining({ apiKey: '' }),
+    }));
+  });
+
   it('should export initializeConfigModule correctly', () => {
     const router = initializeConfigModule();
     expect(router).toBeDefined();
