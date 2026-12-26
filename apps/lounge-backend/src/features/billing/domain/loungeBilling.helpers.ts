@@ -44,6 +44,7 @@ export interface LoungeBillingUseCaseConfig {
   readonly loungePublicOrigin: string;
   readonly disclaimerVersion?: number;
   readonly phase2EeaEnabled: boolean;
+  readonly newPurchasesPaused?: boolean;
   readonly allowDefaultGeoFallback: boolean;
   readonly trialHmacKeyring: TrialHmacKeyring;
   readonly stripeWebhookSecret?: string;

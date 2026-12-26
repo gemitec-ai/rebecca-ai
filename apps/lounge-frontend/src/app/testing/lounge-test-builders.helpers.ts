@@ -116,6 +116,7 @@ export function createSyntheticRuntimeConfig(
     useEmulators: true,
     phase2EeaEnabled: false,
     billingEnabled: true,
+    newPurchasesPaused: false,
     contactEmail: 'support [at mark] example.com',
     legalUrls: {
       tosUrl: 'https://portal.example.com/tos',
@@ -160,6 +161,7 @@ export function createSyntheticCatalog(
     countryCode: 'JP',
     isEeaResident: false,
     phase2EeaEnabled: false,
+    newPurchasesPaused: false,
     trialEligible: true,
     subscriptionStatus: 'ACTIVE',
     products: [
@@ -170,7 +172,7 @@ export function createSyntheticCatalog(
         unitAmountMinor: 200,
         formattedPrice: '¥200',
         grantedTurns: 100,
-        validityDays: 180,
+        validityDays: 60,
         taxInclusive: true,
         promotionCodesAllowed: false,
         available: true,
@@ -183,7 +185,7 @@ export function createSyntheticCatalog(
         unitAmountMinor: 500,
         formattedPrice: '¥500',
         grantedTurns: 100,
-        validityDays: 180,
+        validityDays: 60,
         taxInclusive: true,
         promotionCodesAllowed: true,
         available: true,

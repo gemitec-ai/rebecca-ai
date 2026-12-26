@@ -288,6 +288,8 @@ export interface LoungeRuntimeConfigDto {
   phase2EeaEnabled?: boolean;
   /** True when at least one Stripe product Price ID and Stripe gateway are configured on the server. */
   billingEnabled?: boolean;
+  /** True when new paid checkouts and subscription resumes are temporarily paused by the operator. */
+  newPurchasesPaused?: boolean;
   /** Obfuscated support contact email (`[at mark]`) mirroring Portal Web `/api/v1/support/plans`, or `null` when unset. */
   contactEmail?: string | null;
   /** Public X OAuth 2.0 client identifier enabling PKCE authorization code flow when configured. */

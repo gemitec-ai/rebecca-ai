@@ -165,6 +165,11 @@ describe('LoungeAccountOptionsStore', () => {
     );
     expect(store.isLowQuotaNudge()).toBe(true);
 
+    shell.newPurchasesPaused.set(true);
+    expect(store.isLowQuotaNudge()).toBe(false);
+    shell.newPurchasesPaused.set(false);
+    expect(store.isLowQuotaNudge()).toBe(true);
+
     store.syncSubscriptionSummary(
       createSyntheticSubscription({ remainingChatTurns: 0, dailyRemainingTurns: 0 }),
     );

@@ -149,6 +149,9 @@ export function createLoungeApp(deps: LoungeAppDependencies): Express {
         ? { phase2EeaEnabled: deps.phase2EeaEnabled }
         : {}),
       ...(deps.billingEnabled !== undefined ? { billingEnabled: deps.billingEnabled } : {}),
+      ...(deps.newPurchasesPaused !== undefined
+        ? { newPurchasesPaused: deps.newPurchasesPaused }
+        : {}),
       ...(deps.contactEmail !== undefined ? { contactEmail: deps.contactEmail } : {}),
     };
     res.status(200).json(configPayload);

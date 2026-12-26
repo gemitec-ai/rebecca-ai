@@ -91,7 +91,7 @@ export class LoungeAccountOptionsStore {
   });
 
   public readonly isLowQuotaNudge = computed(() => {
-    if (this.lowQuotaNudgeDismissed()) {
+    if (this.lowQuotaNudgeDismissed() || this.shell.newPurchasesPaused()) {
       return false;
     }
     const sub = this.accountSummary()?.subscription;

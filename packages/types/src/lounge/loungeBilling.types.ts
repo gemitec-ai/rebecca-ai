@@ -31,7 +31,7 @@ export interface LoungeCreditLot {
   status: LoungeCreditLotStatus;
   /** Anchored strictly to Stripe `PaymentIntent.created` (ISO 8601), or grant time for free lots. */
   purchasedAt: string;
-  /** Expiration timestamp (`purchasedAt + 180 days`) in ISO 8601. */
+  /** Expiration timestamp (`purchasedAt + 60 days` for newly issued lots; legacy lots retain persisted timestamps) in ISO 8601. */
   expiresAt: string;
 }
 
@@ -106,7 +106,7 @@ export interface LoungeBillingProductDto {
   unitAmountMinor: number;
   formattedPrice: string;
   grantedTurns: number;
-  /** Lot validity in days (`180` for one-time tickets; `null` for daily-resetting subscription). */
+  /** Lot validity in days (`60` for newly issued one-time tickets; `null` for daily-resetting subscription). */
   validityDays: number | null;
   taxInclusive: boolean;
   promotionCodesAllowed: boolean;
@@ -117,7 +117,8 @@ export interface LoungeBillingProductDto {
     | 'COMING_SOON'
     | 'TRIAL_ALREADY_USED'
     | 'SUBSCRIPTION_ALREADY_ACTIVE'
-    | 'GEO_BLOCKED';
+    | 'GEO_BLOCKED'
+    | 'NEW_PURCHASES_PAUSED';
 }
 
 /**
@@ -129,6 +130,8 @@ export interface LoungeBillingCatalogDto {
   countryCode: string;
   isEeaResident: boolean;
   phase2EeaEnabled: boolean;
+  /** True when new paid checkouts and subscription resumes are temporarily paused by the operator. */
+  newPurchasesPaused?: boolean;
   trialEligible: boolean;
   subscriptionStatus: LoungeSubscriptionStatus;
   products: LoungeBillingProductDto[];

@@ -137,6 +137,9 @@ export class HttpLoungeConfigAdapter extends LoungeConfigPort {
       ...(typeof parsed.billingEnabled === 'boolean'
         ? { billingEnabled: parsed.billingEnabled }
         : {}),
+      ...(typeof parsed.newPurchasesPaused === 'boolean'
+        ? { newPurchasesPaused: parsed.newPurchasesPaused }
+        : {}),
       ...(typeof parsed.contactEmail === 'string' || parsed.contactEmail === null
         ? { contactEmail: parsed.contactEmail }
         : {}),

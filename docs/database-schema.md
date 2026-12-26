@@ -765,7 +765,7 @@ Document ID = Stripe Checkout Session ID (`cs_...`) or `welcome_{uid}`. FIFO cre
 | `status` | `'ACTIVE' \| 'EXHAUSTED' \| 'EXPIRED' \| 'REVOKED'` | Lot consumption or revocation lifecycle state. |
 | `stripePaymentIntentId` | `string \| undefined` | Server-only Stripe PaymentIntent ID (`pi_...`) used for refund/dispute attribution. |
 | `purchasedAt` | `Timestamp` (ISO 8601) | Anchored strictly to Stripe `PaymentIntent.created` (or welcome grant timestamp). |
-| `expiresAt` | `Timestamp` (ISO 8601) | 180-day statutory/operational validity deadline (`purchasedAt + 180 days`). |
+| `expiresAt` | `Timestamp` (ISO 8601) | 60-day operational validity deadline for newly issued lots (`purchasedAt + 60 days`; legacy lots retain persisted timestamps). |
 
 #### `lounge_quota_ledger` (`COLLECTIONS.LOUNGE_QUOTA_LEDGER`)
 Document ID = UUID. Operational 180-day TTL audit trail capturing every quota reservation, compensation refund, daily reset, and ticket grant. Composite index: `uid ASC, createdAt DESC`.
