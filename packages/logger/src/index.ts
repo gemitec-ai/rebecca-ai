@@ -10,10 +10,34 @@ const SENSITIVE_LOG_KEY_PATTERNS: readonly RegExp[] = [
   /^headers$/i,
   /^config$/i,
   /stripe-signature/i,
+  /email(?!_?verified)/i,
+  /phone/i,
 ];
 
-function isSensitiveLogKey(key: string): boolean {
+/**
+ * Explicit allowlist of numeric LLM token-usage telemetry keys exempted from the `/token/i`
+ * redaction pattern so operational metrics remain observable without exposing credentials.
+ */
+const SAFE_NUMERIC_METRIC_KEY_PATTERNS: readonly RegExp[] = [
+  /^(prompt|candidates|total|thoughts|cachedContent)TokenCount$/i,
+  /^(maxOutput|input|output|total)Tokens$/i,
+];
+
+function isSensitiveLogKey(key: string, value: unknown): boolean {
+  if (
+    typeof value === 'number' &&
+    SAFE_NUMERIC_METRIC_KEY_PATTERNS.some((pattern) => pattern.test(key))
+  ) {
+    return false;
+  }
   return SENSITIVE_LOG_KEY_PATTERNS.some((pattern) => pattern.test(key));
+}
+
+function sanitizeSingleLineString(value: string, maxStringLen: number): string {
+  const singleLine = value.replace(/[\r\n]+/g, ' ');
+  return singleLine.length > maxStringLen
+    ? `${singleLine.slice(0, maxStringLen)}...[truncated]`
+    : singleLine;
 }
 
 function sanitizeLogValue(
@@ -23,10 +47,10 @@ function sanitizeLogValue(
   depth = 0,
 ): unknown {
   if (typeof value === 'string') {
-    const singleLine = value.replace(/[\r\n]+/g, ' ');
-    return singleLine.length > maxStringLen
-      ? `${singleLine.slice(0, maxStringLen)}...[truncated]`
-      : singleLine;
+    return sanitizeSingleLineString(value, maxStringLen);
+  }
+  if (typeof value === 'bigint') {
+    return value.toString();
   }
   if (value === null || typeof value !== 'object') {
     return value;
@@ -38,12 +62,22 @@ function sanitizeLogValue(
     return '[MaxDepth]';
   }
   seen.add(value);
+  if (value instanceof Error) {
+    const errorObj: Record<string, unknown> = {
+      name: value.name,
+      message: sanitizeSingleLineString(value.message, maxStringLen),
+    };
+    if (value.cause !== undefined) {
+      errorObj.cause = sanitizeLogValue(value.cause, seen, maxStringLen, depth + 1);
+    }
+    return errorObj;
+  }
   if (Array.isArray(value)) {
     return value.slice(0, 50).map((item) => sanitizeLogValue(item, seen, maxStringLen, depth + 1));
   }
   const sanitizedObj: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(value)) {
-    if (isSensitiveLogKey(k)) {
+    if (isSensitiveLogKey(k, v)) {
       sanitizedObj[k] = '[REDACTED]';
     } else {
       sanitizedObj[k] = sanitizeLogValue(v, seen, maxStringLen, depth + 1);
@@ -224,6 +258,18 @@ export class Logger {
   private emit(payload: StructuredLogPayload): void {
     const sanitizedMessage =
       typeof payload.message === 'string' ? payload.message.replace(/[\r\n]+/g, ' ') : payload.message;
+    const sanitizedError = payload.error
+      ? {
+          ...payload.error,
+          ...(typeof payload.error.message === 'string'
+            ? { message: payload.error.message.replace(/[\r\n]+/g, ' ') }
+            : {}),
+        }
+      : undefined;
+    const sanitizedContext =
+      payload.context !== undefined
+        ? (sanitizeLogValue(payload.context, new WeakSet<object>(), 512) as Record<string, unknown>)
+        : undefined;
     const entry: StructuredLogPayload = {
       timestamp: new Date().toISOString(),
       serviceContext: {
@@ -232,18 +278,21 @@ export class Logger {
       },
       ...payload,
       message: sanitizedMessage,
+      ...(sanitizedError !== undefined ? { error: sanitizedError } : {}),
+      ...(sanitizedContext !== undefined ? { context: sanitizedContext } : {}),
     };
 
     let serialized: string;
     try {
       serialized = JSON.stringify(entry);
     } catch {
-      const safeContext = entry.context
-        ? (sanitizeLogValue(entry.context, new WeakSet<object>(), 512) as Record<string, unknown>)
-        : undefined;
       serialized = JSON.stringify({
-        ...entry,
-        ...(safeContext ? { context: safeContext } : {}),
+        timestamp: entry.timestamp,
+        serviceContext: entry.serviceContext,
+        severity: entry.severity,
+        message: entry.message,
+        ...(sanitizedError !== undefined ? { error: sanitizedError } : {}),
+        ...(sanitizedContext !== undefined ? { context: sanitizedContext } : {}),
       });
     }
     if (payload.severity === 'ERROR' || payload.severity === 'CRITICAL') {

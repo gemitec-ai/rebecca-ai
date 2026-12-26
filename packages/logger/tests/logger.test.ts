@@ -250,5 +250,88 @@ describe('packages/logger', () => {
       expect(sanitizedOutput.error?.message).not.toContain('secret-api-key');
       expect(sanitizedOutput.context).toBeDefined();
     });
+
+    it('always sanitizes sensitive keys, PII, CRLF, nested errors, and BigInt in normal-path context', () => {
+      const logger = createLogger('unit-service', { serviceVersion: '1.0.0', projectId: 'test-project' });
+      const nestedErr = Object.assign(new Error('upstream\r\nfailed'), {
+        headers: { authorization: 'Bearer leak-me' },
+        config: { apiKey: 'should-not-appear' },
+        cause: new Error('root\ncause'),
+      });
+
+      logger.info('Processed request', {
+        authorization: 'Bearer raw-jwt',
+        cookie: '__session=cs_live_secret',
+        apiKey: 'AIza-secret',
+        secret: 's3cr3t',
+        token: 'tok-value',
+        idToken: 'id-jwt',
+        email: 'user@example.com',
+        customerEmail: 'buyer@example.com',
+        phone: '+1-555-0100',
+        emailVerified: true,
+        email_verified: false,
+        maxOutputTokens: 2048,
+        totalTokenCount: 512,
+        inputTokens: 300,
+        outputTokens: 212,
+        promptTokenCount: 300,
+        candidatesTokenCount: 212,
+        rawText: 'line1\r\nline2',
+        count: BigInt(42),
+        nested: [{ password: 'pw', safe: 'ok' }],
+        nestedErr,
+      });
+
+      expect(stdoutWriteSpy).toHaveBeenCalledTimes(1);
+      const rawLine: string = stdoutWriteSpy.mock.calls[0][0];
+      expect(rawLine.trimEnd()).not.toContain('\n');
+      expect(rawLine.trimEnd()).not.toContain('\r');
+
+      const output = JSON.parse(rawLine);
+      expect(output.context.authorization).toBe('[REDACTED]');
+      expect(output.context.cookie).toBe('[REDACTED]');
+      expect(output.context.apiKey).toBe('[REDACTED]');
+      expect(output.context.secret).toBe('[REDACTED]');
+      expect(output.context.token).toBe('[REDACTED]');
+      expect(output.context.idToken).toBe('[REDACTED]');
+      expect(output.context.email).toBe('[REDACTED]');
+      expect(output.context.customerEmail).toBe('[REDACTED]');
+      expect(output.context.phone).toBe('[REDACTED]');
+      expect(output.context.emailVerified).toBe(true);
+      expect(output.context.email_verified).toBe(false);
+      expect(output.context.maxOutputTokens).toBe(2048);
+      expect(output.context.totalTokenCount).toBe(512);
+      expect(output.context.inputTokens).toBe(300);
+      expect(output.context.outputTokens).toBe(212);
+      expect(output.context.promptTokenCount).toBe(300);
+      expect(output.context.candidatesTokenCount).toBe(212);
+      expect(output.context.rawText).toBe('line1 line2');
+      expect(output.context.count).toBe('42');
+      expect(output.context.nested).toEqual([{ password: '[REDACTED]', safe: 'ok' }]);
+      expect(output.context.nestedErr).toEqual({
+        name: 'Error',
+        message: 'upstream failed',
+        cause: { name: 'Error', message: 'root cause' },
+      });
+      expect(rawLine).not.toContain('raw-jwt');
+      expect(rawLine).not.toContain('cs_live_secret');
+      expect(rawLine).not.toContain('buyer@example.com');
+      expect(rawLine).not.toContain('leak-me');
+      expect(rawLine).not.toContain('should-not-appear');
+    });
+
+    it('sanitizes CRLF inside Error messages while preserving normal structured output', () => {
+      const logger = createLogger('unit-service');
+      logger.error('Request failed', new Error('bad\r\ninput'), { token: 'secret-tok' });
+
+      expect(stderrWriteSpy).toHaveBeenCalledTimes(1);
+      const rawLine: string = stderrWriteSpy.mock.calls[0][0];
+      const output = JSON.parse(rawLine);
+      expect(output.message).toBe('Request failed: bad input');
+      expect(output.error.message).toBe('bad input');
+      expect(output.context).toEqual({ token: '[REDACTED]' });
+      expect(rawLine).not.toContain('secret-tok');
+    });
   });
 });

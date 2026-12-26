@@ -122,6 +122,20 @@ describe('verifyOidcToken helper', () => {
       'sa@project.iam.gserviceaccount.com'
     );
     expect(unverifiedResult).toBe(false);
+
+    mockVerifyIdToken.mockResolvedValueOnce({
+      getPayload: () => ({
+        iss: 'https://accounts.google.com',
+        email: 'sa@project.iam.gserviceaccount.com',
+      }),
+    });
+
+    const missingVerifiedClaimResult = await verifyOidcToken(
+      'Bearer valid_oidc_jwt',
+      'https://asia-northeast1-project.cloudfunctions.net/batchTimelineSync',
+      'sa@project.iam.gserviceaccount.com'
+    );
+    expect(missingVerifiedClaimResult).toBe(false);
   });
 
   it('should return false when verifyIdToken throws or issuer is invalid', async () => {
