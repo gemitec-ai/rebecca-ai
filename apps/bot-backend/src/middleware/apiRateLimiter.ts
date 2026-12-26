@@ -1,7 +1,8 @@
 import { rateLimit, type RateLimitRequestHandler } from 'express-rate-limit';
 
 /**
- * Creates rate limiter middleware for public-facing endpoints (webhooks, credits, rewards).
+ * Creates rate limiter middleware for public-facing support endpoints (credits, rewards, verify-session, plans).
+ * Stripe webhooks are intentionally mounted before this limiter in the composition root.
  *
  * @param maxRequests - Maximum requests permitted per IP inside each 15-minute window.
  */

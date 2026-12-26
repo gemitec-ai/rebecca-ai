@@ -1,19 +1,16 @@
-import { Router, type NextFunction, type Response } from 'express';
+import { Router, type Response } from 'express';
 import type { LoungeAuthenticatedRequest } from '../../../middleware/loungeAuth';
 import { LoungeGalleryController } from '../controllers/loungeGallery.controller';
 
 /**
- * Mounts `/gallery` routes behind verified Lounge authentication.
+ * Registers `/gallery` routes. Caller must mount this router inside an authenticated Security Zone.
  */
-export function createLoungeGalleryRouter(
-  controller: LoungeGalleryController,
-  requireAuth: (req: LoungeAuthenticatedRequest, res: Response, next: NextFunction) => Promise<void>,
-): Router {
+export function createLoungeGalleryRouter(controller: LoungeGalleryController): Router {
   const router = Router();
-  router.get('/', requireAuth, (req: LoungeAuthenticatedRequest, res: Response) =>
+  router.get('/', (req: LoungeAuthenticatedRequest, res: Response) =>
     controller.listGallery(req, res),
   );
-  router.get('/:assetId/image', requireAuth, (req: LoungeAuthenticatedRequest, res: Response) =>
+  router.get('/:assetId/image', (req: LoungeAuthenticatedRequest, res: Response) =>
     controller.getGalleryImage(req, res),
   );
   return router;

@@ -4,7 +4,8 @@
  * Centralizes startup runtime config wiring, instantiates ISP-segregated services
  * and constructor-DI repositories, mounts routers, and starts the HTTP server.
  */
-import express from 'express';
+import express, { type NextFunction, type Request, type Response } from 'express';
+import helmet from 'helmet';
 import { getActivePersona } from '@rebecca/persona';
 import config, { type BotRuntimeConfig } from './config';
 import { createFirestoreRepositories } from './services/firestore';
@@ -12,6 +13,7 @@ import { createGeminiServices } from './services/gemini';
 import { XApiService } from './services/xApi';
 import { CloudTasksService } from './services/tasks';
 import { GcsStorageService } from './services/storage';
+import { PublicSupportController } from './features/support/publicController';
 import type { AppDependencies } from './types';
 
 import { createBatchRoutes } from './routes/batchRoutes';
@@ -77,14 +79,8 @@ export const createApp = (
   };
 
   const app = express();
-  app.disable('x-powered-by');
   app.set('trust proxy', 1);
-  app.use((_req, res, next) => {
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('X-Frame-Options', 'DENY');
-    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    next();
-  });
+  app.use(helmet());
   app.use(
     express.json({
       limit: '1mb',
@@ -94,17 +90,71 @@ export const createApp = (
     }),
   );
 
+  const supportConfig = {
+    ...runtimeConfig.support,
+    isProduction: runtimeConfig.isProduction,
+  };
+  const supportController = new PublicSupportController(deps, supportConfig);
+
+  // CRITICAL: Mount Stripe webhook BEFORE publicRateLimiter so Stripe retry bursts are never throttled.
+  app.post('/api/v1/webhooks/stripe', supportController.handleWebhook);
+
   const publicRateLimiter = createPublicRateLimiter(runtimeConfig.limits.publicIpRateLimit);
-  app.use(
-    '/api/v1',
-    publicRateLimiter,
-    createPublicRoutes(deps, {
-      ...runtimeConfig.support,
-      isProduction: runtimeConfig.isProduction,
-    }),
-  );
-  app.use('/batch', batchRateLimiter, createBatchRoutes(deps, runtimeConfig));
-  app.use('/worker', workerRateLimiter, createWorkerRoutes(deps, runtimeConfig));
+  const publicZone = express.Router();
+  publicZone.use(publicRateLimiter);
+  publicZone.use(createPublicRoutes(deps, supportConfig, supportController));
+  app.use('/api/v1', publicZone);
+
+  const batchZone = express.Router();
+  batchZone.use(batchRateLimiter);
+  batchZone.use(createBatchRoutes(deps, runtimeConfig));
+  app.use('/batch', batchZone);
+
+  const workerZone = express.Router();
+  workerZone.use(workerRateLimiter);
+  workerZone.use(createWorkerRoutes(deps, runtimeConfig));
+  app.use('/worker', workerZone);
+
+  // Global Express error boundary preventing HTML stack-trace leakage on malformed/oversized payloads.
+  app.use(function botGlobalErrorBoundary(
+    err: unknown,
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): void {
+    if (res.headersSent) {
+      next(err);
+      return;
+    }
+    const bodyErrType =
+      typeof err === 'object' && err !== null && 'type' in err
+        ? (err as { type?: unknown }).type
+        : undefined;
+    const bodyErrStatus =
+      typeof err === 'object' && err !== null && 'status' in err
+        ? (err as { status?: unknown }).status
+        : undefined;
+    if (err instanceof SyntaxError && bodyErrType === 'entity.parse.failed') {
+      logger.warn('Rejected malformed JSON payload', {
+        path: req.path.replace(/[\r\n]+/g, ' '),
+      });
+      res.status(400).json({ error: 'Malformed JSON request body' });
+      return;
+    }
+    if (bodyErrType === 'entity.too.large' || bodyErrStatus === 413) {
+      logger.warn('Rejected oversized request payload', {
+        path: req.path.replace(/[\r\n]+/g, ' '),
+      });
+      res.status(413).json({ error: 'Request payload too large' });
+      return;
+    }
+    const normalized =
+      err instanceof Error ? err : new Error('Unhandled Express middleware failure', { cause: err });
+    logger.error('Unhandled Express middleware error', normalized, {
+      path: req.path.replace(/[\r\n]+/g, ' '),
+    });
+    res.status(500).json({ error: 'Internal Server Error' });
+  });
 
   return app;
 };

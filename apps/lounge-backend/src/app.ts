@@ -1,8 +1,10 @@
 import cors from 'cors';
 import express, {
+  Router,
   type Express,
   type NextFunction,
   type Request,
+  type RequestHandler,
   type Response,
 } from 'express';
 import { rateLimit } from 'express-rate-limit';
@@ -31,6 +33,22 @@ import {
 export { createProductionLoungeDependencies, type LoungeAppDependencies };
 
 /**
+ * Mounts a feature router inside an isolated Security Zone that applies `requireAuth` once
+ * to every sub-route without shadowing disabled public endpoints or `/batch`.
+ */
+function mountAuthenticatedLoungeZone(
+  app: Express,
+  mountPath: string,
+  requireAuth: RequestHandler,
+  subRouter: Router,
+): void {
+  const zone = Router();
+  zone.use(requireAuth);
+  zone.use(subRouter);
+  app.use(mountPath, zone);
+}
+
+/**
  * Constructs a configured Express 5 BFF application for `/api/v1/lounge/*`.
  * Mounts Stripe webhooks using `express.raw` BEFORE `express.json()` and global rate limiting.
  */
@@ -54,10 +72,13 @@ export function createLoungeApp(deps: LoungeAppDependencies): Express {
     }),
   );
   // Prevent browser or proxy caching on all /api/v1/lounge/* responses including early parser/rate-limit rejections.
-  app.use('/api/v1/lounge', (_req: Request, res: Response, next: NextFunction) => {
-    res.setHeader('Cache-Control', 'no-store');
-    next();
-  });
+  app.use(
+    '/api/v1/lounge',
+    function loungeNoStoreMiddleware(_req: Request, res: Response, next: NextFunction): void {
+      res.setHeader('Cache-Control', 'no-store');
+      next();
+    },
+  );
 
   const trustedGeoHeader = deps.trustedGeoHeader;
   const billingController = deps.billingUseCase
@@ -180,30 +201,57 @@ export function createLoungeApp(deps: LoungeAppDependencies): Express {
     '/api/v1/lounge/auth',
     createLoungeAuthRouter(authController, requireAuth, { enableLocalEmulatorAuthorize }),
   );
-  app.use('/api/v1/lounge/account', createLoungeAccountRouter(accountController, requireAuth));
-  app.use('/api/v1/lounge/session', createLoungeSessionRouter(sessionController, requireAuth));
-  app.use('/api/v1/lounge/gallery', createLoungeGalleryRouter(galleryController, requireAuth));
+  mountAuthenticatedLoungeZone(
+    app,
+    '/api/v1/lounge/account',
+    requireAuth,
+    createLoungeAccountRouter(accountController),
+  );
+  mountAuthenticatedLoungeZone(
+    app,
+    '/api/v1/lounge/session',
+    requireAuth,
+    createLoungeSessionRouter(sessionController),
+  );
+  mountAuthenticatedLoungeZone(
+    app,
+    '/api/v1/lounge/gallery',
+    requireAuth,
+    createLoungeGalleryRouter(galleryController),
+  );
   if (deps.attachmentUseCase) {
     const attachmentController = new LoungeAttachmentController(
       deps.attachmentUseCase,
       deps.defaultGeoCountryCode,
       trustedGeoHeader,
     );
-    app.use(
+    mountAuthenticatedLoungeZone(
+      app,
       '/api/v1/lounge/attachments',
-      createLoungeAttachmentRouter(attachmentController, requireAuth),
+      requireAuth,
+      createLoungeAttachmentRouter(attachmentController),
     );
   }
 
   if (billingController) {
-    app.use('/api/v1/lounge/billing', createLoungeBillingRouter(billingController, requireAuth));
+    mountAuthenticatedLoungeZone(
+      app,
+      '/api/v1/lounge/billing',
+      requireAuth,
+      createLoungeBillingRouter(billingController),
+    );
   }
   if (deps.batchRouter) {
     app.use('/api/v1/lounge/batch', deps.batchRouter);
   }
 
   // Express error boundary catching malformed JSON / oversized payloads and unexpected middleware failures
-  app.use((err: unknown, req: Request, res: Response, next: NextFunction) => {
+  app.use(function loungeGlobalErrorBoundary(
+    err: unknown,
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): void {
     if (res.headersSent) {
       next(err);
       return;

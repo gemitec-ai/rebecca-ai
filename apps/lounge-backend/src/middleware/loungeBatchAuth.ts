@@ -36,7 +36,11 @@ export function createLoungeBatchAuthMiddleware(
     .map((email) => email.trim().toLowerCase())
     .filter((email) => email.length > 0);
 
-  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  return async function loungeBatchAuthMiddleware(
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> {
     const traceHeader = extractTraceHeader(req);
     const localSecret = options.batchSecretKey?.trim();
     const headerSecret = req.headers['x-batch-secret'];

@@ -21,7 +21,11 @@ export interface ServerAuthMiddlewareConfig {
 export const createBatchAuthMiddleware = (
   authConfig: ServerAuthMiddlewareConfig,
 ): RequestHandler => {
-  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  return async function batchAuthMiddleware(
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> {
     try {
       const isAuthenticated = await verifyServerToServerAuth(
         req,

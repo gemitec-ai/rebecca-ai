@@ -76,11 +76,11 @@ export function createLoungeAuthMiddleware(
     !options.isCloudRun &&
     hasEmulatorOrTestEnv;
 
-  return async (
+  return async function loungeAuthMiddleware(
     req: LoungeAuthenticatedRequest,
     res: Response,
     next: NextFunction,
-  ): Promise<void> => {
+  ): Promise<void> {
     const traceHeader = extractTraceHeader(req);
 
     try {
