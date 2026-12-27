@@ -1,4 +1,8 @@
-import type { LoungeUserDoc } from '@rebecca/types';
+import {
+  LOUNGE_ERROR_CODE_ACCOUNT_DELETING,
+  LOUNGE_ERROR_CODE_ACCOUNT_SUSPENDED,
+  type LoungeUserDoc,
+} from '@rebecca/types';
 import type { ILoungeAuthRepository } from '../features/auth/repositories/loungeAuth.repository';
 import {
   assertGeoEligibleForPhase,
@@ -16,7 +20,8 @@ export interface LoungeUserGuardMessages {
 /**
  * Verifies that `user` exists and has `status === 'ACTIVE'`.
  *
- * @throws LoungeAuthError `401` when `user` is missing, or `403` when `user.status !== 'ACTIVE'`.
+ * @throws LoungeAuthError `401` when `user` is missing, or `403` when `user.status !== 'ACTIVE'`
+ * with `ACCOUNT_SUSPENDED` / `ACCOUNT_DELETING` error codes.
  */
 export function assertActiveLoungeUserStatus(
   user: LoungeUserDoc | null | undefined,
@@ -25,8 +30,19 @@ export function assertActiveLoungeUserStatus(
   if (!user) {
     throw new LoungeAuthError(401, messages.notFoundMessage ?? 'Private Lounge user profile not found');
   }
+  if (user.status === 'DELETING') {
+    throw new LoungeAuthError(
+      403,
+      messages.inactiveMessage ?? 'Private Lounge account is being deleted',
+      { code: LOUNGE_ERROR_CODE_ACCOUNT_DELETING },
+    );
+  }
   if (user.status !== 'ACTIVE') {
-    throw new LoungeAuthError(403, messages.inactiveMessage ?? 'Private Lounge account is suspended');
+    throw new LoungeAuthError(
+      403,
+      messages.inactiveMessage ?? 'Private Lounge account is suspended',
+      { code: LOUNGE_ERROR_CODE_ACCOUNT_SUSPENDED },
+    );
   }
   return user;
 }

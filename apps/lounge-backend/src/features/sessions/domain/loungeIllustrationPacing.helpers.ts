@@ -4,6 +4,7 @@ import type { DialogueTurn } from '@rebecca/tools';
 import type { LoungeMessageDoc } from '@rebecca/types';
 import { normalizeIanaTimezoneOrDefault } from '../../../utils/locale';
 import { DEFAULT_LOUNGE_TIMEZONE } from '../../billing/domain/loungeCatalog.constants';
+import { DELETED_USER_MESSAGE_PLACEHOLDER } from './loungePrompt.composer';
 
 /** Minimum number of text-only assistant turns required after an illustration before spontaneous sharing resumes. */
 export const SPONTANEOUS_ILLUSTRATION_COOLDOWN_TURNS = 2;
@@ -61,7 +62,9 @@ export function computeIllustrationPacingState(
  * so tool routing sees only immediate dialogue context at minimal token cost.
  */
 export function buildToolDispatchTurns(
-  recentMessages: ReadonlyArray<Pick<LoungeMessageDoc, 'role' | 'content' | 'attachmentSummary'>>,
+  recentMessages: ReadonlyArray<
+    Pick<LoungeMessageDoc, 'role' | 'content' | 'attachmentSummary' | 'deletedAt'>
+  >,
   maxTurns: number = TOOL_DISPATCH_HISTORY_TURNS,
 ): DialogueTurn[] {
   const safeLimit = Number.isFinite(maxTurns) ? Math.max(0, Math.trunc(maxTurns)) : 0;
@@ -72,6 +75,10 @@ export function buildToolDispatchTurns(
   const turns: DialogueTurn[] = [];
   for (const message of recentMessages) {
     if (message.role !== 'USER' && message.role !== 'ASSISTANT') {
+      continue;
+    }
+    if (message.role === 'USER' && message.deletedAt !== undefined) {
+      turns.push({ role: 'user', text: DELETED_USER_MESSAGE_PLACEHOLDER });
       continue;
     }
     let text = message.content.trim();

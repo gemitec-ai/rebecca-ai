@@ -19,6 +19,12 @@ import type { LoungeChatPipelineInput } from '../ports/loungeAi.port';
 import { buildLoungeLanguageLockGuidelines } from './loungeLanguagePolicy.constants';
 
 /**
+ * Neutral prompt placeholder replacing deleted `USER` turns so alternating role history remains
+ * intact for Gemini without exposing erased text or attachment descriptions.
+ */
+export const DELETED_USER_MESSAGE_PLACEHOLDER = '[Message deleted by user]';
+
+/**
  * Composed Private Lounge prompt artifacts passed into the LLM tool-loop execution step.
  */
 export interface ComposedLoungeDialoguePrompt {
@@ -310,12 +316,41 @@ export async function composeLoungeDialoguePrompt(params: {
     platformGuidelines: buildLoungeLanguageLockGuidelines(input.responseLanguage),
   });
 
+  let previousWasDeletedUser = false;
   const historyEntries: ConversationLogEntry[] = input.privateMemory.recentRawMessages
     .filter((msg) => msg.role === 'USER' || msg.role === 'ASSISTANT')
     .map((msg) => {
+      if (msg.role === 'USER' && msg.deletedAt !== undefined) {
+        previousWasDeletedUser = true;
+        return {
+          role: 'user',
+          content: DELETED_USER_MESSAGE_PLACEHOLDER,
+          timestamp: msg.createdAt,
+        };
+      }
+
+      if (msg.role === 'ASSISTANT') {
+        const omitThought = previousWasDeletedUser;
+        previousWasDeletedUser = false;
+        let displayedIllustrationCaption: string | undefined;
+        if (msg.imageCaption) {
+          const cleanCaption = sanitizeUntrustedPromptText(msg.imageCaption, 260);
+          if (cleanCaption) {
+            displayedIllustrationCaption = cleanCaption;
+          }
+        }
+        return {
+          role: 'model',
+          content: msg.content,
+          ...(!omitThought && msg.thought ? { thought: msg.thought } : {}),
+          ...(displayedIllustrationCaption ? { displayedIllustrationCaption } : {}),
+          timestamp: msg.createdAt,
+        };
+      }
+
+      previousWasDeletedUser = false;
       let formattedContent = msg.content;
-      let displayedIllustrationCaption: string | undefined;
-      if (msg.role === 'USER' && msg.attachmentSummary) {
+      if (msg.attachmentSummary) {
         const cleanSummary = sanitizeUntrustedPromptText(msg.attachmentSummary, 260);
         if (cleanSummary) {
           const summaryTag =
@@ -326,17 +361,10 @@ export async function composeLoungeDialoguePrompt(params: {
             ? `${summaryTag}\n${msg.content}`
             : summaryTag;
         }
-      } else if (msg.role === 'ASSISTANT' && msg.imageCaption) {
-        const cleanCaption = sanitizeUntrustedPromptText(msg.imageCaption, 260);
-        if (cleanCaption) {
-          displayedIllustrationCaption = cleanCaption;
-        }
       }
       return {
-        role: msg.role === 'ASSISTANT' ? 'model' : 'user',
+        role: 'user',
         content: formattedContent,
-        ...(msg.thought ? { thought: msg.thought } : {}),
-        ...(displayedIllustrationCaption ? { displayedIllustrationCaption } : {}),
         timestamp: msg.createdAt,
       };
     });

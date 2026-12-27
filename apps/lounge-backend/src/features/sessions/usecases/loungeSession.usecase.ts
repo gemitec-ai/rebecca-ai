@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { createTurnPair } from '@rebecca/memory';
 import {
+  LOUNGE_ERROR_CODE_MESSAGE_DELETE_FORBIDDEN,
+  LOUNGE_ERROR_CODE_MESSAGE_NOT_FOUND,
+  LOUNGE_ERROR_CODE_TURN_IN_PROGRESS,
+  toPublicLoungeMessage,
   type LoungeMessage,
   type LoungeMessageListResponseDto,
   type LoungePaginationQueryDto,
@@ -10,14 +14,20 @@ import {
   type LoungeSession,
   type LoungeTokenUsage,
 } from '@rebecca/types';
-import { requireActiveGeoEligibleUser } from '../../../domain/loungeAccessPolicy';
+import {
+  requireActiveGeoEligibleUser,
+  requireActiveLoungeUser,
+} from '../../../domain/loungeAccessPolicy';
 import {
   type LoungeGeoCompliancePolicy,
   type ResolvedClientGeo,
 } from '../../../utils/clientGeo';
 import {
   LoungeAuthError,
+  LoungeConflictError,
   LoungeDisclaimerReconsentRequiredError,
+  LoungeForbiddenError,
+  LoungeNotFoundError,
   LoungeQuotaExhaustedError,
   LoungeUpstreamUnavailableError,
   normalizePaginationQuery,
@@ -41,10 +51,14 @@ import type {
   MatchedBotImageAsset,
 } from '../ports/loungeAi.port';
 import type { ILoungeSessionRepository } from '../repositories/loungeSession.repository';
+import { DELETED_USER_MESSAGE_PLACEHOLDER } from '../domain/loungePrompt.composer';
 import { parseAndValidateSendMessageRequest } from '../validators/loungeSession.validator';
 
 /** Maximum total character budget of raw conversation history (including attachment summaries and displayed illustration captions) injected into Gemini Flash-Lite. */
 export const MAX_LOUNGE_HISTORY_WINDOW_CHARS = 3800;
+
+/** Strict allowlist pattern matching generated `lounge_messages` IDs before Firestore lookup. */
+export const LOUNGE_MESSAGE_ID_PATTERN = /^[A-Za-z0-9_-]{8,128}$/;
 
 /** Raw uploaded image file passed from multipart controller requests into session handling. */
 export interface LoungeUploadedAttachmentInput {
@@ -95,6 +109,21 @@ export interface ILoungeSessionUseCase {
     traceHeader?: string,
     attachment?: LoungeUploadedAttachmentInput,
   ): Promise<LoungeSendMessageResponseDto>;
+  /**
+   * Deletes an owned `USER` message by replacing it with a content-free tombstone, erasing any
+   * attached GCS WebP object and `lounge_attachments` metadata, and scrubbing linked RAG/episodic records.
+   * No Geo-IP block or disclaimer re-consent block applies so active users can always erase mistaken inputs.
+   *
+   * @throws LoungeAuthError When user profile is missing (`401`), `SUSPENDED` (`403 ACCOUNT_SUSPENDED`), or `DELETING` (`403 ACCOUNT_DELETING`).
+   * @throws LoungeNotFoundError When message ID is malformed, missing, or owned by another user (`404 MESSAGE_NOT_FOUND`).
+   * @throws LoungeForbiddenError When target message role is not `USER` (`403 MESSAGE_DELETE_FORBIDDEN`).
+   * @throws LoungeConflictError When a chat turn is currently in flight for `uid` (`409 TURN_IN_PROGRESS`).
+   */
+  deleteMessage(
+    uid: string,
+    messageId: string,
+    traceHeader?: string,
+  ): Promise<LoungeMessage>;
 }
 
 /** Returns a shallow message copy with `imageUrl` converted to its BFF proxy path or stripped when invalid. */
@@ -110,12 +139,14 @@ function applyResolvedMessageImageUrl(
   return copy;
 }
 
-/** Slices trailing history turns to fit strictly within `maxChars` character budget. */
+/** Slices trailing history turns to fit strictly within `maxChars` and aligns window start to a `USER` turn. */
 export function sliceRecentMessagesByCharBudget<
   T extends {
+    readonly role?: string;
     readonly content: string;
     readonly attachmentSummary?: string;
     readonly imageCaption?: string;
+    readonly deletedAt?: string;
   },
 >(
   messages: ReadonlyArray<T>,
@@ -126,12 +157,25 @@ export function sliceRecentMessagesByCharBudget<
   for (let i = messages.length - 1; i >= 0; i -= 1) {
     const msg = messages[i];
     const msgCost =
-      msg.content.length + (msg.attachmentSummary?.length ?? 0) + (msg.imageCaption?.length ?? 0);
+      msg.deletedAt !== undefined
+        ? DELETED_USER_MESSAGE_PLACEHOLDER.length
+        : msg.content.length +
+          (msg.attachmentSummary?.length ?? 0) +
+          (msg.imageCaption?.length ?? 0);
     if (selected.length > 0 && accumulated + msgCost > maxChars) {
       break;
     }
     selected.unshift(msg);
     accumulated += msgCost;
+  }
+  if (selected.some((msg) => msg.role !== undefined)) {
+    const firstUserIdx = selected.findIndex((msg) => msg.role === 'USER');
+    if (firstUserIdx === -1) {
+      return [];
+    }
+    if (firstUserIdx > 0) {
+      return selected.slice(firstUserIdx);
+    }
   }
   return selected;
 }
@@ -146,6 +190,7 @@ const MAX_ILLUSTRATION_CANDIDATES = 3;
  */
 export class LoungeSessionUseCase implements ILoungeSessionUseCase {
   private readonly inFlightUids = new Set<string>();
+  private readonly deletingCountsByUid = new Map<string, number>();
   private dailyTurnUtcDate = new Date().toISOString().slice(0, 10);
   private dailyTurnCount = 0;
 
@@ -289,7 +334,7 @@ export class LoungeSessionUseCase implements ILoungeSessionUseCase {
     if (this.dailyTurnCount >= this.globalDailyTurnCap) {
       throw new LoungeQuotaExhaustedError('Service daily turn capacity reached; please retry later');
     }
-    if (this.inFlightUids.has(uid)) {
+    if (this.inFlightUids.has(uid) || this.deletingCountsByUid.has(uid)) {
       throw new LoungeQuotaExhaustedError('A response is currently being generated; please wait a moment');
     }
 
@@ -530,6 +575,7 @@ export class LoungeSessionUseCase implements ILoungeSessionUseCase {
             .indexPrivateTurnMemory({
               uid,
               sessionId: session.id,
+              sourceMessageId: persisted.userMessage.id,
               category: 'EPISODE',
               summary: turnSummary,
               embedding: turnEmbedding,
@@ -602,6 +648,86 @@ export class LoungeSessionUseCase implements ILoungeSessionUseCase {
       throw err;
     } finally {
       this.inFlightUids.delete(uid);
+    }
+  }
+
+  /**
+   * Executes fail-closed deletion of a single user-sent message:
+   * validates active account status (without Geo-IP or disclaimer re-consent blocks),
+   * deletes private GCS attachment objects prior to Firestore mutation, then atomically
+   * overwrites the message with a content-free tombstone and scrubs RAG/episodic records.
+   * Never refunds consumed turns or revokes unlocked gallery items.
+   */
+  public async deleteMessage(
+    uid: string,
+    messageId: string,
+    traceHeader?: string,
+  ): Promise<LoungeMessage> {
+    await requireActiveLoungeUser(this.authRepository, uid);
+
+    const trimmedId = messageId.trim();
+    if (!LOUNGE_MESSAGE_ID_PATTERN.test(trimmedId)) {
+      throw new LoungeNotFoundError('Message not found', {
+        code: LOUNGE_ERROR_CODE_MESSAGE_NOT_FOUND,
+      });
+    }
+
+    if (this.inFlightUids.has(uid)) {
+      throw new LoungeConflictError(
+        'A response is currently being generated; please wait a moment',
+        { code: LOUNGE_ERROR_CODE_TURN_IN_PROGRESS },
+      );
+    }
+
+    // Reserve per-user deletion guard synchronously across pre-read, GCS deletion, and commit
+    // so concurrent sendMessage calls cannot read or race against a message mid-deletion.
+    this.deletingCountsByUid.set(uid, (this.deletingCountsByUid.get(uid) ?? 0) + 1);
+    try {
+      const preRead = await this.sessionRepository.getMessageForDelete(uid, trimmedId);
+      if (!preRead) {
+        throw new LoungeNotFoundError('Message not found', {
+          code: LOUNGE_ERROR_CODE_MESSAGE_NOT_FOUND,
+        });
+      }
+      if (preRead.message.role !== 'USER') {
+        throw new LoungeForbiddenError('Only user messages can be deleted', {
+          code: LOUNGE_ERROR_CODE_MESSAGE_DELETE_FORBIDDEN,
+        });
+      }
+      if (preRead.message.deletedAt !== undefined) {
+        return toPublicLoungeMessage(preRead.message);
+      }
+
+      const hadAttachment = Boolean(preRead.message.attachmentId);
+      if (preRead.message.attachmentId) {
+        if (!this.attachmentUseCase) {
+          throw new Error('Attachment deletion requested without configured attachment use case');
+        }
+        // Fail-closed ordering: delete GCS WebP object FIRST before any Firestore mutation.
+        await this.attachmentUseCase.deleteAttachmentObject(uid, preRead.message.attachmentId);
+      }
+
+      const tombstone = await this.sessionRepository.commitMessageDeletion({
+        uid,
+        messageId: trimmedId,
+        nowIso: new Date().toISOString(),
+        attachmentId: preRead.message.attachmentId,
+        ragMemoryIds: preRead.ragMemoryIds,
+      });
+
+      loungeLogger.info(
+        'Deleted Private Lounge user message',
+        { uid, messageId: trimmedId, hadAttachment },
+        traceHeader,
+      );
+      return tombstone;
+    } finally {
+      const remaining = (this.deletingCountsByUid.get(uid) ?? 1) - 1;
+      if (remaining <= 0) {
+        this.deletingCountsByUid.delete(uid);
+      } else {
+        this.deletingCountsByUid.set(uid, remaining);
+      }
     }
   }
 }
