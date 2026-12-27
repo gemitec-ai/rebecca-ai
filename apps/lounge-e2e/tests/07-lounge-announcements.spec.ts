@@ -202,6 +202,20 @@ test.describe('Private Lounge CUJ 07: Multi-Language Announcements Modal, Histor
       await expect(dialog).toBeHidden();
       await expect(importantCard).not.toHaveClass(/is-unread/);
 
+      // 4b. Re-open already-read announcement -> shows simple Close button & aria-label (no "Read later" / "Mark read").
+      await importantCard.click();
+      await expect(dialog).toBeVisible();
+      await expect(page.locator('#btn-announcement-close')).toBeVisible();
+      await expect(page.locator('#btn-announcement-close')).toHaveText(/^(閉じる|Close)$/);
+      await expect(page.locator('#btn-announcement-read-later')).toHaveCount(0);
+      await expect(page.locator('#btn-announcement-mark-read')).toHaveCount(0);
+      await expect(page.locator('#btn-close-announcement-modal')).toHaveAttribute(
+        'aria-label',
+        /^(閉じる|Close)$/,
+      );
+      await page.locator('#btn-announcement-close').click();
+      await expect(dialog).toBeHidden();
+
       // 5. Reload -> remaining INFO announcement pops up alone (no stepper) -> mark read -> badge cleared.
       await page.reload();
       await expect(dialog).toBeVisible({ timeout: 20000 });

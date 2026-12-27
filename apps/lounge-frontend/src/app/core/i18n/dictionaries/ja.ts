@@ -319,6 +319,7 @@ export const LOUNGE_COPY_JA: LoungeLocaleCopy = {
   announcementMarkReadNextBtn: '既読にして次へ',
   announcementReadLaterBtn: 'あとで読む',
   announcementViewAllBtn: 'すべてのお知らせを見る',
+  announcementCloseBtn: '閉じる',
   announcementCloseAria: '閉じる（未読のままにする）',
   announcementMarkReadError: '既読の記録に失敗しました。再度お試しください。',
   announcementCrossLocaleNote: 'このお知らせは公開時の言語で表示されています。',

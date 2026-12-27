@@ -319,6 +319,7 @@ export const LOUNGE_COPY_ZH_HK: LoungeLocaleCopy = {
   announcementMarkReadNextBtn: '標記已讀並檢視下一則',
   announcementReadLaterBtn: '稍後閱讀',
   announcementViewAllBtn: '檢視所有公告',
+  announcementCloseBtn: '關閉',
   announcementCloseAria: '關閉（保持未讀）',
   announcementMarkReadError: '無法標記為已讀，請再試一次。',
   announcementCrossLocaleNote: '此公告以發布時之語言顯示。',

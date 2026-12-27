@@ -319,6 +319,7 @@ export const LOUNGE_COPY_VI: LoungeLocaleCopy = {
   announcementMarkReadNextBtn: 'Đánh dấu đã đọc & Tiếp theo',
   announcementReadLaterBtn: 'Đọc sau',
   announcementViewAllBtn: 'Xem tất cả thông báo',
+  announcementCloseBtn: 'Đóng',
   announcementCloseAria: 'Đóng (giữ chưa đọc)',
   announcementMarkReadError: 'Không thể đánh dấu đã đọc. Vui lòng thử lại.',
   announcementCrossLocaleNote: 'Thông báo này được hiển thị theo ngôn ngữ đã phát hành.',

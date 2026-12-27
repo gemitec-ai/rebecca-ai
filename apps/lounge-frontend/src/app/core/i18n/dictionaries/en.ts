@@ -319,6 +319,7 @@ export const LOUNGE_COPY_EN: LoungeLocaleCopy = {
   announcementMarkReadNextBtn: 'Mark as read & Next',
   announcementReadLaterBtn: 'Read later',
   announcementViewAllBtn: 'View all announcements',
+  announcementCloseBtn: 'Close',
   announcementCloseAria: 'Close announcement (keep unread)',
   announcementMarkReadError: 'Could not mark this announcement as read. Please try again.',
   announcementCrossLocaleNote: 'This announcement is displayed in its published language.',

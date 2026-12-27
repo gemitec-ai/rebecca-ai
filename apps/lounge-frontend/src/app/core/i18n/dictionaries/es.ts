@@ -319,6 +319,7 @@ export const LOUNGE_COPY_ES: LoungeLocaleCopy = {
   announcementMarkReadNextBtn: 'Marcar como leído y Siguiente',
   announcementReadLaterBtn: 'Leer más tarde',
   announcementViewAllBtn: 'Ver todos los avisos',
+  announcementCloseBtn: 'Cerrar',
   announcementCloseAria: 'Cerrar (mantener sin leer)',
   announcementMarkReadError: 'No se pudo marcar como leído. Inténtalo de nuevo.',
   announcementCrossLocaleNote: 'Este aviso se muestra en su idioma original de publicación.',

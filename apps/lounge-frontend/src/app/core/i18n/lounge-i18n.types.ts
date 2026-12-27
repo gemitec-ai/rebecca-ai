@@ -325,6 +325,7 @@ export interface LoungeLocaleCopy {
   readonly announcementMarkReadNextBtn: string;
   readonly announcementReadLaterBtn: string;
   readonly announcementViewAllBtn: string;
+  readonly announcementCloseBtn: string;
   readonly announcementCloseAria: string;
   readonly announcementMarkReadError: string;
   readonly announcementCrossLocaleNote: string;

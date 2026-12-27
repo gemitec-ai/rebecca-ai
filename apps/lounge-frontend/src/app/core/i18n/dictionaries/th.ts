@@ -319,6 +319,7 @@ export const LOUNGE_COPY_TH: LoungeLocaleCopy = {
   announcementMarkReadNextBtn: 'อ่านแล้ว & ถัดไป',
   announcementReadLaterBtn: 'อ่านภายหลัง',
   announcementViewAllBtn: 'ดูประกาศทั้งหมด',
+  announcementCloseBtn: 'ปิด',
   announcementCloseAria: 'ปิด (เก็บไว้เป็นยังไม่ได้อ่าน)',
   announcementMarkReadError: 'ไม่สามารถทำเครื่องหมายว่าอ่านแล้วได้ กรุณาลองใหม่',
   announcementCrossLocaleNote: 'ประกาศนี้แสดงในภาษาที่เผยแพร่',
