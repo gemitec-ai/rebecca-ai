@@ -3,10 +3,45 @@ import { LoungeValidationError } from '../utils/errors';
 import { isStrictIsoTimestamp } from '../utils/locale';
 
 /**
+ * Returns `true` when the user's active suspension originated from a Stripe payment dispute
+ * or dispute hold category.
+ */
+export function isUserDisputeSuspension(
+  doc: Pick<LoungeUserDoc, 'status' | 'suspensionCategory' | 'suspensionSource'>,
+): boolean {
+  return (
+    doc.status === 'SUSPENDED' &&
+    (doc.suspensionSource === 'STRIPE_DISPUTE' || doc.suspensionCategory === 'DISPUTE_HOLD')
+  );
+}
+
+/**
+ * Returns `true` when self-service account withdrawal must be temporarily held to preserve
+ * evidence for an active payment dispute or compliance investigation.
+ * Conservatively keeps the hold active regardless of `deletionHoldUntil` until an
+ * administrator explicitly resolves or clears the suspension category.
+ */
+export function isUserDeletionHeld(
+  doc: Pick<LoungeUserDoc, 'status' | 'suspensionCategory' | 'suspensionSource'>,
+): boolean {
+  return (
+    doc.status === 'SUSPENDED' &&
+    (doc.suspensionSource === 'STRIPE_DISPUTE' ||
+      doc.suspensionCategory === 'DISPUTE_HOLD' ||
+      doc.suspensionCategory === 'COMPLIANCE_INVESTIGATION')
+  );
+}
+
+/**
  * Strips server-only Dreaming memory fields (`coreProfile`, `episodicBuffer`, `lastDreamedAt`)
- * before returning an authenticated user profile across BFF HTTP responses.
+ * and internal suspension audit fields (`suspendedBy`, `suspensionReason`, `deletionHoldUntil`,
+ * `suspendedAt`, `suspensionSource`, `unlockedGalleryCount`) before returning an authenticated
+ * user profile across BFF HTTP responses.
  */
 export function toPublicLoungeUser(doc: LoungeUserDoc): LoungeUser {
+  const isSuspended = doc.status === 'SUSPENDED';
+  const isDisputeSuspension = isUserDisputeSuspension(doc);
+  const deletionHeld = isUserDeletionHeld(doc);
   return {
     uid: doc.uid,
     xUserId: doc.xUserId,
@@ -14,6 +49,10 @@ export function toPublicLoungeUser(doc: LoungeUserDoc): LoungeUser {
     displayName: doc.displayName,
     avatarUrl: doc.avatarUrl,
     status: doc.status,
+    ...(isSuspended && doc.suspensionCategory !== undefined
+      ? { suspensionCategory: doc.suspensionCategory }
+      : {}),
+    ...(isSuspended ? { isDisputeSuspension, deletionHeld } : {}),
     language: doc.language,
     timezone: doc.timezone,
     onboardingCompleted: doc.onboardingCompleted,

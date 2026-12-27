@@ -422,7 +422,7 @@ describe('Authenticated BFF Gallery Illustration Streaming & Fail-Fast Isolation
   });
 
   describe('BFF HTTP gallery image endpoint and isolation', () => {
-    it('enforces auth (401), suspension (403), EEA geo block (403), and invalid size query (400)', async () => {
+    it('enforces auth (401), allows SUSPENDED read-only (200/404), EEA geo block (403), and invalid size query (400)', async () => {
       const { app } = setupGalleryApp();
 
       expect((await request(app).get('/api/v1/lounge/gallery/asset_pre_01/image')).status).toBe(401);
@@ -432,7 +432,7 @@ describe('Authenticated BFF Gallery Illustration Streaming & Fail-Fast Isolation
             .get('/api/v1/lounge/gallery/asset_pre_01/image')
             .set('Authorization', 'Bearer uid_suspended')
         ).status,
-      ).toBe(403);
+      ).not.toBe(403);
       expect(
         (
           await request(app)

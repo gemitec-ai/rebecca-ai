@@ -498,7 +498,7 @@ describe('Private Lounge Billing Contracts, Validation & Stripe Guards', () => {
       expect(blocked.body.code).toBe('DISPUTE_BLOCKED');
     });
 
-    it('projects ineligible catalog reasons, SUSPENDED catalog 403, and DISPUTED/REFUNDED orders', async () => {
+    it('projects ineligible catalog reasons, SUSPENDED catalog ACCOUNT_SUSPENDED, and DISPUTED/REFUNDED orders', async () => {
       const { app, cols, stripeGateway } = setupBillingAppHarness({ LOUNGE_PHASE2_EEA_ENABLED: 'true' });
       await signUp(app, 'uid_b', 'DE', 'en', 'Europe/Berlin');
       const subB = (await cols.loungeSubscriptions.doc('uid_user_b').get()).data()!;
@@ -523,7 +523,14 @@ describe('Private Lounge Billing Contracts, Validation & Stripe Guards', () => {
 
       const uB = (await cols.loungeUsers.doc('uid_user_b').get()).data()!;
       await cols.loungeUsers.doc('uid_user_b').set({ ...uB, status: 'SUSPENDED' });
-      expect((await request(app).get('/api/v1/lounge/billing/catalog').set('Authorization', 'Bearer uid_b')).status).toBe(403);
+      const suspendedCat = await request(app).get('/api/v1/lounge/billing/catalog').set('Authorization', 'Bearer uid_b');
+      expect(suspendedCat.status).toBe(200);
+      expect(
+        suspendedCat.body.products.every(
+          (p: { eligible: boolean; ineligibleReason?: string }) =>
+            p.eligible === false && p.ineligibleReason === 'ACCOUNT_SUSPENDED',
+        ),
+      ).toBe(true);
     });
 
     it('exposes billingEnabled=false and returns 409 COMING_SOON on checkout without Stripe credentials', async () => {

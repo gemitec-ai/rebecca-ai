@@ -385,12 +385,15 @@ describe('Private Lounge Auth, Runtime Config & Account Lifecycle Routes', () =>
       expect(errorSpy).not.toHaveBeenCalled();
     });
 
-    it('handles login validation, missing account (401), suspended account (403), success (200), and logout (204)', async () => {
+    it('handles login validation, missing account (401), suspended account read-only (200), deleting account (403), success (200), and logout (204)', async () => {
       const activeFake = buildFakeLoungeAppDeps();
       const activeApp = createLoungeApp(activeFake.deps);
       const missingApp = createLoungeApp(buildFakeLoungeAppDeps({ user: null }).deps);
       const suspendedApp = createLoungeApp(
         buildFakeLoungeAppDeps({ user: buildSuspendedUser() }).deps,
+      );
+      const deletingApp = createLoungeApp(
+        buildFakeLoungeAppDeps({ user: { ...buildSuspendedUser(), status: 'DELETING' } }).deps,
       );
 
       expect(
@@ -406,6 +409,13 @@ describe('Private Lounge Auth, Runtime Config & Account Lifecycle Routes', () =>
       expect(
         (
           await request(suspendedApp)
+            .post('/api/v1/lounge/auth/login')
+            .send({ idToken: 'valid-token' })
+        ).status,
+      ).toBe(200);
+      expect(
+        (
+          await request(deletingApp)
             .post('/api/v1/lounge/auth/login')
             .send({ idToken: 'valid-token' })
         ).status,
@@ -460,32 +470,55 @@ describe('Private Lounge Auth, Runtime Config & Account Lifecycle Routes', () =>
       { method: 'get' as const, path: '/api/v1/lounge/session' },
       { method: 'get' as const, path: '/api/v1/lounge/session/messages' },
       { method: 'get' as const, path: '/api/v1/lounge/gallery' },
-      {
-        method: 'delete' as const,
-        path: '/api/v1/lounge/account',
-        body: { confirmedIrreversibleDeletion: true, confirmedNoRefundForRemainingTurns: true },
-      },
-    ])('rejects missing user (401) and suspended user (403) on $method $path', async (route) => {
+    ])('rejects missing user (401) and allows suspended read-only (200) on $method $path', async (route) => {
       const missingApp = createLoungeApp(buildFakeLoungeAppDeps({ user: null }).deps);
       const suspendedFake = buildFakeLoungeAppDeps({ user: buildSuspendedUser() });
       const suspendedApp = createLoungeApp(suspendedFake.deps);
 
-      const missingReq = request(missingApp)[route.method](route.path).set(
+      const missingRes = await request(missingApp)[route.method](route.path).set(
         'Authorization',
         'Bearer valid-token',
       );
-      const suspendedReq = request(suspendedApp)[route.method](route.path).set(
+      const suspendedRes = await request(suspendedApp)[route.method](route.path).set(
         'Authorization',
         'Bearer valid-token',
       );
-      if (route.body) {
-        missingReq.send(route.body);
-        suspendedReq.send(route.body);
-      }
 
-      expect((await missingReq).status).toBe(401);
-      expect((await suspendedReq).status).toBe(403);
+      expect(missingRes.status).toBe(401);
+      expect(suspendedRes.status).toBe(200);
       expect(suspendedFake.getUser()?.status).toBe('SUSPENDED');
+    });
+
+    it('blocks DISPUTE_HOLD withdrawal (403 ACCOUNT_DELETION_HELD) and allows TOS_VIOLATION withdrawal (204)', async () => {
+      const disputeFake = buildFakeLoungeAppDeps({
+        user: {
+          ...buildSuspendedUser(),
+          suspensionCategory: 'DISPUTE_HOLD',
+          suspensionSource: 'STRIPE_DISPUTE',
+        },
+      });
+      const disputeApp = createLoungeApp(disputeFake.deps);
+      const heldRes = await request(disputeApp)
+        .delete('/api/v1/lounge/account')
+        .set('Authorization', 'Bearer valid-token')
+        .send({ confirmedIrreversibleDeletion: true, confirmedNoRefundForRemainingTurns: true });
+      expect(heldRes.status).toBe(403);
+      expect(heldRes.body.code).toBe('ACCOUNT_DELETION_HELD');
+      expect(disputeFake.getUser()?.status).toBe('SUSPENDED');
+
+      const tosFake = buildFakeLoungeAppDeps({
+        user: {
+          ...buildSuspendedUser(),
+          suspensionCategory: 'TOS_VIOLATION',
+        },
+      });
+      const tosApp = createLoungeApp(tosFake.deps);
+      const deletedRes = await request(tosApp)
+        .delete('/api/v1/lounge/account')
+        .set('Authorization', 'Bearer valid-token')
+        .send({ confirmedIrreversibleDeletion: true, confirmedNoRefundForRemainingTurns: true });
+      expect(deletedRes.status).toBe(204);
+      expect(tosFake.getUser()).toBeNull();
     });
   });
 });

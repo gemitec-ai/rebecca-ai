@@ -4,7 +4,7 @@ import type {
   LoungeSignUpRequestDto,
   LoungeXOAuth2ExchangeResponseDto,
 } from '@rebecca/types';
-import { assertActiveLoungeUserStatus } from '../../../domain/loungeAccessPolicy';
+import { assertRegisteredNonDeletingUserStatus } from '../../../domain/loungeAccessPolicy';
 import { toPublicLoungeUser } from '../../../domain/loungeUser.domain';
 import {
   assertGeoEligibleForPhase,
@@ -169,7 +169,7 @@ export class LoungeAuthUseCase implements ILoungeAuthUseCase {
       throw new LoungeAuthError(403, 'Authenticated X identity does not match registered account');
     }
     assertGeoEligibleForPhase(clientGeo, this.geoPolicy, user.isEeaResident);
-    assertActiveLoungeUserStatus(user);
+    assertRegisteredNonDeletingUserStatus(user);
 
     const nowIso = new Date().toISOString();
     await this.authRepository.recordLoginTimestamp(user.uid, nowIso);

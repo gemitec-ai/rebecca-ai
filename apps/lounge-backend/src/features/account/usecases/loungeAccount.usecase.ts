@@ -1,13 +1,18 @@
-import type {
-  LoungeAccountSummaryDto,
-  LoungeDeleteAccountRequestDto,
-  LoungePersonaBranding,
-  LoungeUpdateDisclaimerConsentRequestDto,
-  LoungeUpdatePreferencesRequestDto,
-  LoungeUser,
+import {
+  LOUNGE_ERROR_CODE_ACCOUNT_DELETION_HELD,
+  LOUNGE_ERROR_CODE_ACCOUNT_SUSPENDED,
+  type LoungeAccountSummaryDto,
+  type LoungeDeleteAccountRequestDto,
+  type LoungePersonaBranding,
+  type LoungeUpdateDisclaimerConsentRequestDto,
+  type LoungeUpdatePreferencesRequestDto,
+  type LoungeUser,
 } from '@rebecca/types';
-import { requireActiveGeoEligibleUser } from '../../../domain/loungeAccessPolicy';
-import { toPublicLoungeUser } from '../../../domain/loungeUser.domain';
+import {
+  requireActiveGeoEligibleUser,
+  requireRegisteredNonDeletingGeoEligibleUser,
+} from '../../../domain/loungeAccessPolicy';
+import { isUserDeletionHeld, toPublicLoungeUser } from '../../../domain/loungeUser.domain';
 import type {
   LoungeGeoCompliancePolicy,
   ResolvedClientGeo,
@@ -81,6 +86,9 @@ export class LoungeAccountUseCase implements ILoungeAccountUseCase {
       ILoungeAttachmentUseCase,
       'deleteAllUserAttachments'
     >,
+    private readonly announcementReadCleaner?: {
+      deleteAllUserAnnouncementReads(uid: string): Promise<void>;
+    },
   ) {}
 
   /**
@@ -94,7 +102,7 @@ export class LoungeAccountUseCase implements ILoungeAccountUseCase {
     uid: string,
     clientGeo?: ResolvedClientGeo,
   ): Promise<LoungeAccountSummaryDto> {
-    const user = await requireActiveGeoEligibleUser(
+    const user = await requireRegisteredNonDeletingGeoEligibleUser(
       this.authRepository,
       uid,
       clientGeo,
@@ -131,7 +139,22 @@ export class LoungeAccountUseCase implements ILoungeAccountUseCase {
     clientGeo?: ResolvedClientGeo,
   ): Promise<LoungeUser> {
     const sanitized = parseAndValidatePreferencesRequest(request);
-    await requireActiveGeoEligibleUser(this.authRepository, uid, clientGeo, this.geoPolicy);
+    const user = await requireRegisteredNonDeletingGeoEligibleUser(
+      this.authRepository,
+      uid,
+      clientGeo,
+      this.geoPolicy,
+    );
+    if (
+      user.status === 'SUSPENDED' &&
+      (sanitized.timezone !== undefined || sanitized.completeOnboarding !== undefined)
+    ) {
+      throw new LoungeAuthError(
+        403,
+        'Only language preference updates are allowed while the account is suspended',
+        { code: LOUNGE_ERROR_CODE_ACCOUNT_SUSPENDED },
+      );
+    }
 
     const updated = await this.authRepository.updateUserPreferences(
       uid,
@@ -193,10 +216,20 @@ export class LoungeAccountUseCase implements ILoungeAccountUseCase {
     if (!user) {
       throw new LoungeAuthError(401, 'Private Lounge user profile not found');
     }
-    if (user.status === 'SUSPENDED') {
+    if (user.status === 'SUSPENDED' && isUserDeletionHeld(user)) {
       throw new LoungeAuthError(
         403,
-        'Suspended account cannot be deleted while under dispute or compliance review',
+        'Account deletion is temporarily held during an active payment dispute or compliance investigation',
+        { code: LOUNGE_ERROR_CODE_ACCOUNT_DELETION_HELD },
+      );
+    }
+
+    if (user.status === 'SUSPENDED') {
+      await this.authRepository.recordSuspendedBlockedTrialGrant(user.xUserId);
+      loungeLogger.warn(
+        'Recorded SUSPENDED_BLOCKED HMAC marker prior to ToS-suspended user withdrawal',
+        { uid },
+        traceHeader,
       );
     }
 
@@ -221,6 +254,9 @@ export class LoungeAccountUseCase implements ILoungeAccountUseCase {
       this.accountRepository.deleteSubscription(uid),
       ...(this.attachmentCleaner
         ? [this.attachmentCleaner.deleteAllUserAttachments(uid)]
+        : []),
+      ...(this.announcementReadCleaner
+        ? [this.announcementReadCleaner.deleteAllUserAnnouncementReads(uid)]
         : []),
     ]);
     await this.authRepository.revokeSession(uid);

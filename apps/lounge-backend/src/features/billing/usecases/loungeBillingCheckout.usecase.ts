@@ -1,5 +1,6 @@
 import {
   CURRENT_LOUNGE_DISCLAIMER_VERSION,
+  LOUNGE_ERROR_CODE_ACCOUNT_SUSPENDED,
   LOUNGE_ERROR_CODE_NEW_PURCHASES_PAUSED,
   toPublicLoungeSubscription,
   type LoungeCreateCheckoutRequestDto,
@@ -30,6 +31,7 @@ import {
   evaluateTrialEligibility,
   maskCheckoutSessionId,
   requireActiveUserAndSubscription,
+  requireRegisteredNonDeletingUserAndSubscription,
   resolveBillingCurrency,
   type LoungeBillingUseCaseConfig,
 } from '../domain/loungeBilling.helpers';
@@ -246,7 +248,17 @@ export class LoungeBillingCheckoutUseCase {
     request: LoungeCreatePortalRequestDto,
   ): Promise<LoungeCreatePortalResponseDto> {
     const validated = parseAndValidatePortalRequest(request);
-    const { user, sub } = await requireActiveUserAndSubscription(this.queryRepository, uid);
+    const { user, sub } = await requireRegisteredNonDeletingUserAndSubscription(
+      this.queryRepository,
+      uid,
+    );
+    if (user.status === 'SUSPENDED' && validated.flow !== 'subscription_cancel') {
+      throw new LoungeAuthError(
+        403,
+        'Only subscription cancellation portal is available while the account is suspended',
+        { code: LOUNGE_ERROR_CODE_ACCOUNT_SUSPENDED },
+      );
+    }
 
     if (!sub.stripeCustomerId?.startsWith('cus_')) {
       throw new LoungeNotFoundError('No Stripe customer record exists yet for this account');

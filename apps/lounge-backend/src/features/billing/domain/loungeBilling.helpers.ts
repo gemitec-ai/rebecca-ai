@@ -9,7 +9,10 @@ import type {
   LoungeTrialGrantDoc,
   LoungeUserDoc,
 } from '@rebecca/types';
-import { assertActiveLoungeUserStatus } from '../../../domain/loungeAccessPolicy';
+import {
+  assertActiveLoungeUserStatus,
+  assertRegisteredNonDeletingUserStatus,
+} from '../../../domain/loungeAccessPolicy';
 import type { ResolvedClientGeo } from '../../../utils/clientGeo';
 import { LoungeForbiddenError, LoungeNotFoundError } from '../../../utils/errors';
 import { computeAllTrialGrantHashes, type TrialHmacKeyring } from '../../../utils/trialGrantHmac';
@@ -86,6 +89,25 @@ export function assertTrustedBillingGeo(
       code: 'GEO_UNAVAILABLE',
     });
   }
+}
+
+/**
+ * Loads `lounge_users/{uid}` and `lounge_subscriptions/{uid}`, verifying a non-deleting user
+ * (`ACTIVE` or `SUSPENDED`) and existing subscription for read-only billing/portal-cancel routes.
+ *
+ * @throws LoungeAuthError `401` when profile is missing, `403 ACCOUNT_DELETING` when user is `DELETING`.
+ * @throws LoungeNotFoundError When `lounge_subscriptions/{uid}` does not exist.
+ */
+export async function requireRegisteredNonDeletingUserAndSubscription(
+  billingRepository: Pick<ILoungeBillingQueryRepository, 'getUserAndSubscription'>,
+  uid: string,
+): Promise<{ readonly user: LoungeUserDoc; readonly sub: LoungeSubscriptionDoc }> {
+  const { user: rawUser, subscription } = await billingRepository.getUserAndSubscription(uid);
+  const user = assertRegisteredNonDeletingUserStatus(rawUser);
+  if (!subscription) {
+    throw new LoungeNotFoundError(`Lounge subscription for "${uid}" was not found`);
+  }
+  return { user, sub: subscription };
 }
 
 /**

@@ -17,7 +17,7 @@ import {
   STRIPE_RECEIPT_URL_PATTERN,
   assertTrustedBillingGeo,
   evaluateTrialEligibility,
-  requireActiveUserAndSubscription,
+  requireRegisteredNonDeletingUserAndSubscription,
   resolveBillingCurrency,
   resolveOrderStatusFromCharge,
   type LoungeBillingUseCaseConfig,
@@ -82,7 +82,7 @@ export class LoungeBillingCatalogUseCase {
     clientGeo: ResolvedClientGeo,
   ): Promise<LoungeBillingCatalogDto> {
     assertTrustedBillingGeo(this.config.allowDefaultGeoFallback, clientGeo);
-    const { user, sub: existingSub } = await requireActiveUserAndSubscription(
+    const { user, sub: existingSub } = await requireRegisteredNonDeletingUserAndSubscription(
       this.billingRepository,
       uid,
     );
@@ -104,6 +104,7 @@ export class LoungeBillingCatalogUseCase {
     const countryCode = user.countryCode ?? clientGeo.countryCode;
     const geoBlocked = !this.config.phase2EeaEnabled && isEeaResident;
     const newPurchasesPaused = Boolean(this.config.newPurchasesPaused);
+    const isSuspended = user.status === 'SUSPENDED';
 
     const { eligible: trialEligible } = await evaluateTrialEligibility(
       this.billingRepository,
@@ -124,6 +125,8 @@ export class LoungeBillingCatalogUseCase {
       let ineligibleReason: LoungeBillingProductDto['ineligibleReason'];
       if (!available) {
         ineligibleReason = 'COMING_SOON';
+      } else if (isSuspended) {
+        ineligibleReason = 'ACCOUNT_SUSPENDED';
       } else if (geoBlocked) {
         ineligibleReason = 'GEO_BLOCKED';
       } else if (productId === 'TRIAL_TICKET_50' && !trialEligible) {
@@ -156,7 +159,7 @@ export class LoungeBillingCatalogUseCase {
       isEeaResident,
       phase2EeaEnabled: this.config.phase2EeaEnabled,
       newPurchasesPaused,
-      trialEligible: !geoBlocked && !newPurchasesPaused && trialEligible,
+      trialEligible: !isSuspended && !geoBlocked && !newPurchasesPaused && trialEligible,
       subscriptionStatus: sub.status,
       products,
     };
@@ -168,7 +171,7 @@ export class LoungeBillingCatalogUseCase {
     options: { readonly portalReturn?: boolean; readonly clientGeo?: ResolvedClientGeo } = {},
   ): Promise<LoungeSubscriptionDetailResponseDto> {
     assertTrustedBillingGeo(this.config.allowDefaultGeoFallback, options.clientGeo);
-    const { user, sub: existingSub } = await requireActiveUserAndSubscription(
+    const { user, sub: existingSub } = await requireRegisteredNonDeletingUserAndSubscription(
       this.billingRepository,
       uid,
     );
@@ -201,7 +204,10 @@ export class LoungeBillingCatalogUseCase {
     uid: string,
     query: { readonly limit: number; readonly startingAfter?: string },
   ): Promise<LoungeBillingOrdersResponseDto> {
-    const { sub } = await requireActiveUserAndSubscription(this.billingRepository, uid);
+    const { sub } = await requireRegisteredNonDeletingUserAndSubscription(
+      this.billingRepository,
+      uid,
+    );
     if (!sub.stripeCustomerId?.startsWith('cus_')) {
       return { orders: [], nextCursor: null, hasMore: false };
     }
@@ -268,7 +274,10 @@ export class LoungeBillingCatalogUseCase {
     if (!CHARGE_ID_PATTERN.test(chargeId)) {
       throw new LoungeValidationError('Invalid Stripe Charge ID format');
     }
-    const { sub } = await requireActiveUserAndSubscription(this.billingRepository, uid);
+    const { sub } = await requireRegisteredNonDeletingUserAndSubscription(
+      this.billingRepository,
+      uid,
+    );
     if (!sub.stripeCustomerId?.startsWith('cus_')) {
       throw new LoungeNotFoundError('No Stripe customer account associated with user');
     }

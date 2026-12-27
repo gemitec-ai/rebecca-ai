@@ -1,15 +1,17 @@
 import type { Firestore, Transaction } from '@google-cloud/firestore';
 import { COLLECTIONS, assertLoungeRecordOwnedByUid, type DbCollections } from '@rebecca/db';
-import type {
-  LoungeAccountStatus,
-  LoungeCreditLotDoc,
-  LoungeCurrency,
-  LoungeLanguage,
-  LoungeSubscriptionDoc,
-  LoungeSystemCounterDoc,
-  LoungeTrialGrantDoc,
-  LoungeUserDisclaimerConsent,
-  LoungeUserDoc,
+import {
+  LOUNGE_ERROR_CODE_ACCOUNT_DELETING,
+  LOUNGE_ERROR_CODE_ACCOUNT_SUSPENDED,
+  type LoungeAccountStatus,
+  type LoungeCreditLotDoc,
+  type LoungeCurrency,
+  type LoungeLanguage,
+  type LoungeSubscriptionDoc,
+  type LoungeSystemCounterDoc,
+  type LoungeTrialGrantDoc,
+  type LoungeUserDisclaimerConsent,
+  type LoungeUserDoc,
 } from '@rebecca/types';
 import {
   DEFAULT_LOUNGE_TIMEZONE,
@@ -86,12 +88,17 @@ export interface ILoungeAuthRepository {
    */
   createUserWithConsent(input: CreateLoungeUserWithConsentInput): Promise<LoungeUserDoc>;
   /**
-   * Transactionally records login timestamp on an active user record.
+   * Transactionally records login timestamp on a registered non-deleting user record (`ACTIVE` or `SUSPENDED`).
    *
    * @throws LoungeNotFoundError When user document does not exist (`404`).
-   * @throws LoungeAuthError When user status is not `ACTIVE` (`403`).
+   * @throws LoungeAuthError When user status is `DELETING` (`403 ACCOUNT_DELETING`).
    */
   recordLoginTimestamp(uid: string, timestampIso: string): Promise<void>;
+  /**
+   * Records a non-PII HMAC `SUSPENDED_BLOCKED` flag in `lounge_trial_grants` when a
+   * `TOS_VIOLATION`-suspended user withdraws so re-registration/trial farming is blocked.
+   */
+  recordSuspendedBlockedTrialGrant(xUserId: string, now?: Date): Promise<void>;
   /**
    * Updates user locale and onboarding status transactionally.
    *
@@ -246,6 +253,13 @@ export class LoungeAuthRepository implements ILoungeAuthRepository {
           { code: 'DISPUTE_BLOCKED' },
         );
       }
+      if (activeGrants.some((g) => g.riskStatus === 'SUSPENDED_BLOCKED')) {
+        throw new LoungeAuthError(
+          403,
+          'Account registration is blocked due to prior Terms suspension',
+          { code: LOUNGE_ERROR_CODE_ACCOUNT_SUSPENDED },
+        );
+      }
 
       const counterData = counterSnap.exists ? counterSnap.data() : undefined;
       if (counterSnap.exists && !counterData) {
@@ -280,6 +294,7 @@ export class LoungeAuthRepository implements ILoungeAuthRepository {
           ? { preferredCurrency: input.preferredCurrency }
           : {}),
         disclaimerConsent: input.disclaimerConsent,
+        unlockedGalleryCount: 0,
         createdAt: nowIso,
         updatedAt: nowIso,
         lastLoginAt: nowIso,
@@ -371,10 +386,10 @@ export class LoungeAuthRepository implements ILoungeAuthRepository {
   }
 
   /**
-   * Transactionally updates `lastLoginAt` on `lounge_users` while verifying the account remains `ACTIVE`.
+   * Transactionally updates `lastLoginAt` on `lounge_users` for `ACTIVE` or `SUSPENDED` accounts.
    *
    * @throws LoungeNotFoundError When `lounge_users/{uid}` does not exist (`404`).
-   * @throws LoungeAuthError When account status is not `ACTIVE` (`403`).
+   * @throws LoungeAuthError When account status is `DELETING` (`403 ACCOUNT_DELETING`).
    */
   public async recordLoginTimestamp(uid: string, timestampIso: string): Promise<void> {
     assertLoungeRecordOwnedByUid({ uid }, uid, COLLECTIONS.LOUNGE_USERS);
@@ -385,10 +400,51 @@ export class LoungeAuthRepository implements ILoungeAuthRepository {
       if (!snap.exists || !existing) {
         throw new LoungeNotFoundError(`Private Lounge user "${uid}" not found`);
       }
-      if (existing.status !== 'ACTIVE') {
-        throw new LoungeAuthError(403, 'Private Lounge account is suspended');
+      if (existing.status === 'DELETING') {
+        throw new LoungeAuthError(403, 'Private Lounge account is currently being deleted', {
+          code: LOUNGE_ERROR_CODE_ACCOUNT_DELETING,
+        });
       }
       tx.set(ref, { ...existing, lastLoginAt: timestampIso });
+    });
+  }
+
+  /**
+   * Records a non-PII HMAC `SUSPENDED_BLOCKED` marker in `lounge_trial_grants` preserving any
+   * stronger `DISPUTE_BLOCKED` status and existing grant timestamps.
+   */
+  public async recordSuspendedBlockedTrialGrant(
+    xUserId: string,
+    now: Date = new Date(),
+  ): Promise<void> {
+    const activeHash = computeActiveTrialGrantHash(xUserId, this.trialHmacKeyring);
+    const grantRef = this.collections.loungeTrialGrants.doc(activeHash.hash);
+    await this.firestore.runTransaction(async (tx: Transaction) => {
+      const snap = await tx.get(grantRef);
+      const existing = snap.exists ? snap.data() : undefined;
+      const defaultRetainUntil = computeTrialGrantRetainUntilIso(now);
+      const existingRetainMs = existing ? Date.parse(existing.retainUntil) : Number.NaN;
+      const retainUntil =
+        existing &&
+        Number.isFinite(existingRetainMs) &&
+        existingRetainMs > Date.parse(defaultRetainUntil)
+          ? existing.retainUntil
+          : defaultRetainUntil;
+      const nextRiskStatus: LoungeTrialGrantDoc['riskStatus'] =
+        existing?.riskStatus === 'DISPUTE_BLOCKED' ? 'DISPUTE_BLOCKED' : 'SUSPENDED_BLOCKED';
+
+      tx.set(grantRef, {
+        xUserIdHash: activeHash.hash,
+        keyVersion: activeHash.keyVersion,
+        riskStatus: nextRiskStatus,
+        ...(existing?.welcomeBonusGrantedAt
+          ? { welcomeBonusGrantedAt: existing.welcomeBonusGrantedAt }
+          : {}),
+        ...(existing?.trialTicketGrantedAt
+          ? { trialTicketGrantedAt: existing.trialTicketGrantedAt }
+          : {}),
+        retainUntil,
+      });
     });
   }
 
