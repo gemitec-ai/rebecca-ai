@@ -642,7 +642,7 @@ Document ID = Firebase Auth `uid`. Unique index invariant: `xUserId` is 1:1 (dup
 | `preferredCurrency` | `'JPY' \| 'USD' \| undefined` | Server-locked billing currency (`JPY` for `JP`, `USD` otherwise; independent of UI `language`). |
 | `disclaimerConsent` | `LoungeUserDisclaimerConsent` | Scroll-verified sign-up/re-consent record (`disclaimerVersion` positive integer `>= 1`, `agreedToGeminiTrainingUsage`, `agreedToZeroPiiProhibition`, `agreedToOneWayMemoryIsolation`, `scrolledToBottomAt`, `consentedAt`). |
 | `coreProfile` | `UserCoreProfile \| undefined` | Structured user profile consolidated independently via Private Lounge Dreaming (server-only). |
-| `episodicBuffer` | `ConversationLogEntry[] \| undefined` | Recent private raw turn sliding buffer for Dreaming consolidation (server-only). |
+| `episodicBuffer` | `ConversationLogEntry[] \| undefined` | Recent private raw turn sliding buffer for Dreaming consolidation (server-only; entries may include optional `sourceMessageId` linking user turns to `lounge_messages` for deterministic deletion scrubbing). |
 | `lastDreamedAt` | `Timestamp \| undefined` | Last completed Private Lounge Dreaming consolidation timestamp (server-only). |
 | `createdAt` | `Timestamp` (ISO 8601) | Account registration timestamp. |
 | `updatedAt` | `Timestamp` (ISO 8601) | Last profile update timestamp. |
