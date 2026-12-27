@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import {
   LOUNGE_ANNOUNCEMENT_CONTENT_MAX_LENGTH,
   LOUNGE_ANNOUNCEMENT_SEVERITIES,
+  LOUNGE_ANNOUNCEMENT_SOURCE_LOCALES,
   LOUNGE_ANNOUNCEMENT_TITLE_MAX_LENGTH,
   LOUNGE_SUPPORTED_LANGUAGES,
   LOUNGE_SUSPENSION_REASON_MAX_LENGTH,
@@ -16,36 +17,42 @@ import {
   type LoungeAdminUserStatusFilter,
   type LoungeAdminUserSummaryDto,
   type LoungeAdminUserTierFilter,
-  type LoungeAnnouncementContentLocale,
   type LoungeAnnouncementDoc,
   type LoungeAnnouncementSeverity,
+  type LoungeAnnouncementSourceLocale,
+  type LoungeAnnouncementTranslations,
   type LoungeCreditLotDoc,
+  type LoungeLanguage,
   type LoungeSubscriptionDoc,
   type LoungeSuspensionCategory,
   type LoungeSuspensionSubscriptionAction,
+  type LoungeTranslateAnnouncementResponseDto,
   type LoungeUserDoc,
 } from '@rebecca/types';
 import {
   suspendLoungeUserViaService,
   unsuspendLoungeUserViaService,
 } from '../../core/loungeServiceClient';
-import type { LoungeAdminRepository } from './repository';
+import {
+  AnnouncementTranslationError,
+  GeminiLoungeAnnouncementTranslator,
+  type LoungeAnnouncementTranslator,
+} from './announcementTranslator';
+import { AnnouncementInvariantError, type LoungeAdminRepository } from './repository';
 
 /** Typed HTTP status error emitted by `LoungeAdminUseCase` and handled by `handleControllerError`. */
 export class LoungeAdminHttpError extends Error {
   constructor(
     public readonly statusCode: number,
     message: string,
+    options?: ErrorOptions,
   ) {
-    super(message);
+    super(message, options);
     this.name = 'LoungeAdminHttpError';
   }
 }
 
-const ANNOUNCEMENT_CONTENT_LOCALES: readonly LoungeAnnouncementContentLocale[] = [
-  ...LOUNGE_SUPPORTED_LANGUAGES,
-  'bilingual',
-];
+const SUPPORTED_LANGUAGE_SET: ReadonlySet<string> = new Set(LOUNGE_SUPPORTED_LANGUAGES);
 const SUSPENSION_CATEGORIES: readonly LoungeSuspensionCategory[] = [
   'TOS_VIOLATION',
   'DISPUTE_HOLD',
@@ -70,10 +77,9 @@ function stripMarkdownControlChars(input: string): string {
 function mapAdminAnnouncement(doc: LoungeAnnouncementDoc): LoungeAdminAnnouncementItemDto {
   return {
     id: doc.id,
-    title: doc.title,
-    content: doc.content,
+    sourceLocale: doc.sourceLocale,
+    translations: doc.translations,
     severity: doc.severity,
-    contentLocale: doc.contentLocale,
     isPublished: doc.isPublished,
     publishedAt: doc.publishedAt,
     createdAt: doc.createdAt,
@@ -133,7 +139,10 @@ function mapUserSummary(
  * OIDC-delegated fail-closed suspension actions, and announcement management.
  */
 export class LoungeAdminUseCase {
-  constructor(private readonly repository: LoungeAdminRepository) {}
+  constructor(
+    private readonly repository: LoungeAdminRepository,
+    private readonly translator: LoungeAnnouncementTranslator = new GeminiLoungeAnnouncementTranslator(),
+  ) {}
 
   /** Lists paginated Private Lounge account summaries with 1-RPC subscription join. */
   public async listUsers(params: {
@@ -306,15 +315,14 @@ export class LoungeAdminUseCase {
     };
   }
 
-  /** Validates and creates a new Private Lounge announcement. */
+  /** Validates and creates a new multi-language Private Lounge announcement. */
   public async createAnnouncement(
     adminUid: string,
     raw: Record<string, unknown>,
   ): Promise<LoungeAdminAnnouncementItemDto> {
-    const title = this.parseTitle(raw['title']);
-    const content = this.parseContent(raw['content']);
+    const sourceLocale = this.parseSourceLocale(raw['sourceLocale']);
+    const translations = this.parseTranslations(raw['translations'], sourceLocale);
     const severity = this.parseSeverity(raw['severity']);
-    const contentLocale = this.parseContentLocale(raw['contentLocale']);
     let isPublished = true;
     if (raw['isPublished'] !== undefined) {
       if (typeof raw['isPublished'] !== 'boolean') {
@@ -326,10 +334,9 @@ export class LoungeAdminUseCase {
     const nowIso = new Date().toISOString();
     const doc: LoungeAnnouncementDoc = {
       id: `ann_${crypto.randomUUID()}`,
-      title,
-      content,
+      sourceLocale,
+      translations,
       severity,
-      contentLocale,
       isPublished,
       publishedAt: nowIso,
       createdAt: nowIso,
@@ -346,25 +353,21 @@ export class LoungeAdminUseCase {
     raw: Record<string, unknown>,
   ): Promise<LoungeAdminAnnouncementItemDto> {
     const patch: {
-      title?: string;
-      content?: string;
+      sourceLocale?: LoungeAnnouncementSourceLocale;
+      translations?: LoungeAnnouncementTranslations;
       severity?: LoungeAnnouncementSeverity;
-      contentLocale?: LoungeAnnouncementContentLocale;
       isPublished?: boolean;
       updatedAt: string;
     } = { updatedAt: new Date().toISOString() };
 
-    if (raw['title'] !== undefined) {
-      patch.title = this.parseTitle(raw['title']);
+    if (raw['sourceLocale'] !== undefined) {
+      patch.sourceLocale = this.parseSourceLocale(raw['sourceLocale']);
     }
-    if (raw['content'] !== undefined) {
-      patch.content = this.parseContent(raw['content']);
+    if (raw['translations'] !== undefined) {
+      patch.translations = this.parseTranslations(raw['translations'], patch.sourceLocale);
     }
     if (raw['severity'] !== undefined) {
       patch.severity = this.parseSeverity(raw['severity']);
-    }
-    if (raw['contentLocale'] !== undefined) {
-      patch.contentLocale = this.parseContentLocale(raw['contentLocale']);
     }
     if (raw['isPublished'] !== undefined) {
       if (typeof raw['isPublished'] !== 'boolean') {
@@ -373,11 +376,46 @@ export class LoungeAdminUseCase {
       patch.isPublished = raw['isPublished'];
     }
 
-    const updated = await this.repository.updateAnnouncement(id, patch);
-    if (!updated) {
-      throw new LoungeAdminHttpError(404, `Announcement "${id}" not found`);
+    try {
+      const updated = await this.repository.updateAnnouncement(id, patch);
+      if (!updated) {
+        throw new LoungeAdminHttpError(404, `Announcement "${id}" not found`);
+      }
+      return mapAdminAnnouncement(updated);
+    } catch (err) {
+      if (err instanceof AnnouncementInvariantError) {
+        throw new LoungeAdminHttpError(400, err.message, { cause: err });
+      }
+      throw err;
     }
-    return mapAdminAnnouncement(updated);
+  }
+
+  /**
+   * Translates a source announcement (`ja` or `en`) into requested target Lounge locales
+   * using Gemini Structured Output without persisting or publishing automatically (HITL).
+   */
+  public async translateAnnouncement(
+    raw: Record<string, unknown>,
+  ): Promise<LoungeTranslateAnnouncementResponseDto> {
+    const sourceLocale = this.parseSourceLocale(raw['sourceLocale']);
+    const title = this.parseTitle(raw['title'], 'title');
+    const content = this.parseContent(raw['content'], 'content');
+    const targetLocales = this.parseTargetLocales(raw['targetLocales'], sourceLocale);
+
+    try {
+      const translations = await this.translator.translate({
+        sourceLocale,
+        title,
+        content,
+        targetLocales,
+      });
+      return { sourceLocale, translations };
+    } catch (err) {
+      if (err instanceof AnnouncementTranslationError) {
+        throw new LoungeAdminHttpError(err.statusCode, err.message, { cause: err });
+      }
+      throw err;
+    }
   }
 
   /** Deletes an announcement and its orphaned read receipts. */
@@ -388,29 +426,108 @@ export class LoungeAdminUseCase {
     }
   }
 
-  private parseTitle(raw: unknown): string {
+  private parseSourceLocale(raw: unknown): LoungeAnnouncementSourceLocale {
+    const matched = LOUNGE_ANNOUNCEMENT_SOURCE_LOCALES.find((loc) => loc === raw);
+    if (!matched) {
+      throw new LoungeAdminHttpError(
+        400,
+        `Field "sourceLocale" must be one of: ${LOUNGE_ANNOUNCEMENT_SOURCE_LOCALES.join(', ')}`,
+      );
+    }
+    return matched;
+  }
+
+  private parseTranslations(
+    raw: unknown,
+    requiredSourceLocale?: LoungeAnnouncementSourceLocale,
+  ): LoungeAnnouncementTranslations {
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+      throw new LoungeAdminHttpError(400, 'Field "translations" must be a plain object');
+    }
+    const result: LoungeAnnouncementTranslations = {};
+    for (const [localeKey, value] of Object.entries(raw as Record<string, unknown>)) {
+      if (!SUPPORTED_LANGUAGE_SET.has(localeKey)) {
+        throw new LoungeAdminHttpError(
+          400,
+          `Unsupported locale "${localeKey}" in "translations"`,
+        );
+      }
+      if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+        throw new LoungeAdminHttpError(
+          400,
+          `Translation entry for "${localeKey}" must be an object with title and content`,
+        );
+      }
+      const entry = value as Record<string, unknown>;
+      const title = this.parseTitle(entry['title'], `translations.${localeKey}.title`);
+      const content = this.parseContent(entry['content'], `translations.${localeKey}.content`);
+      result[localeKey as LoungeLanguage] = { title, content };
+    }
+
+    if (Object.keys(result).length === 0) {
+      throw new LoungeAdminHttpError(400, 'Field "translations" must contain at least one locale');
+    }
+    if (requiredSourceLocale !== undefined && result[requiredSourceLocale] === undefined) {
+      throw new LoungeAdminHttpError(
+        400,
+        `Translations map must include sourceLocale "${requiredSourceLocale}"`,
+      );
+    }
+    return result;
+  }
+
+  private parseTargetLocales(
+    raw: unknown,
+    sourceLocale: LoungeAnnouncementSourceLocale,
+  ): LoungeLanguage[] {
+    if (!Array.isArray(raw) || raw.length === 0) {
+      throw new LoungeAdminHttpError(
+        400,
+        'Field "targetLocales" must be a non-empty array of Lounge language codes',
+      );
+    }
+    const unique = new Set<LoungeLanguage>();
+    for (const item of raw) {
+      if (typeof item !== 'string' || !SUPPORTED_LANGUAGE_SET.has(item)) {
+        throw new LoungeAdminHttpError(
+          400,
+          `Unsupported target locale "${String(item)}"`,
+        );
+      }
+      if (item === sourceLocale) {
+        throw new LoungeAdminHttpError(
+          400,
+          `Field "targetLocales" must not include sourceLocale "${sourceLocale}"`,
+        );
+      }
+      unique.add(item as LoungeLanguage);
+    }
+    return Array.from(unique);
+  }
+
+  private parseTitle(raw: unknown, fieldLabel: string): string {
     if (typeof raw !== 'string') {
-      throw new LoungeAdminHttpError(400, 'Field "title" must be a string');
+      throw new LoungeAdminHttpError(400, `Field "${fieldLabel}" must be a string`);
     }
     const cleaned = stripControlChars(raw);
     if (cleaned.length < 1 || cleaned.length > LOUNGE_ANNOUNCEMENT_TITLE_MAX_LENGTH) {
       throw new LoungeAdminHttpError(
         400,
-        `Field "title" must be between 1 and ${LOUNGE_ANNOUNCEMENT_TITLE_MAX_LENGTH} characters`,
+        `Field "${fieldLabel}" must be between 1 and ${LOUNGE_ANNOUNCEMENT_TITLE_MAX_LENGTH} characters`,
       );
     }
     return cleaned;
   }
 
-  private parseContent(raw: unknown): string {
+  private parseContent(raw: unknown, fieldLabel: string): string {
     if (typeof raw !== 'string') {
-      throw new LoungeAdminHttpError(400, 'Field "content" must be a string');
+      throw new LoungeAdminHttpError(400, `Field "${fieldLabel}" must be a string`);
     }
     const cleaned = stripMarkdownControlChars(raw);
     if (cleaned.length < 1 || cleaned.length > LOUNGE_ANNOUNCEMENT_CONTENT_MAX_LENGTH) {
       throw new LoungeAdminHttpError(
         400,
-        `Field "content" must be between 1 and ${LOUNGE_ANNOUNCEMENT_CONTENT_MAX_LENGTH} characters`,
+        `Field "${fieldLabel}" must be between 1 and ${LOUNGE_ANNOUNCEMENT_CONTENT_MAX_LENGTH} characters`,
       );
     }
     return cleaned;
@@ -420,17 +537,6 @@ export class LoungeAdminUseCase {
     const matched = LOUNGE_ANNOUNCEMENT_SEVERITIES.find((sev) => sev === raw);
     if (!matched) {
       throw new LoungeAdminHttpError(400, 'Field "severity" must be "INFO" or "IMPORTANT"');
-    }
-    return matched;
-  }
-
-  private parseContentLocale(raw: unknown): LoungeAnnouncementContentLocale {
-    const matched = ANNOUNCEMENT_CONTENT_LOCALES.find((loc) => loc === raw);
-    if (!matched) {
-      throw new LoungeAdminHttpError(
-        400,
-        `Field "contentLocale" must be one of: ${ANNOUNCEMENT_CONTENT_LOCALES.join(', ')}`,
-      );
     }
     return matched;
   }

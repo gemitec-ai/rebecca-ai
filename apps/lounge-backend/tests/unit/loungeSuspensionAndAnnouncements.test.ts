@@ -498,10 +498,22 @@ describe('loungeInternalAdmin validators and fail-closed usecase', () => {
 describe('LoungeAnnouncementUseCase (Tier 1 access & validation)', () => {
   const sampleAnn: LoungeAnnouncementDoc = {
     id: 'ann_1',
-    title: 'Maintenance Notice',
-    content: 'Scheduled maintenance tonight.',
+    sourceLocale: 'ja',
+    translations: {
+      ja: {
+        title: 'メンテナンスのお知らせ',
+        content: '今夜定期メンテナンスを実施します。',
+      },
+      en: {
+        title: 'Maintenance Notice',
+        content: 'Scheduled maintenance tonight.',
+      },
+      th: {
+        title: 'แจ้งปิดปรับปรุงระบบ',
+        content: 'จะมีการปิดปรับปรุงระบบคืนนี้',
+      },
+    },
     severity: 'IMPORTANT',
-    contentLocale: 'en',
     isPublished: true,
     publishedAt: '2026-12-27T00:00:00.000Z',
     createdAt: '2026-12-27T00:00:00.000Z',
@@ -509,12 +521,34 @@ describe('LoungeAnnouncementUseCase (Tier 1 access & validation)', () => {
   };
   const fakeRepo = {
     listPublishedForUser: jest.fn().mockResolvedValue({
-      data: [{ ...sampleAnn, isRead: false, readAt: null }],
+      data: [
+        {
+          id: sampleAnn.id,
+          title: 'Maintenance Notice',
+          content: 'Scheduled maintenance tonight.',
+          severity: sampleAnn.severity,
+          contentLocale: 'en',
+          publishedAt: sampleAnn.publishedAt,
+          isRead: false,
+          readAt: null,
+        },
+      ],
       meta: { totalItems: 1, totalPages: 1, currentPage: 1, limit: 20, nextCursor: null, hasMore: false },
       unreadCount: 1,
     }),
     listUnreadForUser: jest.fn().mockResolvedValue({
-      items: [{ ...sampleAnn, isRead: false, readAt: null }],
+      items: [
+        {
+          id: sampleAnn.id,
+          title: 'Maintenance Notice',
+          content: 'Scheduled maintenance tonight.',
+          severity: sampleAnn.severity,
+          contentLocale: 'en',
+          publishedAt: sampleAnn.publishedAt,
+          isRead: false,
+          readAt: null,
+        },
+      ],
       unreadCount: 1,
     }),
     markRead: jest.fn().mockResolvedValue({ readAt: '2026-12-27T01:00:00.000Z' }),
@@ -522,9 +556,9 @@ describe('LoungeAnnouncementUseCase (Tier 1 access & validation)', () => {
     deleteAllUserAnnouncementReads: jest.fn().mockResolvedValue(undefined),
   };
 
-  it('allows SUSPENDED users to read and acknowledge announcements', async () => {
+  it('allows SUSPENDED users to read and acknowledge announcements and passes user language', async () => {
     const authRepo = {
-      findUserByUid: jest.fn().mockResolvedValue(makeUser({ status: 'SUSPENDED' })),
+      findUserByUid: jest.fn().mockResolvedValue(makeUser({ status: 'SUSPENDED', language: 'th' })),
     } as never;
     const uc = new LoungeAnnouncementUseCase(fakeRepo, authRepo, {
       phase2EeaEnabled: false,
@@ -532,6 +566,18 @@ describe('LoungeAnnouncementUseCase (Tier 1 access & validation)', () => {
     });
     const unread = await uc.listUnreadAnnouncements('user_001');
     expect(unread.unreadCount).toBe(1);
+    expect(fakeRepo.listUnreadForUser).toHaveBeenCalledWith(
+      'user_001',
+      expect.any(String),
+      'th',
+    );
+    await uc.listAnnouncements('user_001', { page: 1, limit: 10 });
+    expect(fakeRepo.listPublishedForUser).toHaveBeenCalledWith(
+      'user_001',
+      expect.any(String),
+      'th',
+      { page: 1, limit: 10 },
+    );
     const marked = await uc.markAnnouncementRead('user_001', 'ann_1');
     expect(marked.readAt).toBe('2026-12-27T01:00:00.000Z');
   });
@@ -565,7 +611,14 @@ describe('LoungeAnnouncementUseCase (Tier 1 access & validation)', () => {
     );
   });
 
-  it('passes a Firestore Timestamp (never an ISO string) for publishedAt range filtering in listUnreadForUser', async () => {
+  it('passes a Firestore Timestamp and resolves preferred -> en -> sourceLocale content in listUnreadForUser', async () => {
+    const jaOnlyAnn: LoungeAnnouncementDoc = {
+      ...sampleAnn,
+      id: 'ann_ja_only',
+      translations: {
+        ja: { title: '日本語のみ', content: '本文' },
+      },
+    };
     const whereCalls: Array<[string, string, unknown]> = [];
     const fakeQuery: {
       where: jest.Mock;
@@ -580,11 +633,14 @@ describe('LoungeAnnouncementUseCase (Tier 1 access & validation)', () => {
       orderBy: jest.fn(() => fakeQuery),
       limit: jest.fn(() => fakeQuery),
       get: jest.fn().mockResolvedValue({
-        docs: [{ data: () => sampleAnn }],
+        docs: [{ data: () => sampleAnn }, { data: () => jaOnlyAnn }],
       }),
     };
     const fakeFirestore = {
-      getAll: jest.fn().mockResolvedValue([{ exists: false, data: () => undefined }]),
+      getAll: jest.fn().mockResolvedValue([
+        { exists: false, data: () => undefined },
+        { exists: false, data: () => undefined },
+      ]),
     } as unknown as Firestore;
     const repo = new LoungeAnnouncementRepository(fakeFirestore, {
       loungeAnnouncements: fakeQuery as never,
@@ -595,8 +651,30 @@ describe('LoungeAnnouncementUseCase (Tier 1 access & validation)', () => {
     const createdBeforeWindow = '2026-01-01T00:00:00.000Z';
     const expectedWindowMs = now.getTime() - 90 * 24 * 60 * 60 * 1000;
 
-    const result = await repo.listUnreadForUser('user_001', createdBeforeWindow, now);
-    expect(result.unreadCount).toBe(1);
+    const thResult = await repo.listUnreadForUser('user_001', createdBeforeWindow, 'th', now);
+    expect(thResult.unreadCount).toBe(2);
+    expect(thResult.items[0]).toMatchObject({
+      id: 'ann_1',
+      title: 'แจ้งปิดปรับปรุงระบบ',
+      contentLocale: 'th',
+    });
+    expect(thResult.items[1]).toMatchObject({
+      id: 'ann_ja_only',
+      title: '日本語のみ',
+      contentLocale: 'ja',
+    });
+
+    const deResult = await repo.listUnreadForUser('user_001', createdBeforeWindow, 'de', now);
+    expect(deResult.items[0]).toMatchObject({
+      id: 'ann_1',
+      title: 'Maintenance Notice',
+      contentLocale: 'en',
+    });
+    expect(deResult.items[1]).toMatchObject({
+      id: 'ann_ja_only',
+      title: '日本語のみ',
+      contentLocale: 'ja',
+    });
 
     const publishedAtFilter = whereCalls.find(
       ([field, op]) => field === 'publishedAt' && op === '>=',

@@ -1,7 +1,9 @@
 import { Component, DestroyRef, HostListener, OnInit, computed, inject, signal } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import {
   LOUNGE_ANNOUNCEMENT_CONTENT_MAX_LENGTH,
+  LOUNGE_ANNOUNCEMENT_SOURCE_LOCALES,
   LOUNGE_ANNOUNCEMENT_TITLE_MAX_LENGTH,
   LOUNGE_SUPPORTED_LANGUAGES,
   LOUNGE_SUSPENSION_REASON_MAX_LENGTH,
@@ -10,8 +12,11 @@ import {
   type LoungeAdminUserStatusFilter,
   type LoungeAdminUserSummaryDto,
   type LoungeAdminUserTierFilter,
-  type LoungeAnnouncementContentLocale,
   type LoungeAnnouncementSeverity,
+  type LoungeAnnouncementSourceLocale,
+  type LoungeAnnouncementTranslation,
+  type LoungeAnnouncementTranslations,
+  type LoungeLanguage,
   type LoungeSuspensionCategory,
   type LoungeSuspensionSubscriptionAction,
 } from '@rebecca/types';
@@ -41,11 +46,34 @@ const SUSPENSION_CATEGORIES: readonly LoungeSuspensionCategory[] = [
   'COMPLIANCE_INVESTIGATION',
 ];
 const ANNOUNCEMENT_SEVERITIES: readonly LoungeAnnouncementSeverity[] = ['INFO', 'IMPORTANT'];
-const ANNOUNCEMENT_LOCALES: readonly LoungeAnnouncementContentLocale[] = [
-  'bilingual',
-  ...LOUNGE_SUPPORTED_LANGUAGES,
-];
 const PAGE_SIZE = 20;
+
+type AnnouncementDraftMap = Record<LoungeLanguage, LoungeAnnouncementTranslation>;
+type AnnouncementLocaleStatus = 'COMPLETE' | 'INCOMPLETE' | 'EMPTY';
+
+function createEmptyDraftMap(): AnnouncementDraftMap {
+  return {
+    ja: { title: '', content: '' },
+    en: { title: '', content: '' },
+    de: { title: '', content: '' },
+    pt: { title: '', content: '' },
+    es: { title: '', content: '' },
+    'zh-HK': { title: '', content: '' },
+    vi: { title: '', content: '' },
+    th: { title: '', content: '' },
+  };
+}
+
+function hydrateDraftMap(source: LoungeAnnouncementTranslations): AnnouncementDraftMap {
+  const next = createEmptyDraftMap();
+  for (const lang of LOUNGE_SUPPORTED_LANGUAGES) {
+    const entry = source[lang];
+    if (entry !== undefined) {
+      next[lang] = { title: entry.title, content: entry.content };
+    }
+  }
+  return next;
+}
 
 /**
  * Unified Admin Dashboard `/lounge` page consolidating Private Lounge account management
@@ -73,13 +101,15 @@ export class LoungePageComponent implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
 
   private searchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+  private translationRequestSeq = 0;
 
   public readonly activeTab = signal<LoungeAdminTab>('ACCOUNTS');
   public readonly statusFilters = STATUS_FILTERS;
   public readonly tierOptions: string[] = [...TIER_OPTIONS];
   public readonly suspensionCategoryOptions: string[] = [...SUSPENSION_CATEGORIES];
   public readonly severityOptions: string[] = [...ANNOUNCEMENT_SEVERITIES];
-  public readonly localeOptions: string[] = [...ANNOUNCEMENT_LOCALES];
+  public readonly sourceLocaleOptions: string[] = [...LOUNGE_ANNOUNCEMENT_SOURCE_LOCALES];
+  public readonly supportedLanguages: readonly LoungeLanguage[] = LOUNGE_SUPPORTED_LANGUAGES;
   public readonly maxReasonLength = LOUNGE_SUSPENSION_REASON_MAX_LENGTH;
   public readonly maxAnnTitleLength = LOUNGE_ANNOUNCEMENT_TITLE_MAX_LENGTH;
   public readonly maxAnnContentLength = LOUNGE_ANNOUNCEMENT_CONTENT_MAX_LENGTH;
@@ -131,22 +161,90 @@ export class LoungePageComponent implements OnInit {
   public readonly annError = signal<boolean>(false);
   public readonly isSavingAnn = signal<boolean>(false);
   public readonly isDeletingAnn = signal<boolean>(false);
+  public readonly isTranslatingAnn = signal<boolean>(false);
+  public readonly isOverwriteTranslateModalOpen = signal<boolean>(false);
   public readonly editingAnnId = signal<string | null>(null);
   public readonly pendingDeleteAnn = signal<LoungeAdminAnnouncementItemDto | null>(null);
   public readonly editorMode = signal<'EDIT' | 'PREVIEW'>('EDIT');
 
-  public readonly annTitle = signal<string>('');
-  public readonly annContent = signal<string>('');
   public readonly annSeverity = signal<LoungeAnnouncementSeverity>('INFO');
-  public readonly annLocale = signal<LoungeAnnouncementContentLocale>('bilingual');
+  public readonly annSourceLocale = signal<LoungeAnnouncementSourceLocale>('ja');
+  public readonly activeAnnLang = signal<LoungeLanguage>('ja');
+  public readonly annTranslations = signal<AnnouncementDraftMap>(createEmptyDraftMap());
+  public readonly aiDraftedLocales = signal<ReadonlySet<LoungeLanguage>>(new Set());
+
+  public readonly activeTranslation = computed<LoungeAnnouncementTranslation>(
+    () => this.annTranslations()[this.activeAnnLang()],
+  );
+
+  public readonly isSourceEntryValid = computed(() => {
+    const source = this.annTranslations()[this.annSourceLocale()];
+    const titleLen = source.title.trim().length;
+    const contentLen = source.content.trim().length;
+    return (
+      titleLen >= 1 &&
+      titleLen <= this.maxAnnTitleLength &&
+      contentLen >= 1 &&
+      contentLen <= this.maxAnnContentLength
+    );
+  });
+
+  public readonly missingTargetLocales = computed<readonly LoungeLanguage[]>(() => {
+    const sourceLoc = this.annSourceLocale();
+    const map = this.annTranslations();
+    return LOUNGE_SUPPORTED_LANGUAGES.filter(
+      (lang) =>
+        lang !== sourceLoc &&
+        map[lang].title.trim().length === 0 &&
+        map[lang].content.trim().length === 0,
+    );
+  });
+
+  public readonly filledTargetLocales = computed<readonly LoungeLanguage[]>(() => {
+    const sourceLoc = this.annSourceLocale();
+    const map = this.annTranslations();
+    return LOUNGE_SUPPORTED_LANGUAGES.filter(
+      (lang) =>
+        lang !== sourceLoc &&
+        (map[lang].title.trim().length > 0 || map[lang].content.trim().length > 0),
+    );
+  });
+
+  public readonly hasIncompleteLocale = computed(() => {
+    const map = this.annTranslations();
+    return LOUNGE_SUPPORTED_LANGUAGES.some((lang) => {
+      const titleLen = map[lang].title.trim().length;
+      const contentLen = map[lang].content.trim().length;
+      if (titleLen === 0 && contentLen === 0) {
+        return false;
+      }
+      return (
+        titleLen < 1 ||
+        titleLen > this.maxAnnTitleLength ||
+        contentLen < 1 ||
+        contentLen > this.maxAnnContentLength
+      );
+    });
+  });
+
+  public readonly canTranslateMissing = computed(
+    () =>
+      !this.isTranslatingAnn() &&
+      !this.isSavingAnn() &&
+      this.isSourceEntryValid() &&
+      this.missingTargetLocales().length > 0,
+  );
+
+  public readonly canTranslateAll = computed(
+    () => !this.isTranslatingAnn() && !this.isSavingAnn() && this.isSourceEntryValid(),
+  );
 
   public readonly canSaveAnnouncement = computed(
     () =>
       !this.isSavingAnn() &&
-      this.annTitle().trim().length >= 1 &&
-      this.annTitle().trim().length <= this.maxAnnTitleLength &&
-      this.annContent().trim().length >= 1 &&
-      this.annContent().trim().length <= this.maxAnnContentLength,
+      !this.isTranslatingAnn() &&
+      this.isSourceEntryValid() &&
+      !this.hasIncompleteLocale(),
   );
 
   constructor() {
@@ -306,6 +404,10 @@ export class LoungePageComponent implements OnInit {
   /** Closes open custom confirmation modals when pressing Escape. */
   @HostListener('document:keydown.escape')
   public onEscapeKey(): void {
+    if (this.isOverwriteTranslateModalOpen() && !this.isTranslatingAnn()) {
+      this.isOverwriteTranslateModalOpen.set(false);
+      return;
+    }
     if (this.pendingDeleteAnn() && !this.isDeletingAnn()) {
       this.cancelDeleteAnnouncement();
       return;
@@ -382,46 +484,192 @@ export class LoungePageComponent implements OnInit {
     }
   }
 
-  /** Updates announcement content locale from custom dropdown. */
-  public onLocaleChange(value: string): void {
-    const matched = ANNOUNCEMENT_LOCALES.find((l) => l === value);
-    if (matched) {
-      this.annLocale.set(matched);
+  /** Updates announcement source language (`ja` or `en`) from custom dropdown. */
+  public onSourceLocaleChange(value: string): void {
+    if (this.isTranslatingAnn()) {
+      return;
     }
+    const matched = LOUNGE_ANNOUNCEMENT_SOURCE_LOCALES.find((l) => l === value);
+    if (!matched) {
+      return;
+    }
+    this.annSourceLocale.set(matched);
+    this.activeAnnLang.set(matched);
+    this.clearAiDraftMarker(matched);
   }
 
-  /** Loads an existing announcement into the editor form (preserves existing read receipts on save). */
+  /** Switches the currently edited language tab in the 8-language announcement editor. */
+  public selectAnnLang(lang: LoungeLanguage): void {
+    this.activeAnnLang.set(lang);
+  }
+
+  /** Implements WAI-ARIA Tabs keyboard navigation (`ArrowLeft`, `ArrowRight`, `Home`, `End`). */
+  public onAnnLangTabKeydown(event: KeyboardEvent, currentLang: LoungeLanguage): void {
+    const idx = LOUNGE_SUPPORTED_LANGUAGES.indexOf(currentLang);
+    if (idx === -1) {
+      return;
+    }
+    let nextIdx: number | null = null;
+    if (event.key === 'ArrowRight') {
+      nextIdx = (idx + 1) % LOUNGE_SUPPORTED_LANGUAGES.length;
+    } else if (event.key === 'ArrowLeft') {
+      nextIdx = (idx - 1 + LOUNGE_SUPPORTED_LANGUAGES.length) % LOUNGE_SUPPORTED_LANGUAGES.length;
+    } else if (event.key === 'Home') {
+      nextIdx = 0;
+    } else if (event.key === 'End') {
+      nextIdx = LOUNGE_SUPPORTED_LANGUAGES.length - 1;
+    }
+    if (nextIdx === null) {
+      return;
+    }
+    event.preventDefault();
+    const nextLang = LOUNGE_SUPPORTED_LANGUAGES[nextIdx];
+    this.activeAnnLang.set(nextLang);
+    const nextButton = document.getElementById(`ann-lang-tab-${nextLang}`);
+    nextButton?.focus();
+  }
+
+  /** Updates the title of the active language tab and clears its AI draft marker. */
+  public updateActiveTitle(value: string): void {
+    const lang = this.activeAnnLang();
+    this.annTranslations.update((prev) => ({
+      ...prev,
+      [lang]: { ...prev[lang], title: value },
+    }));
+    this.clearAiDraftMarker(lang);
+  }
+
+  /** Updates the Markdown body of the active language tab and clears its AI draft marker. */
+  public updateActiveContent(value: string): void {
+    const lang = this.activeAnnLang();
+    this.annTranslations.update((prev) => ({
+      ...prev,
+      [lang]: { ...prev[lang], content: value },
+    }));
+    this.clearAiDraftMarker(lang);
+  }
+
+  /** Returns visual completion status for a single announcement language tab. */
+  public getLocaleStatus(lang: LoungeLanguage): AnnouncementLocaleStatus {
+    const entry = this.annTranslations()[lang];
+    const titleLen = entry.title.trim().length;
+    const contentLen = entry.content.trim().length;
+    if (titleLen === 0 && contentLen === 0) {
+      return 'EMPTY';
+    }
+    if (
+      titleLen >= 1 &&
+      titleLen <= this.maxAnnTitleLength &&
+      contentLen >= 1 &&
+      contentLen <= this.maxAnnContentLength
+    ) {
+      return 'COMPLETE';
+    }
+    return 'INCOMPLETE';
+  }
+
+  /** Returns whether `lang` currently contains an unedited AI-drafted translation. */
+  public isAiDrafted(lang: LoungeLanguage): boolean {
+    return this.aiDraftedLocales().has(lang);
+  }
+
+  /** Resolves the best display title for an announcement row in the admin table. */
+  public getAnnouncementDisplayTitle(item: LoungeAdminAnnouncementItemDto): string {
+    const uiLang = this.i18n.currentLang();
+    return (
+      item.translations[uiLang]?.title ??
+      item.translations[item.sourceLocale]?.title ??
+      '—'
+    );
+  }
+
+  /** Returns ordered list of locales stored in an announcement's translation map. */
+  public getAnnouncementLocales(item: LoungeAdminAnnouncementItemDto): LoungeLanguage[] {
+    return LOUNGE_SUPPORTED_LANGUAGES.filter((lang) => item.translations[lang] !== undefined);
+  }
+
+  /** Translates only empty non-source language tabs via Gemini Structured Output. */
+  public async translateMissingLanguages(): Promise<void> {
+    if (!this.canTranslateMissing()) {
+      return;
+    }
+    await this.runBatchTranslation([...this.missingTargetLocales()]);
+  }
+
+  /** Prompts for overwrite confirmation when non-source tabs already contain text. */
+  public requestTranslateAllLanguages(): void {
+    if (!this.canTranslateAll()) {
+      return;
+    }
+    if (this.filledTargetLocales().length > 0) {
+      this.isOverwriteTranslateModalOpen.set(true);
+      return;
+    }
+    const sourceLoc = this.annSourceLocale();
+    const targets = LOUNGE_SUPPORTED_LANGUAGES.filter((lang) => lang !== sourceLoc);
+    void this.runBatchTranslation(targets);
+  }
+
+  /** Closes the overwrite confirmation modal and regenerates all 7 target language drafts. */
+  public async confirmTranslateAllLanguages(): Promise<void> {
+    if (!this.canTranslateAll()) {
+      return;
+    }
+    this.isOverwriteTranslateModalOpen.set(false);
+    const sourceLoc = this.annSourceLocale();
+    const targets = LOUNGE_SUPPORTED_LANGUAGES.filter((lang) => lang !== sourceLoc);
+    await this.runBatchTranslation(targets);
+  }
+
+  /** Loads an existing multi-language announcement into the editor form (preserves read receipts). */
   public startEditAnnouncement(item: LoungeAdminAnnouncementItemDto): void {
+    if (this.isTranslatingAnn()) {
+      return;
+    }
+    this.translationRequestSeq += 1;
     this.editingAnnId.set(item.id);
-    this.annTitle.set(item.title);
-    this.annContent.set(item.content);
     this.annSeverity.set(item.severity);
-    this.annLocale.set(item.contentLocale);
+    this.annSourceLocale.set(item.sourceLocale);
+    this.activeAnnLang.set(item.sourceLocale);
+    this.annTranslations.set(hydrateDraftMap(item.translations));
+    this.aiDraftedLocales.set(new Set());
     this.editorMode.set('EDIT');
   }
 
-  /** Resets the announcement form back to creation mode. */
+  /** Resets the 8-language announcement editor back to creation mode. */
   public resetAnnouncementForm(): void {
+    this.translationRequestSeq += 1;
+    this.isTranslatingAnn.set(false);
     this.editingAnnId.set(null);
-    this.annTitle.set('');
-    this.annContent.set('');
     this.annSeverity.set('INFO');
-    this.annLocale.set('bilingual');
+    this.annSourceLocale.set('ja');
+    this.activeAnnLang.set('ja');
+    this.annTranslations.set(createEmptyDraftMap());
+    this.aiDraftedLocales.set(new Set());
+    this.isOverwriteTranslateModalOpen.set(false);
     this.editorMode.set('EDIT');
   }
 
-  /** Creates or updates a Private Lounge announcement. */
+  /** Creates or updates a multi-language Private Lounge announcement. */
   public async saveAnnouncement(): Promise<void> {
     if (!this.canSaveAnnouncement()) {
       return;
     }
     this.isSavingAnn.set(true);
     try {
+      const compactTranslations: LoungeAnnouncementTranslations = {};
+      const draftMap = this.annTranslations();
+      for (const lang of LOUNGE_SUPPORTED_LANGUAGES) {
+        const title = draftMap[lang].title.trim();
+        const content = draftMap[lang].content.trim();
+        if (title.length > 0 && content.length > 0) {
+          compactTranslations[lang] = { title, content };
+        }
+      }
       const payload = {
-        title: this.annTitle().trim(),
-        content: this.annContent().trim(),
+        sourceLocale: this.annSourceLocale(),
+        translations: compactTranslations,
         severity: this.annSeverity(),
-        contentLocale: this.annLocale(),
       };
       const editId = this.editingAnnId();
       if (editId) {
@@ -437,6 +685,79 @@ export class LoungePageComponent implements OnInit {
     } finally {
       this.isSavingAnn.set(false);
     }
+  }
+
+  private clearAiDraftMarker(lang: LoungeLanguage): void {
+    if (!this.aiDraftedLocales().has(lang)) {
+      return;
+    }
+    this.aiDraftedLocales.update((prev) => {
+      const next = new Set(prev);
+      next.delete(lang);
+      return next;
+    });
+  }
+
+  private async runBatchTranslation(targetLocales: readonly LoungeLanguage[]): Promise<void> {
+    const requestSeq = ++this.translationRequestSeq;
+    const sourceLocale = this.annSourceLocale();
+    const sourceEntry = this.annTranslations()[sourceLocale];
+    this.isTranslatingAnn.set(true);
+    try {
+      const res = await this.repo.translateAnnouncement({
+        sourceLocale,
+        title: sourceEntry.title.trim(),
+        content: sourceEntry.content.trim(),
+        targetLocales: [...targetLocales],
+      });
+      if (requestSeq !== this.translationRequestSeq) {
+        return;
+      }
+      this.annTranslations.update((prev) => {
+        const next: AnnouncementDraftMap = { ...prev };
+        for (const lang of targetLocales) {
+          const entry = res.translations[lang];
+          if (entry !== undefined) {
+            next[lang] = { title: entry.title, content: entry.content };
+          }
+        }
+        return next;
+      });
+      this.aiDraftedLocales.update((prev) => {
+        const next = new Set(prev);
+        for (const lang of targetLocales) {
+          if (res.translations[lang] !== undefined) {
+            next.add(lang);
+          }
+        }
+        return next;
+      });
+      this.toast.show(this.i18n.t('lounge.ann_translate_success'), 'success');
+    } catch (err) {
+      if (requestSeq !== this.translationRequestSeq) {
+        return;
+      }
+      this.toast.show(this.resolveTranslationErrorMessage(err), 'error');
+    } finally {
+      if (requestSeq === this.translationRequestSeq) {
+        this.isTranslatingAnn.set(false);
+      }
+    }
+  }
+
+  private resolveTranslationErrorMessage(err: unknown): string {
+    if (err instanceof HttpErrorResponse) {
+      if (err.status === 429) {
+        return this.i18n.t('lounge.ann_translate_rate_limited');
+      }
+      if (err.status === 503) {
+        return this.i18n.t('lounge.ann_translate_unavailable');
+      }
+      if (err.status === 504) {
+        return this.i18n.t('lounge.ann_translate_timeout');
+      }
+    }
+    return this.i18n.t('lounge.ann_translate_error');
   }
 
   /** Opens custom delete confirmation modal for an announcement. */

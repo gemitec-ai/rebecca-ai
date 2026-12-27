@@ -9,6 +9,8 @@ import type {
   LoungeAdminUserStatusFilter,
   LoungeAdminUserTierFilter,
   LoungeCreateAnnouncementRequestDto,
+  LoungeTranslateAnnouncementRequestDto,
+  LoungeTranslateAnnouncementResponseDto,
   LoungeUpdateAnnouncementRequestDto,
 } from '@rebecca/types';
 
@@ -49,6 +51,10 @@ export interface LoungeAdminRepository {
   createAnnouncement(
     payload: LoungeCreateAnnouncementRequestDto,
   ): Promise<LoungeAdminAnnouncementItemDto>;
+  /** Translates a source announcement into requested target Lounge locales via Gemini. */
+  translateAnnouncement(
+    payload: LoungeTranslateAnnouncementRequestDto,
+  ): Promise<LoungeTranslateAnnouncementResponseDto>;
   /** Updates an existing announcement while preserving existing read receipts. */
   updateAnnouncement(
     id: string,

@@ -1102,7 +1102,7 @@ paths:
         '200':
           description: Paginated announcement list
     post:
-      summary: Create a Private Lounge announcement
+      summary: Create a multi-language Private Lounge announcement
       security:
         - BearerAuth: []
       requestBody:
@@ -1111,8 +1111,54 @@ paths:
           application/json:
             schema:
               type: object
-              required: [title, content, severity, contentLocale]
+              required: [sourceLocale, translations, severity]
               properties:
+                sourceLocale:
+                  type: string
+                  enum: [ja, en]
+                translations:
+                  type: object
+                  description: Map keyed by LoungeLanguage (`ja`, `en`, `de`, `pt`, `es`, `zh-HK`, `vi`, `th`). Must include `sourceLocale`.
+                  additionalProperties:
+                    type: object
+                    required: [title, content]
+                    properties:
+                      title:
+                        type: string
+                        minLength: 1
+                        maxLength: 120
+                      content:
+                        type: string
+                        minLength: 1
+                        maxLength: 10000
+                severity:
+                  type: string
+                  enum: [INFO, IMPORTANT]
+                isPublished:
+                  type: boolean
+                  default: true
+      responses:
+        '201':
+          description: Announcement created
+        '400':
+          description: Invalid sourceLocale, translations map, or severity
+
+  /lounge/announcements/translate:
+    post:
+      summary: Batch-translate an announcement draft into target Lounge locales using Gemini Structured Output (HITL — does not persist or publish)
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sourceLocale, title, content, targetLocales]
+              properties:
+                sourceLocale:
+                  type: string
+                  enum: [ja, en]
                 title:
                   type: string
                   minLength: 1
@@ -1121,18 +1167,26 @@ paths:
                   type: string
                   minLength: 1
                   maxLength: 10000
-                severity:
-                  type: string
-                  enum: [INFO, IMPORTANT]
-                contentLocale:
-                  type: string
-                  enum: [ja, en, de, pt, es, zh-HK, vi, th, bilingual]
-                isPublished:
-                  type: boolean
-                  default: true
+                targetLocales:
+                  type: array
+                  minItems: 1
+                  description: Target Lounge language codes (duplicates are deduplicated server-side; must not include sourceLocale).
+                  items:
+                    type: string
+                    enum: [ja, en, de, pt, es, zh-HK, vi, th]
       responses:
-        '201':
-          description: Announcement created
+        '200':
+          description: Translated `{ sourceLocale, translations }` draft map
+        '400':
+          description: Invalid payload or targetLocales includes sourceLocale
+        '429':
+          description: Translation rate limit exceeded (20 requests / 15 min)
+        '502':
+          description: Malformed or incomplete Gemini translation output
+        '503':
+          description: Gemini API key is not configured
+        '504':
+          description: Gemini translation timed out
 
   /lounge/announcements/{id}:
     parameters:
@@ -1142,12 +1196,43 @@ paths:
         schema:
           type: string
     patch:
-      summary: Update an existing announcement (preserves read receipts)
+      summary: Update an existing multi-language announcement (preserves read receipts)
       security:
         - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                sourceLocale:
+                  type: string
+                  enum: [ja, en]
+                translations:
+                  type: object
+                  additionalProperties:
+                    type: object
+                    required: [title, content]
+                    properties:
+                      title:
+                        type: string
+                        minLength: 1
+                        maxLength: 120
+                      content:
+                        type: string
+                        minLength: 1
+                        maxLength: 10000
+                severity:
+                  type: string
+                  enum: [INFO, IMPORTANT]
+                isPublished:
+                  type: boolean
       responses:
         '200':
           description: Updated announcement
+        '400':
+          description: Invalid patch or missing sourceLocale entry
         '404':
           description: Announcement not found
     delete:

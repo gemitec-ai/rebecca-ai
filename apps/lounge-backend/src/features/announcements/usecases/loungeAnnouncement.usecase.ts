@@ -71,7 +71,12 @@ export class LoungeAnnouncementUseCase implements ILoungeAnnouncementUseCase {
       clientGeo,
       this.geoPolicy,
     );
-    return this.announcementRepository.listPublishedForUser(uid, user.createdAt, query);
+    return this.announcementRepository.listPublishedForUser(
+      uid,
+      user.createdAt,
+      user.language,
+      query,
+    );
   }
 
   /** @inheritdoc */
@@ -85,7 +90,7 @@ export class LoungeAnnouncementUseCase implements ILoungeAnnouncementUseCase {
       clientGeo,
       this.geoPolicy,
     );
-    return this.announcementRepository.listUnreadForUser(uid, user.createdAt);
+    return this.announcementRepository.listUnreadForUser(uid, user.createdAt, user.language);
   }
 
   /** @inheritdoc */

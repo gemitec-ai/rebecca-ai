@@ -12,8 +12,12 @@ import {
   suspendLoungeUserViaService,
   unsuspendLoungeUserViaService,
 } from '../../src/core/loungeServiceClient';
+import { AnnouncementTranslationError } from '../../src/features/lounge/announcementTranslator';
 import { LoungeAdminController } from '../../src/features/lounge/controller';
-import { LoungeAdminRepository } from '../../src/features/lounge/repository';
+import {
+  AnnouncementInvariantError,
+  LoungeAdminRepository,
+} from '../../src/features/lounge/repository';
 import { LoungeAdminHttpError, LoungeAdminUseCase } from '../../src/features/lounge/usecase';
 import type { AuthenticatedRequest } from '../../src/types/auth';
 
@@ -97,10 +101,14 @@ function makeLot(overrides: Partial<LoungeCreditLotDoc> = {}): LoungeCreditLotDo
 function makeAnnouncement(overrides: Partial<LoungeAnnouncementDoc> = {}): LoungeAnnouncementDoc {
   return {
     id: 'ann_1',
-    title: 'Maintenance Notice',
-    content: 'Planned update at 02:00 UTC.',
+    sourceLocale: 'en',
+    translations: {
+      en: {
+        title: 'Maintenance Notice',
+        content: 'Planned update at 02:00 UTC.',
+      },
+    },
     severity: 'INFO',
-    contentLocale: 'en',
     isPublished: true,
     publishedAt: '2026-12-20T00:00:00.000Z',
     createdAt: '2026-12-20T00:00:00.000Z',
@@ -309,87 +317,148 @@ describe('LoungeAdminUseCase (#611 & #612)', () => {
     ).rejects.toMatchObject({ statusCode: 409 });
   });
 
-  it('validates announcement CRUD boundaries and strips control chars', async () => {
+  it('validates multi-language announcement CRUD boundaries, strips control chars, and delegates translation', async () => {
     const repo = makeRepo();
-    const uc = new LoungeAdminUseCase(repo);
+    const fakeTranslator = {
+      translate: jest.fn().mockResolvedValue({
+        en: { title: 'Hello World', content: 'Translated body' },
+        de: { title: 'Hallo Welt', content: 'Übersetzter Text' },
+      }),
+    };
+    const uc = new LoungeAdminUseCase(repo, fakeTranslator);
     const list = await uc.listAnnouncements({ page: 1, limit: 10 });
     expect(list.data).toHaveLength(1);
 
     const created = await uc.createAnnouncement('admin_1', {
-      title: 'Hello\r\nWorld',
-      content: 'Line 1\nLine 2\u0007',
+      sourceLocale: 'ja',
+      translations: {
+        ja: {
+          title: 'Hello\r\nWorld',
+          content: 'Line 1\nLine 2\u0007',
+        },
+        en: {
+          title: 'English Title',
+          content: 'English body',
+        },
+      },
       severity: 'IMPORTANT',
-      contentLocale: 'bilingual',
       isPublished: false,
     });
-    expect(created.title).toBe('Hello World');
-    expect(created.content).toBe('Line 1\nLine 2');
+    expect(created.sourceLocale).toBe('ja');
+    expect(created.translations.ja).toEqual({
+      title: 'Hello World',
+      content: 'Line 1\nLine 2',
+    });
     expect(created.isPublished).toBe(false);
 
     const updated = await uc.updateAnnouncement('ann_1', {
-      title: 'Updated',
-      content: 'Updated body',
+      sourceLocale: 'en',
+      translations: {
+        en: { title: 'Updated', content: 'Updated body' },
+      },
       severity: 'INFO',
-      contentLocale: 'ja',
       isPublished: true,
     });
-    expect(updated.title).toBe('Updated');
+    expect(updated.translations.en?.title).toBe('Updated');
     expect(updated.severity).toBe('INFO');
 
+    const translated = await uc.translateAnnouncement({
+      sourceLocale: 'ja',
+      title: 'お知らせ',
+      content: '本文',
+      targetLocales: ['en', 'de', 'en'],
+    });
+    expect(fakeTranslator.translate).toHaveBeenCalledWith({
+      sourceLocale: 'ja',
+      title: 'お知らせ',
+      content: '本文',
+      targetLocales: ['en', 'de'],
+    });
+    expect(translated.translations.de?.title).toBe('Hallo Welt');
+
+    // Validation failures (400)
     await expect(
       uc.createAnnouncement('admin_1', {
-        title: 42,
-        content: 'Body',
+        sourceLocale: 'fr',
+        translations: { fr: { title: 'T', content: 'B' } },
         severity: 'INFO',
-        contentLocale: 'en',
+      }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+    await expect(
+      uc.createAnnouncement('admin_1', {
+        sourceLocale: 'ja',
+        translations: [],
+        severity: 'INFO',
+      }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+    await expect(
+      uc.createAnnouncement('admin_1', {
+        sourceLocale: 'ja',
+        translations: {},
+        severity: 'INFO',
+      }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+    await expect(
+      uc.createAnnouncement('admin_1', {
+        sourceLocale: 'ja',
+        translations: { xx: { title: 'T', content: 'B' } },
+        severity: 'INFO',
+      }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+    await expect(
+      uc.createAnnouncement('admin_1', {
+        sourceLocale: 'ja',
+        translations: { ja: 'invalid' },
+        severity: 'INFO',
+      }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+    await expect(
+      uc.createAnnouncement('admin_1', {
+        sourceLocale: 'ja',
+        translations: { en: { title: 'Only EN', content: 'Body' } },
+        severity: 'INFO',
+      }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+    await expect(
+      uc.createAnnouncement('admin_1', {
+        sourceLocale: 'en',
+        translations: { en: { title: 42, content: 'Body' } },
+        severity: 'INFO',
       }),
     ).rejects.toThrow(LoungeAdminHttpError);
     await expect(
       uc.createAnnouncement('admin_1', {
-        title: 'x'.repeat(121),
-        content: 'Body',
+        sourceLocale: 'en',
+        translations: { en: { title: 'x'.repeat(121), content: 'Body' } },
         severity: 'INFO',
-        contentLocale: 'en',
       }),
     ).rejects.toThrow(LoungeAdminHttpError);
     await expect(
       uc.createAnnouncement('admin_1', {
-        title: 'Valid',
-        content: 123,
+        sourceLocale: 'en',
+        translations: { en: { title: 'Valid', content: 123 } },
         severity: 'INFO',
-        contentLocale: 'en',
       }),
     ).rejects.toThrow(LoungeAdminHttpError);
     await expect(
       uc.createAnnouncement('admin_1', {
-        title: 'Valid',
-        content: 'x'.repeat(10_001),
+        sourceLocale: 'en',
+        translations: { en: { title: 'Valid', content: 'x'.repeat(10_001) } },
         severity: 'INFO',
-        contentLocale: 'en',
       }),
     ).rejects.toThrow(LoungeAdminHttpError);
     await expect(
       uc.createAnnouncement('admin_1', {
-        title: 'Valid',
-        content: 'Body',
+        sourceLocale: 'en',
+        translations: { en: { title: 'Valid', content: 'Body' } },
         severity: 'CRITICAL',
-        contentLocale: 'en',
       }),
     ).rejects.toThrow(LoungeAdminHttpError);
     await expect(
       uc.createAnnouncement('admin_1', {
-        title: 'Valid',
-        content: 'Body',
+        sourceLocale: 'en',
+        translations: { en: { title: 'Valid', content: 'Body' } },
         severity: 'INFO',
-        contentLocale: 'xx',
-      }),
-    ).rejects.toThrow(LoungeAdminHttpError);
-    await expect(
-      uc.createAnnouncement('admin_1', {
-        title: 'Valid',
-        content: 'Body',
-        severity: 'INFO',
-        contentLocale: 'en',
         isPublished: 'true',
       }),
     ).rejects.toThrow(LoungeAdminHttpError);
@@ -397,15 +466,75 @@ describe('LoungeAdminUseCase (#611 & #612)', () => {
       uc.updateAnnouncement('ann_1', { isPublished: 'no' }),
     ).rejects.toMatchObject({ statusCode: 400 });
 
+    const invariantRepo = makeRepo({
+      updateAnnouncement: jest
+        .fn()
+        .mockRejectedValue(new AnnouncementInvariantError('Translations map must include sourceLocale "ja"')),
+    });
+    const invariantUc = new LoungeAdminUseCase(invariantRepo, fakeTranslator);
+    await expect(
+      invariantUc.updateAnnouncement('ann_1', { sourceLocale: 'ja' }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+
+    await expect(
+      uc.translateAnnouncement({
+        sourceLocale: 'ja',
+        title: 'T',
+        content: 'B',
+        targetLocales: 'en',
+      }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+    await expect(
+      uc.translateAnnouncement({
+        sourceLocale: 'ja',
+        title: 'T',
+        content: 'B',
+        targetLocales: [],
+      }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+    await expect(
+      uc.translateAnnouncement({
+        sourceLocale: 'ja',
+        title: 'T',
+        content: 'B',
+        targetLocales: ['ja'],
+      }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+    await expect(
+      uc.translateAnnouncement({
+        sourceLocale: 'ja',
+        title: 'T',
+        content: 'B',
+        targetLocales: ['zz'],
+      }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+
+    const txErr = new AnnouncementTranslationError(503, 'API key missing');
+    fakeTranslator.translate.mockRejectedValueOnce(txErr);
+    let caughtTxErr: unknown;
+    try {
+      await uc.translateAnnouncement({
+        sourceLocale: 'ja',
+        title: 'T',
+        content: 'B',
+        targetLocales: ['en'],
+      });
+    } catch (err) {
+      caughtTxErr = err;
+    }
+    expect(caughtTxErr).toBeInstanceOf(LoungeAdminHttpError);
+    expect((caughtTxErr as LoungeAdminHttpError).statusCode).toBe(503);
+    expect((caughtTxErr as LoungeAdminHttpError).cause).toBe(txErr);
+
     const missingRepo = makeRepo({
       deleteAnnouncement: jest.fn().mockResolvedValue(false),
       updateAnnouncement: jest.fn().mockResolvedValue(null),
     });
-    const missingUc = new LoungeAdminUseCase(missingRepo);
+    const missingUc = new LoungeAdminUseCase(missingRepo, fakeTranslator);
     await expect(missingUc.deleteAnnouncement('missing')).rejects.toMatchObject({ statusCode: 404 });
-    await expect(missingUc.updateAnnouncement('missing', { title: 'New' })).rejects.toMatchObject({
-      statusCode: 404,
-    });
+    await expect(
+      missingUc.updateAnnouncement('missing', { severity: 'IMPORTANT' }),
+    ).rejects.toMatchObject({ statusCode: 404 });
   });
 
   describe('loungeServiceClient', () => {
@@ -473,6 +602,7 @@ describe('LoungeAdminUseCase (#611 & #612)', () => {
         createAnnouncement: jest.fn().mockResolvedValue({ id: 'ann_1' }),
         updateAnnouncement: jest.fn().mockResolvedValue({ id: 'ann_1' }),
         deleteAnnouncement: jest.fn().mockResolvedValue(undefined),
+        translateAnnouncement: jest.fn().mockResolvedValue({ sourceLocale: 'ja', translations: {} }),
       } as unknown as LoungeAdminUseCase;
       const ctrl = new LoungeAdminController(uc);
 
@@ -604,10 +734,27 @@ describe('LoungeAdminUseCase (#611 & #612)', () => {
 
       const patchOk = createFakeRes();
       await ctrl.updateAnnouncement(
-        { params: { id: 'ann_1' }, body: { title: 'Updated' } } as unknown as AuthenticatedRequest,
+        { params: { id: 'ann_1' }, body: { severity: 'IMPORTANT' } } as unknown as AuthenticatedRequest,
         patchOk.res,
       );
       expect(patchOk.statusCode).toBe(200);
+
+      const translateBad = createFakeRes();
+      await ctrl.translateAnnouncement(
+        { user: { uid: 'admin_1' }, body: [] } as unknown as AuthenticatedRequest,
+        translateBad.res,
+      );
+      expect(translateBad.statusCode).toBe(400);
+
+      const translateOk = createFakeRes();
+      await ctrl.translateAnnouncement(
+        {
+          user: { uid: 'admin_1' },
+          body: { sourceLocale: 'ja', title: 'Hi', content: 'Body', targetLocales: ['en'] },
+        } as unknown as AuthenticatedRequest,
+        translateOk.res,
+      );
+      expect(translateOk.statusCode).toBe(200);
 
       const delOk = createFakeRes();
       await ctrl.deleteAnnouncement(
@@ -868,9 +1015,19 @@ describe('LoungeAdminUseCase (#611 & #612)', () => {
       expect((await repo.listAnnouncements({ page: 5, limit: 1 })).items).toHaveLength(1);
       expect((await repo.listAnnouncements({ page: 1, limit: 10 })).totalItems).toBe(2);
       expect(
-        (await repo.updateAnnouncement('ann_2', { title: 'Edited', updatedAt: '2026-12-27T00:00:00.000Z' }))
-          ?.title,
+        (
+          await repo.updateAnnouncement('ann_2', {
+            translations: { en: { title: 'Edited', content: 'Edited body' } },
+            updatedAt: '2026-12-27T00:00:00.000Z',
+          })
+        )?.translations.en?.title,
       ).toBe('Edited');
+      await expect(
+        repo.updateAnnouncement('ann_2', {
+          sourceLocale: 'ja',
+          updatedAt: '2026-12-27T00:00:00.000Z',
+        }),
+      ).rejects.toBeInstanceOf(AnnouncementInvariantError);
       expect(
         await repo.updateAnnouncement('ann_missing', { updatedAt: '2026-12-27T00:00:00.000Z' }),
       ).toBeNull();

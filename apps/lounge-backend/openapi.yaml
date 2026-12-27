@@ -33,7 +33,7 @@ paths:
             default: 20
       responses:
         '200':
-          description: Paginated announcement history with per-user read status and bounded unreadCount
+          description: Paginated announcement history resolved per user language (`user.language` -> `en` -> `sourceLocale`) with per-user read status and bounded unreadCount (contentLocale enum is `ja | en | de | pt | es | zh-HK | vi | th`)
         '403':
           description: ACCOUNT_DELETING or Geo-IP restricted
 
@@ -42,7 +42,7 @@ paths:
       summary: List unread announcements inside bounded 90-day / 50-item active window (allowed for SUSPENDED users)
       responses:
         '200':
-          description: Unread items sorted IMPORTANT first, then publishedAt DESC
+          description: Unread items resolved per user language (`user.language` -> `en` -> `sourceLocale`) and sorted IMPORTANT first, then publishedAt DESC
 
   /announcements/read:
     post:

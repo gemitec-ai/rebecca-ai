@@ -5,9 +5,10 @@ import {
   type LoungeAccountStatus,
   type LoungeAdminUserStatusFilter,
   type LoungeAdminUserTierFilter,
-  type LoungeAnnouncementContentLocale,
   type LoungeAnnouncementDoc,
   type LoungeAnnouncementSeverity,
+  type LoungeAnnouncementSourceLocale,
+  type LoungeAnnouncementTranslations,
   type LoungeCreditLotDoc,
   type LoungeSubscriptionDoc,
   type LoungeUserDoc,
@@ -16,6 +17,14 @@ import {
 const DELETE_BATCH_LIMIT = 450;
 const SEARCH_FALLBACK_SCAN_CAP = 500;
 const DOC_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
+
+/** Raised inside a transaction when an announcement update would violate the sourceLocale invariant. */
+export class AnnouncementInvariantError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'AnnouncementInvariantError';
+  }
+}
 
 /** Internal query filter parameters for paginated Private Lounge account listings. */
 export interface LoungeAdminUserQueryParams {
@@ -342,10 +351,9 @@ export class LoungeAdminRepository {
   public async updateAnnouncement(
     id: string,
     patch: {
-      readonly title?: string;
-      readonly content?: string;
+      readonly sourceLocale?: LoungeAnnouncementSourceLocale;
+      readonly translations?: LoungeAnnouncementTranslations;
       readonly severity?: LoungeAnnouncementSeverity;
-      readonly contentLocale?: LoungeAnnouncementContentLocale;
       readonly isPublished?: boolean;
       readonly updatedAt: string;
     },
@@ -357,12 +365,18 @@ export class LoungeAdminRepository {
       if (!snap.exists || !existing) {
         return null;
       }
+      const nextSourceLocale = patch.sourceLocale ?? existing.sourceLocale;
+      const nextTranslations = patch.translations ?? existing.translations;
+      if (nextTranslations[nextSourceLocale] === undefined) {
+        throw new AnnouncementInvariantError(
+          `Translations map must include sourceLocale "${nextSourceLocale}"`,
+        );
+      }
       const nextDoc: LoungeAnnouncementDoc = {
         ...existing,
-        ...(patch.title !== undefined ? { title: patch.title } : {}),
-        ...(patch.content !== undefined ? { content: patch.content } : {}),
+        sourceLocale: nextSourceLocale,
+        translations: nextTranslations,
         ...(patch.severity !== undefined ? { severity: patch.severity } : {}),
-        ...(patch.contentLocale !== undefined ? { contentLocale: patch.contentLocale } : {}),
         ...(patch.isPublished !== undefined ? { isPublished: patch.isPublished } : {}),
         updatedAt: patch.updatedAt,
       };

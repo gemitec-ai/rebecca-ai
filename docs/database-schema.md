@@ -808,10 +808,9 @@ Document ID = `ann_<uuid>`. Composite index: `(isPublished ASC, publishedAt DESC
 | Field Name | Type | Description |
 | :--- | :--- | :--- |
 | `id` | `string` (Doc ID) | Unique announcement identifier. |
-| `title` | `string` | Plain-text title (`1..120 chars`, control chars stripped). |
-| `content` | `string` | Markdown body (`1..10,000 chars`, rendered strictly via DOMPurify allowlist). |
+| `sourceLocale` | `'ja' \| 'en'` | Canonical authoring language required to be present in `translations`. |
+| `translations` | `Partial<Record<LoungeLanguage, { title: string; content: string }>>` | Per-locale localized title (`1..120 chars`, control chars stripped) and Markdown body (`1..10,000 chars`, rendered strictly via DOMPurify allowlist). Lounge BFF resolves `user.language` -> `'en'` -> `sourceLocale` and returns the resolved BCP-47 tag as `contentLocale` (WCAG 3.1.2). |
 | `severity` | `'INFO' \| 'IMPORTANT'` | Visual and semantic severity level (`IMPORTANT` sorts first in unread stepper). |
-| `contentLocale` | `LoungeLanguage \| 'bilingual'` | Content language tag driving HTML `[lang]` (WCAG 3.1.2). |
 | `isPublished` | `boolean` | Publication visibility flag. |
 | `publishedAt` | `Timestamp` (ISO 8601) | Publication timestamp used for history ordering and 90-day unread lookback. |
 | `createdAt` | `Timestamp` (ISO 8601) | Creation timestamp. |

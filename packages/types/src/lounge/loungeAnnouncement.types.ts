@@ -8,8 +8,35 @@ import type { LoungePaginatedResponseDto } from './loungeSession.types';
 /** Visual and semantic severity level for an in-app Private Lounge announcement. */
 export type LoungeAnnouncementSeverity = 'INFO' | 'IMPORTANT';
 
-/** Language tag for an announcement Markdown body (drives HTML `lang` per WCAG 3.1.2). */
-export type LoungeAnnouncementContentLocale = LoungeLanguage | 'bilingual';
+/** Language tag for a resolved announcement Markdown body (drives HTML `lang` per WCAG 3.1.2). */
+export type LoungeAnnouncementContentLocale = LoungeLanguage;
+
+/** Supported canonical source language codes for authoring and AI batch translation. */
+export type LoungeAnnouncementSourceLocale = 'ja' | 'en';
+
+/** Canonical list of permitted source locales for announcements. */
+export const LOUNGE_ANNOUNCEMENT_SOURCE_LOCALES: readonly LoungeAnnouncementSourceLocale[] = [
+  'ja',
+  'en',
+] as const;
+
+/** Localized title and Markdown body pair for a single announcement locale. */
+export interface LoungeAnnouncementTranslation {
+  title: string;
+  content: string;
+}
+
+/** Per-locale translation map keyed by supported `LoungeLanguage` codes. */
+export type LoungeAnnouncementTranslations = Partial<
+  Record<LoungeLanguage, LoungeAnnouncementTranslation>
+>;
+
+/** Resolved single-locale announcement content returned to a specific user. */
+export interface ResolvedLoungeAnnouncementContent {
+  readonly title: string;
+  readonly content: string;
+  readonly contentLocale: LoungeLanguage;
+}
 
 /** Maximum character count allowed for an announcement title. */
 export const LOUNGE_ANNOUNCEMENT_TITLE_MAX_LENGTH = 120;
@@ -35,10 +62,9 @@ export const LOUNGE_ANNOUNCEMENT_SEVERITIES: readonly LoungeAnnouncementSeverity
 /** Persisted Firestore schema shape for `lounge_announcements` documents. */
 export interface LoungeAnnouncementDoc {
   id: string;
-  title: string;
-  content: string;
+  sourceLocale: LoungeAnnouncementSourceLocale;
+  translations: LoungeAnnouncementTranslations;
   severity: LoungeAnnouncementSeverity;
-  contentLocale: LoungeAnnouncementContentLocale;
   isPublished: boolean;
   publishedAt: string;
   createdAt: string;
@@ -93,13 +119,12 @@ export interface LoungeMarkAnnouncementsReadResponseDto {
   markedIds: string[];
 }
 
-/** Admin Dashboard announcement DTO exposing publishing flags and audit metadata. */
+/** Admin Dashboard announcement DTO exposing all localized entries, publishing flags, and audit metadata. */
 export interface LoungeAdminAnnouncementItemDto {
   id: string;
-  title: string;
-  content: string;
+  sourceLocale: LoungeAnnouncementSourceLocale;
+  translations: LoungeAnnouncementTranslations;
   severity: LoungeAnnouncementSeverity;
-  contentLocale: LoungeAnnouncementContentLocale;
   isPublished: boolean;
   publishedAt: string;
   createdAt: string;
@@ -111,35 +136,80 @@ export interface LoungeAdminAnnouncementItemDto {
 export type LoungeAdminAnnouncementListResponseDto =
   LoungePaginatedResponseDto<LoungeAdminAnnouncementItemDto>;
 
-/** Request payload creating a new Private Lounge announcement from the Admin Dashboard. */
+/** Request payload creating a new multi-language Private Lounge announcement from the Admin Dashboard. */
 export interface LoungeCreateAnnouncementRequestDto {
-  title: string;
-  content: string;
+  sourceLocale: LoungeAnnouncementSourceLocale;
+  translations: LoungeAnnouncementTranslations;
   severity: LoungeAnnouncementSeverity;
-  contentLocale: LoungeAnnouncementContentLocale;
   isPublished?: boolean;
 }
 
 /** Request payload updating an existing Private Lounge announcement (preserves existing read receipts). */
 export interface LoungeUpdateAnnouncementRequestDto {
-  title?: string;
-  content?: string;
+  sourceLocale?: LoungeAnnouncementSourceLocale;
+  translations?: LoungeAnnouncementTranslations;
   severity?: LoungeAnnouncementSeverity;
-  contentLocale?: LoungeAnnouncementContentLocale;
   isPublished?: boolean;
 }
 
-/** Projects a persisted `LoungeAnnouncementDoc` to a safe public Lounge DTO (strips `createdBy`). */
+/** Request payload triggering Gemini Structured Output batch translation into target Lounge locales. */
+export interface LoungeTranslateAnnouncementRequestDto {
+  sourceLocale: LoungeAnnouncementSourceLocale;
+  title: string;
+  content: string;
+  targetLocales: LoungeLanguage[];
+}
+
+/** Response payload containing AI-drafted translations keyed by requested target `LoungeLanguage`. */
+export interface LoungeTranslateAnnouncementResponseDto {
+  sourceLocale: LoungeAnnouncementSourceLocale;
+  translations: LoungeAnnouncementTranslations;
+}
+
+/**
+ * Resolves localized announcement content using deterministic fallback order:
+ * `preferredLocale` -> `'en'` -> `doc.sourceLocale`.
+ *
+ * @throws Error When the mandatory `doc.translations[doc.sourceLocale]` entry is missing.
+ */
+export function resolveLoungeAnnouncementContent(
+  doc: Pick<LoungeAnnouncementDoc, 'id' | 'sourceLocale' | 'translations'>,
+  preferredLocale: LoungeLanguage,
+): ResolvedLoungeAnnouncementContent {
+  const candidates: readonly LoungeLanguage[] =
+    preferredLocale === 'en'
+      ? ['en', doc.sourceLocale]
+      : [preferredLocale, 'en', doc.sourceLocale];
+
+  for (const locale of candidates) {
+    const entry = doc.translations[locale];
+    if (entry !== undefined) {
+      return {
+        title: entry.title,
+        content: entry.content,
+        contentLocale: locale,
+      };
+    }
+  }
+
+  throw new Error(
+    `Corrupted lounge_announcements doc "${doc.id}": missing sourceLocale "${doc.sourceLocale}" translation`,
+  );
+}
+
+/** Projects a persisted `LoungeAnnouncementDoc` to a safe localized public Lounge DTO (strips `createdBy`). */
 export function toPublicLoungeAnnouncement(
   doc: LoungeAnnouncementDoc,
   readAt: string | null,
+  preferredLocale: LoungeLanguage,
 ): LoungeAnnouncementItemDto {
+  const resolved = resolveLoungeAnnouncementContent(doc, preferredLocale);
   return {
     id: doc.id,
-    title: doc.title,
-    content: doc.content,
+    title: resolved.title,
+    content: resolved.content,
     severity: doc.severity,
-    contentLocale: doc.contentLocale,
+    contentLocale: resolved.contentLocale,
     publishedAt: doc.publishedAt,
     isRead: readAt !== null,
     readAt,

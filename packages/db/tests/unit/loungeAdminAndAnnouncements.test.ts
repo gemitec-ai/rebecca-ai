@@ -6,6 +6,12 @@ import {
 } from '../../src/converters/lounge/loungeAnnouncement.converters';
 import { loungeUserConverter } from '../../src/converters/lounge/loungeAccount.converters';
 import { loungeTrialGrantConverter } from '../../src/converters/lounge/loungeBilling.converters';
+import {
+  LOUNGE_ANNOUNCEMENT_CONTENT_MAX_LENGTH,
+  LOUNGE_ANNOUNCEMENT_TITLE_MAX_LENGTH,
+  resolveLoungeAnnouncementContent,
+  toPublicLoungeAnnouncement,
+} from '@rebecca/types';
 import type {
   LoungeAnnouncementDoc,
   LoungeAnnouncementReadDoc,
@@ -83,10 +89,18 @@ describe('@rebecca/db Lounge #611 & #612 converters', () => {
   it('round-trips loungeAnnouncementConverter and loungeAnnouncementReadConverter', () => {
     const ann: LoungeAnnouncementDoc = {
       id: 'ann_1',
-      title: 'Scheduled Maintenance',
-      content: '### Details\nMaintenance window.',
+      sourceLocale: 'ja',
+      translations: {
+        ja: {
+          title: '定期メンテナンスのお知らせ',
+          content: '### 詳細\nメンテナンスを実施します。',
+        },
+        en: {
+          title: 'Scheduled Maintenance',
+          content: '### Details\nMaintenance window.',
+        },
+      },
       severity: 'IMPORTANT',
-      contentLocale: 'bilingual',
       isPublished: true,
       publishedAt: '2026-12-27T00:00:00.000Z',
       createdAt: '2026-12-27T00:00:00.000Z',
@@ -109,5 +123,144 @@ describe('@rebecca/db Lounge #611 & #612 converters', () => {
       makeSnap('user_1_ann_1', serializedRead),
     );
     expect(parsedRead).toEqual(receipt);
+  });
+
+  it('rejects invalid translation maps, unknown locales, missing sourceLocale, and oversized entries', () => {
+    const base = {
+      sourceLocale: 'ja',
+      severity: 'INFO',
+      isPublished: true,
+      publishedAt: Timestamp.fromDate(new Date('2026-12-27T00:00:00.000Z')),
+      createdAt: Timestamp.fromDate(new Date('2026-12-27T00:00:00.000Z')),
+      updatedAt: Timestamp.fromDate(new Date('2026-12-27T00:00:00.000Z')),
+    };
+
+    expect(() =>
+      loungeAnnouncementConverter.fromFirestore(makeSnap('ann_bad_map', { ...base, translations: [] })),
+    ).toThrow(/translations/);
+
+    expect(() =>
+      loungeAnnouncementConverter.fromFirestore(
+        makeSnap('ann_bad_loc', {
+          ...base,
+          translations: { ja: { title: 'a', content: 'b' }, fr: { title: 'a', content: 'b' } },
+        }),
+      ),
+    ).toThrow(/Unsupported locale "fr"/);
+
+    expect(() =>
+      loungeAnnouncementConverter.fromFirestore(
+        makeSnap('ann_bad_entry', {
+          ...base,
+          translations: { ja: 'not-an-object' },
+        }),
+      ),
+    ).toThrow(/Invalid translation entry/);
+
+    expect(() =>
+      loungeAnnouncementConverter.fromFirestore(
+        makeSnap('ann_missing_src', {
+          ...base,
+          translations: { en: { title: 'English', content: 'Body' } },
+        }),
+      ),
+    ).toThrow(/Missing sourceLocale "ja"/);
+
+    expect(() =>
+      loungeAnnouncementConverter.fromFirestore(
+        makeSnap('ann_long_title', {
+          ...base,
+          translations: {
+            ja: { title: 'x'.repeat(LOUNGE_ANNOUNCEMENT_TITLE_MAX_LENGTH + 1), content: 'Body' },
+          },
+        }),
+      ),
+    ).toThrow(/Invalid "title"/);
+
+    expect(() =>
+      loungeAnnouncementConverter.fromFirestore(
+        makeSnap('ann_long_content', {
+          ...base,
+          translations: {
+            ja: { title: 'Title', content: 'y'.repeat(LOUNGE_ANNOUNCEMENT_CONTENT_MAX_LENGTH + 1) },
+          },
+        }),
+      ),
+    ).toThrow(/Invalid "content"/);
+
+    expect(() =>
+      loungeAnnouncementConverter.fromFirestore(
+        makeSnap('ann_empty_title', {
+          ...base,
+          translations: { ja: { title: '   ', content: 'Body' } },
+        }),
+      ),
+    ).toThrow(/Invalid "title"/);
+  });
+
+  it('resolves localized announcement content with deterministic preferred -> en -> sourceLocale fallback', () => {
+    const docWithEn: LoungeAnnouncementDoc = {
+      id: 'ann_multi',
+      sourceLocale: 'ja',
+      translations: {
+        ja: { title: '日本語タイトル', content: '日本語本文' },
+        en: { title: 'English Title', content: 'English Body' },
+        th: { title: 'หัวข้อภาษาไทย', content: 'เนื้อหาภาษาไทย' },
+      },
+      severity: 'INFO',
+      isPublished: true,
+      publishedAt: '2026-12-27T00:00:00.000Z',
+      createdAt: '2026-12-27T00:00:00.000Z',
+      updatedAt: '2026-12-27T00:00:00.000Z',
+      createdBy: 'admin_1',
+    };
+
+    expect(resolveLoungeAnnouncementContent(docWithEn, 'th')).toEqual({
+      title: 'หัวข้อภาษาไทย',
+      content: 'เนื้อหาภาษาไทย',
+      contentLocale: 'th',
+    });
+    expect(resolveLoungeAnnouncementContent(docWithEn, 'de')).toEqual({
+      title: 'English Title',
+      content: 'English Body',
+      contentLocale: 'en',
+    });
+
+    const jaOnly: LoungeAnnouncementDoc = {
+      ...docWithEn,
+      translations: {
+        ja: { title: '日本語のみ', content: '本文' },
+      },
+    };
+    expect(resolveLoungeAnnouncementContent(jaOnly, 'de')).toEqual({
+      title: '日本語のみ',
+      content: '本文',
+      contentLocale: 'ja',
+    });
+    expect(resolveLoungeAnnouncementContent(jaOnly, 'en')).toEqual({
+      title: '日本語のみ',
+      content: '本文',
+      contentLocale: 'ja',
+    });
+
+    const projected = toPublicLoungeAnnouncement(docWithEn, '2026-12-27T01:00:00.000Z', 'th');
+    expect(projected).toEqual({
+      id: 'ann_multi',
+      title: 'หัวข้อภาษาไทย',
+      content: 'เนื้อหาภาษาไทย',
+      severity: 'INFO',
+      contentLocale: 'th',
+      publishedAt: '2026-12-27T00:00:00.000Z',
+      isRead: true,
+      readAt: '2026-12-27T01:00:00.000Z',
+    });
+    expect('createdBy' in projected).toBe(false);
+
+    expect(() =>
+      resolveLoungeAnnouncementContent(
+        { id: 'ann_corrupt', sourceLocale: 'ja', translations: {} },
+        'de',
+      ),
+    ).toThrow(/missing sourceLocale "ja"/);
   });
 });

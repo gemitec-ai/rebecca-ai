@@ -9,6 +9,8 @@ import type {
   LoungeAdminUserDetailDto,
   LoungeAdminUserListResponseDto,
   LoungeCreateAnnouncementRequestDto,
+  LoungeTranslateAnnouncementRequestDto,
+  LoungeTranslateAnnouncementResponseDto,
   LoungeUpdateAnnouncementRequestDto,
 } from '@rebecca/types';
 import { environment } from '../../../environments/environment';
@@ -92,6 +94,18 @@ export class HttpLoungeAdminRepository implements LoungeAdminRepository {
   ): Promise<LoungeAdminAnnouncementItemDto> {
     return firstValueFrom(
       this.http.post<LoungeAdminAnnouncementItemDto>(`${this.baseUrl}/announcements`, payload),
+    );
+  }
+
+  /** @inheritdoc */
+  public translateAnnouncement(
+    payload: LoungeTranslateAnnouncementRequestDto,
+  ): Promise<LoungeTranslateAnnouncementResponseDto> {
+    return firstValueFrom(
+      this.http.post<LoungeTranslateAnnouncementResponseDto>(
+        `${this.baseUrl}/announcements/translate`,
+        payload,
+      ),
     );
   }
 

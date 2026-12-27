@@ -27,17 +27,11 @@ export class AnnouncementModalComponent {
   public readonly activeItem = this.facade.activeAnnouncementModalItem;
   public readonly isOpen = computed(() => this.activeItem() !== null);
 
-  public readonly htmlLangAttr = computed(() => {
-    const locale = this.activeItem()?.contentLocale;
-    if (!locale || locale === 'bilingual') {
-      return null;
-    }
-    return locale;
-  });
+  public readonly htmlLangAttr = computed(() => this.activeItem()?.contentLocale ?? null);
 
   public readonly showCrossLocaleNote = computed(() => {
     const locale = this.activeItem()?.contentLocale;
-    if (!locale || locale === 'bilingual') {
+    if (!locale) {
       return false;
     }
     return locale !== this.facade.lang();

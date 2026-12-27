@@ -12,6 +12,7 @@ import {
   type LoungeAnnouncementItemDto,
   type LoungeAnnouncementListResponseDto,
   type LoungeAnnouncementReadDoc,
+  type LoungeLanguage,
   type LoungePaginationQueryDto,
   type LoungeUnreadAnnouncementsResponseDto,
 } from '@rebecca/types';
@@ -32,6 +33,7 @@ export interface ILoungeAnnouncementRepository {
   listPublishedForUser(
     uid: string,
     userCreatedAtIso: string,
+    preferredLocale: LoungeLanguage,
     query?: LoungePaginationQueryDto,
     now?: Date,
   ): Promise<LoungeAnnouncementListResponseDto>;
@@ -43,6 +45,7 @@ export interface ILoungeAnnouncementRepository {
   listUnreadForUser(
     uid: string,
     userCreatedAtIso: string,
+    preferredLocale: LoungeLanguage,
     now?: Date,
   ): Promise<LoungeUnreadAnnouncementsResponseDto>;
   /**
@@ -106,6 +109,7 @@ export class LoungeAnnouncementRepository implements ILoungeAnnouncementReposito
   private async batchJoinReads(
     uid: string,
     announcements: readonly LoungeAnnouncementDoc[],
+    preferredLocale: LoungeLanguage,
   ): Promise<LoungeAnnouncementItemDto[]> {
     if (announcements.length === 0) {
       return [];
@@ -119,7 +123,7 @@ export class LoungeAnnouncementRepository implements ILoungeAnnouncementReposito
     return announcements.map((ann, idx) => {
       const snap = readSnaps[idx];
       const readData = snap && snap.exists ? (snap.data() as LoungeAnnouncementReadDoc | undefined) : undefined;
-      return toPublicLoungeAnnouncement(ann, readData?.readAt ?? null);
+      return toPublicLoungeAnnouncement(ann, readData?.readAt ?? null, preferredLocale);
     });
   }
 
@@ -127,6 +131,7 @@ export class LoungeAnnouncementRepository implements ILoungeAnnouncementReposito
   public async listUnreadForUser(
     uid: string,
     userCreatedAtIso: string,
+    preferredLocale: LoungeLanguage,
     now: Date = new Date(),
   ): Promise<LoungeUnreadAnnouncementsResponseDto> {
     const windowStartIso = resolveUnreadWindowStartIso(userCreatedAtIso, now);
@@ -139,7 +144,7 @@ export class LoungeAnnouncementRepository implements ILoungeAnnouncementReposito
       .get();
 
     const activeDocs = activeSnap.docs.map((doc) => doc.data());
-    const joined = await this.batchJoinReads(uid, activeDocs);
+    const joined = await this.batchJoinReads(uid, activeDocs, preferredLocale);
     const unread = sortUnreadItems(joined.filter((item) => !item.isRead));
     return {
       items: unread,
@@ -151,6 +156,7 @@ export class LoungeAnnouncementRepository implements ILoungeAnnouncementReposito
   public async listPublishedForUser(
     uid: string,
     userCreatedAtIso: string,
+    preferredLocale: LoungeLanguage,
     query?: LoungePaginationQueryDto,
     now: Date = new Date(),
   ): Promise<LoungeAnnouncementListResponseDto> {
@@ -161,7 +167,7 @@ export class LoungeAnnouncementRepository implements ILoungeAnnouncementReposito
 
     const [countSnap, unreadSummary] = await Promise.all([
       baseQuery.count().get(),
-      this.listUnreadForUser(uid, userCreatedAtIso, now),
+      this.listUnreadForUser(uid, userCreatedAtIso, preferredLocale, now),
     ]);
     const totalItems = countSnap.data().count;
     const totalPages = Math.max(1, Math.ceil(totalItems / safeQuery.limit));
@@ -171,7 +177,7 @@ export class LoungeAnnouncementRepository implements ILoungeAnnouncementReposito
     const pagedQuery = offset > 0 ? baseQuery.offset(offset) : baseQuery;
     const pageSnap = await pagedQuery.limit(safeQuery.limit).get();
     const docs = pageSnap.docs.map((doc) => doc.data());
-    const items = await this.batchJoinReads(uid, docs);
+    const items = await this.batchJoinReads(uid, docs, preferredLocale);
     const hasMore = offset + items.length < totalItems;
 
     return {

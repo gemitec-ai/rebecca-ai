@@ -67,23 +67,56 @@ describe('HttpLoungeAdminRepository', () => {
     listReq.flush({ data: [], meta: { totalItems: 0, totalPages: 1, currentPage: 1, limit: 20, nextCursor: null, hasMore: false } });
     await listP;
 
-    const createP = repo.createAnnouncement({
-      title: 'Title',
-      content: 'Body',
-      severity: 'INFO',
-      contentLocale: 'en',
+    const createPayload = {
+      sourceLocale: 'en' as const,
+      translations: {
+        en: { title: 'Title', content: 'Body' },
+      },
+      severity: 'INFO' as const,
       isPublished: true,
-    });
+    };
+    const createP = repo.createAnnouncement(createPayload);
     const cReq = httpMock.expectOne(`${baseUrl}/announcements`);
     expect(cReq.request.method).toBe('POST');
-    cReq.flush({ id: 'ann_1' });
+    expect(cReq.request.body).toEqual(createPayload);
+    cReq.flush({ id: 'ann_1', ...createPayload, publishedAt: '2026-12-27T00:00:00.000Z', createdAt: '2026-12-27T00:00:00.000Z', updatedAt: '2026-12-27T00:00:00.000Z' });
     await createP;
 
-    const updateP = repo.updateAnnouncement('ann_1', { title: 'Updated' });
+    const translatePayload = {
+      sourceLocale: 'en' as const,
+      title: 'Title',
+      content: 'Body',
+      targetLocales: ['ja' as const, 'de' as const],
+    };
+    const translateP = repo.translateAnnouncement(translatePayload);
+    const tReq = httpMock.expectOne(`${baseUrl}/announcements/translate`);
+    expect(tReq.request.method).toBe('POST');
+    expect(tReq.request.body).toEqual(translatePayload);
+    const translateResp = {
+      sourceLocale: 'en' as const,
+      translations: { ja: { title: 'タイトル', content: '本文' } },
+    };
+    tReq.flush(translateResp);
+    expect(await translateP).toEqual(translateResp);
+
+    const updatePayload = {
+      sourceLocale: 'en' as const,
+      translations: { en: { title: 'Updated', content: 'Body' } },
+    };
+    const updateP = repo.updateAnnouncement('ann_1', updatePayload);
     const pReq = httpMock.expectOne(`${baseUrl}/announcements/ann_1`);
     expect(pReq.request.method).toBe('PATCH');
-    pReq.flush({ id: 'ann_1', title: 'Updated' });
-    await updateP;
+    expect(pReq.request.body).toEqual(updatePayload);
+    pReq.flush({
+      id: 'ann_1',
+      ...updatePayload,
+      severity: 'INFO',
+      isPublished: true,
+      publishedAt: '2026-12-27T00:00:00.000Z',
+      createdAt: '2026-12-27T00:00:00.000Z',
+      updatedAt: '2026-12-27T00:00:00.000Z',
+    });
+    expect((await updateP).translations.en?.title).toBe('Updated');
 
     const deleteP = repo.deleteAnnouncement('ann_1');
     const dReq = httpMock.expectOne(`${baseUrl}/announcements/ann_1`);

@@ -170,6 +170,22 @@ export class LoungeAdminController {
     }
   }
 
+  /** Handles `POST /api/v1/lounge/announcements/translate`. */
+  public async translateAnnouncement(req: AuthenticatedRequest, res: Response): Promise<void> {
+    try {
+      this.requireAdminUid(req);
+      if (typeof req.body !== 'object' || req.body === null || Array.isArray(req.body)) {
+        throw new LoungeAdminHttpError(400, 'Request body must be a JSON object');
+      }
+      const translated = await this.useCase.translateAnnouncement(
+        req.body as Record<string, unknown>,
+      );
+      res.status(200).json(translated);
+    } catch (err) {
+      handleError(res, err, 'POST /api/v1/lounge/announcements/translate', getTraceHeader(req));
+    }
+  }
+
   /** Handles `PATCH /api/v1/lounge/announcements/:id`. */
   public async updateAnnouncement(req: AuthenticatedRequest, res: Response): Promise<void> {
     try {
