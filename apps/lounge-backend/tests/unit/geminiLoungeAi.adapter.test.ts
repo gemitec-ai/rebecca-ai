@@ -207,6 +207,15 @@ describe('GeminiLoungeAiAdapter ReAct Loops & Client Config', () => {
           coreProfile: {},
           recentRawMessages: [
             {
+              id: 'pm_0',
+              sessionId: 'uid_pacing_1',
+              uid: 'uid_pacing_1',
+              role: 'USER',
+              content: 'こんにちは',
+              emotion: 'NEUTRAL',
+              createdAt: '2026-11-24T00:00:00.000Z',
+            },
+            {
               id: 'pm_1',
               sessionId: 'uid_pacing_1',
               uid: 'uid_pacing_1',

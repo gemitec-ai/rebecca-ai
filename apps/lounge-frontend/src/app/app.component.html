@@ -169,6 +169,39 @@
         <span class="lounge-toast-progress" aria-hidden="true"></span>
       </div>
     }
+
+    @if (facade.messageDeletedNotice(); as deletedMsg) {
+      <div
+        #messageDeletedToastEl
+        id="message-deleted-banner"
+        popover="manual"
+        role="status"
+        class="lounge-status-toast tone-info"
+        [class.is-closing]="isMessageDeletedToastClosing()"
+        [class.is-paused]="isMessageDeletedToastPaused()"
+        [attr.data-closing]="isMessageDeletedToastClosing() ? '' : null"
+        [style.--toast-duration.ms]="optionsToastDurationMs"
+        (pointerenter)="messageDeletedToast.pause()"
+        (pointerleave)="messageDeletedToast.resume()"
+        (focusin)="messageDeletedToast.pause()"
+        (focusout)="messageDeletedToast.resume()"
+      >
+        <span class="material-icons lounge-toast-icon" aria-hidden="true">delete_outline</span>
+        <span class="lounge-toast-text">{{ deletedMsg }}</span>
+        <button
+          id="btn-dismiss-message-deleted-banner"
+          type="button"
+          class="lounge-toast-close-btn"
+          popovertarget="message-deleted-banner"
+          popovertargetaction="hide"
+          [attr.aria-label]="facade.t('dismissToastAria')"
+          (click)="messageDeletedToast.dismissNow()"
+        >
+          <span class="material-icons" aria-hidden="true">close</span>
+        </button>
+        <span class="lounge-toast-progress" aria-hidden="true"></span>
+      </div>
+    }
   }
 </div>
 
@@ -226,6 +259,7 @@
     [attr.inert]="
       facade.isReconsentRequired() ||
       facade.deleteAccountStep() > 0 ||
+      facade.pendingDeleteMessage() !== null ||
       facade.activeAnnouncementModalItem() !== null
         ? ''
         : null
@@ -319,6 +353,7 @@
           @case ('CHAT') {
             @defer (on immediate) {
               <app-chat-view
+                #chatView
                 [unlockedGalleryCount]="unlockedGalleryCount()"
                 [totalGalleryCount]="totalGalleryCount()"
                 (imagePreviewRequested)="openImagePreview($event.imageUrl, $event.event)"
@@ -609,6 +644,11 @@
 <!-- Multi-Step Account Deletion Native Dialog -->
 @defer (when facade.deleteAccountStep() > 0) {
   <app-delete-account-modal (closed)="onDeleteModalClosed()" />
+}
+
+<!-- Single User-Sent Message Deletion Native Dialog -->
+@defer (when facade.pendingDeleteMessage() !== null) {
+  <app-delete-message-modal (closed)="onDeleteMessageModalClosed($event)" />
 }
 
 <!-- Fullscreen Illustration Lightbox Native Dialog -->

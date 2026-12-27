@@ -141,6 +141,7 @@ export class InMemoryLoungeBffFake
   public shouldFailDelete = false;
   public shouldFailDeleteWith502 = false;
   public shouldFailSend = false;
+  public shouldFailDeleteMessage = false;
   public shouldFailLogout = false;
   public shouldFailListMessages = false;
   public shouldFailListGallery = false;
@@ -411,6 +412,36 @@ export class InMemoryLoungeBffFake
       remainingChatTurns: nextTurns,
       unlockedGalleryItem,
     };
+  }
+
+  /** @inheritdoc */
+  public async deleteMessage(messageId: string): Promise<LoungeMessage> {
+    if (this.shouldFailDeleteMessage) {
+      throw new LoungeClientApiError(500, 'Delete failed', 'INTERNAL_ERROR');
+    }
+    const existing = this.messages.find((msg) => msg.id === messageId);
+    if (!existing) {
+      throw new LoungeClientApiError(404, 'Message not found', 'MESSAGE_NOT_FOUND');
+    }
+    if (existing.role !== 'USER') {
+      throw new LoungeClientApiError(
+        403,
+        'Only user messages can be deleted',
+        'MESSAGE_DELETE_FORBIDDEN',
+      );
+    }
+    const tombstone: LoungeMessage = {
+      id: existing.id,
+      sessionId: existing.sessionId,
+      uid: existing.uid,
+      role: 'USER',
+      content: '',
+      emotion: 'NEUTRAL',
+      deletedAt: existing.deletedAt ?? SYNTHETIC_NOW_ISO,
+      createdAt: existing.createdAt,
+    };
+    this.messages = this.messages.map((msg) => (msg.id === messageId ? tombstone : msg));
+    return tombstone;
   }
 
   /** @inheritdoc */

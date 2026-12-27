@@ -404,6 +404,52 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /session/messages/{messageId}:
+    delete:
+      summary: Delete a user-sent message and replace it with a content-free tombstone
+      description: |
+        Available strictly to `ACTIVE` accounts (`requireActiveLoungeUser`; no Phase 1 Geo-IP or
+        `disclaimerVersion` re-consent block). Deletes any attached private GCS WebP object first
+        (fail-closed before Firestore mutation), then atomically overwrites the message with a
+        content-free tombstone (`content: ""`, `emotion: NEUTRAL`, `deletedAt`, attachment fields
+        omitted), removes `lounge_attachments/{attachmentId}` and matching `lounge_rag_memories`,
+        and scrubs `lounge_users.episodicBuffer`. Idempotent `200 OK` if already deleted. Does not
+        refund consumed turns or revoke unlocked gallery items.
+      parameters:
+        - name: messageId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9_-]{8,128}$'
+      responses:
+        '200':
+          description: Public tombstone DTO for the deleted (or already-deleted) user message
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoungeMessage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Account inactive (`ACCOUNT_SUSPENDED` / `ACCOUNT_DELETING`) or target message is not a `USER` turn (`MESSAGE_DELETE_FORBIDDEN`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Message ID malformed, missing, or owned by another user (`MESSAGE_NOT_FOUND`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: A chat turn is currently in flight for the caller (`TURN_IN_PROGRESS`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /attachments/{attachmentId}/image:
     get:
       summary: Stream an owner-authorized EXIF-stripped WebP thumbnail for a user-uploaded chat attachment
@@ -1155,6 +1201,10 @@ components:
           type: string
         tokenUsage:
           $ref: '#/components/schemas/LoungeTokenUsage'
+        deletedAt:
+          type: string
+          format: date-time
+          description: Tombstone deletion timestamp present on deleted USER messages
         createdAt:
           type: string
           format: date-time

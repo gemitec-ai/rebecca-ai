@@ -20,6 +20,8 @@ export interface ConversationLogEntry {
   thought?: string;
   /** Optional archival caption of an illustration displayed alongside a model turn */
   displayedIllustrationCaption?: string;
+  /** Optional originating `USER` message ID linking episodic entries for deterministic deletion scrubbing */
+  sourceMessageId?: string;
   /** ISO 8601 datetime string */
   timestamp?: string;
 }

@@ -164,6 +164,18 @@ export const LOUNGE_ERROR_CODE_ATTACHMENT_DIMENSIONS_EXCEEDED =
 export const LOUNGE_ERROR_CODE_ATTACHMENT_NOT_FOUND =
   'ATTACHMENT_NOT_FOUND' as const;
 
+/** Machine-readable error code emitted when a requested message ID is malformed, missing, or not owned by the caller. */
+export const LOUNGE_ERROR_CODE_MESSAGE_NOT_FOUND =
+  'MESSAGE_NOT_FOUND' as const;
+
+/** Machine-readable error code emitted when attempting to delete a non-`USER` (`ASSISTANT` or `SYSTEM`) message. */
+export const LOUNGE_ERROR_CODE_MESSAGE_DELETE_FORBIDDEN =
+  'MESSAGE_DELETE_FORBIDDEN' as const;
+
+/** Machine-readable error code emitted when message deletion conflicts with an active in-flight chat turn. */
+export const LOUNGE_ERROR_CODE_TURN_IN_PROGRESS =
+  'TURN_IN_PROGRESS' as const;
+
 /** Machine-readable error code emitted when new paid purchases and subscription resumes are paused. */
 export const LOUNGE_ERROR_CODE_NEW_PURCHASES_PAUSED =
   'NEW_PURCHASES_PAUSED' as const;

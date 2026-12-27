@@ -1,0 +1,90 @@
+@if (facade.pendingDeleteMessage(); as target) {
+  <dialog
+    #deleteMessageDialog
+    id="delete-message-modal"
+    class="delete-dialog delete-message-dialog"
+    role="alertdialog"
+    aria-modal="true"
+    aria-labelledby="delete-message-modal-title"
+    aria-describedby="delete-message-modal-desc"
+    [attr.aria-busy]="isDeleting() ? 'true' : null"
+    (cancel)="onDialogCancel($event)"
+    (close)="onDialogClose()"
+    (click)="onBackdropClick($event)"
+  >
+    <div class="delete-modal-card">
+      <div class="delete-modal-header">
+        <span class="material-icons delete-modal-warn-icon" aria-hidden="true">delete_outline</span>
+        <h2 id="delete-message-modal-title" class="delete-modal-title">
+          {{ facade.t('deleteMessageModalTitle') }}
+        </h2>
+      </div>
+
+      <div id="delete-message-preview" class="delete-message-preview-card">
+        <div class="delete-message-preview-meta">
+          <time [attr.datetime]="target.createdAt">{{ formatTargetTime(target.createdAt) }}</time>
+          @if (target.attachmentId) {
+            <span class="delete-message-attachment-badge">
+              <span class="material-icons" aria-hidden="true">image</span>
+              <span>{{ facade.t('deleteMessageAttachmentLabel') }}</span>
+            </span>
+          }
+        </div>
+        @if (target.attachmentId) {
+          <div class="delete-message-preview-thumb">
+            <app-lounge-attachment-thumb
+              [attachmentId]="target.attachmentId"
+              [alt]="facade.t('attachmentAltFallback')"
+              [loadingLabel]="facade.t('attachmentLoadingLabel')"
+              [retryLabel]="facade.t('attachmentRetryLabel')"
+            />
+          </div>
+        }
+        @if (target.content) {
+          <p class="delete-message-preview-text">{{ target.content }}</p>
+        }
+      </div>
+
+      <ul id="delete-message-modal-desc" class="delete-message-notice-list">
+        <li>{{ facade.t('deleteMessageModalNotice1') }}</li>
+        <li>{{ facade.t('deleteMessageModalNotice2') }}</li>
+        <li>{{ facade.t('deleteMessageModalNotice3') }}</li>
+      </ul>
+
+      @if (facade.deleteMessageError(); as deleteErr) {
+        <div id="delete-message-error-banner" class="past-due-banner" role="alert">
+          <span class="material-icons" aria-hidden="true">error_outline</span>
+          <span class="hud-banner-text">{{ deleteErr }}</span>
+        </div>
+      }
+
+      <div class="delete-modal-actions delete-message-modal-actions">
+        <button
+          #cancelDeleteButton
+          id="btn-cancel-delete-message"
+          type="button"
+          class="modal-cancel-btn delete-message-action-btn"
+          [disabled]="isDeleting()"
+          (click)="onCancelClick()"
+        >
+          {{ facade.t('deleteMessageCancelBtn') }}
+        </button>
+        <button
+          id="btn-confirm-delete-message"
+          type="button"
+          class="modal-danger-confirm-btn delete-message-action-btn"
+          [disabled]="isDeleting()"
+          [attr.aria-busy]="isDeleting() ? 'true' : null"
+          (click)="onConfirmDelete()"
+        >
+          @if (isDeleting()) {
+            <span class="material-icons spin-icon" aria-hidden="true">autorenew</span>
+          } @else {
+            <span class="material-icons" aria-hidden="true">delete_outline</span>
+          }
+          <span>{{ facade.t('deleteMessageConfirmBtn') }}</span>
+        </button>
+      </div>
+    </div>
+  </dialog>
+}

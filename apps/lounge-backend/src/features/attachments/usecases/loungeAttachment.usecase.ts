@@ -58,6 +58,11 @@ export interface ILoungeAttachmentUseCase {
   ): Promise<{ readonly buffer: Buffer; readonly mimeType: 'image/webp' }>;
   /** Saves WebP object to GCS, writes 180d-TTL Firestore ownership doc, and primes `(uid, id)` cache. */
   storeProcessedAttachment(input: StoreProcessedAttachmentInput): Promise<LoungeAttachmentDoc>;
+  /**
+   * Deletes the private GCS WebP object (`ignoreNotFound: true`) and evicts process-local cache
+   * without mutating Firestore so message deletion can fail closed prior to committing tombstones.
+   */
+  deleteAttachmentObject(uid: string, attachmentId: string): Promise<void>;
   /** Best-effort rollback of GCS blob, metadata doc, and cache entry after an interrupted turn. */
   rollbackAttachment(uid: string, attachmentId: string, gcsPath: string): Promise<void>;
   /** Cascades permanent withdrawal deletion across cache, Firestore metadata, and GCS objects. */
@@ -96,11 +101,8 @@ export class LoungeAttachmentUseCase implements ILoungeAttachmentUseCase {
       });
     }
 
-    const cached = this.memoryCache.get(cleanUid, trimmedId);
-    if (cached) {
-      return { buffer: cached, mimeType: 'image/webp' };
-    }
-
+    // Always validate Firestore ownership and expiry before consulting process-local cache
+    // so deletions performed on another Cloud Run instance invalidate this instance immediately.
     const doc = await this.attachmentRepository.getOwnedAttachment(cleanUid, trimmedId);
     const expireMs = doc ? Date.parse(doc.expireAt) : Number.NaN;
     const expectedGcsPath = `lounge-attachments/${cleanUid}/${trimmedId}.webp`;
@@ -110,13 +112,20 @@ export class LoungeAttachmentUseCase implements ILoungeAttachmentUseCase {
       Number.isNaN(expireMs) ||
       expireMs <= Date.now()
     ) {
+      this.memoryCache.delete(cleanUid, trimmedId);
       throw new LoungeNotFoundError('Attachment not found', {
         code: LOUNGE_ERROR_CODE_ATTACHMENT_NOT_FOUND,
       });
     }
 
+    const cached = this.memoryCache.get(cleanUid, trimmedId);
+    if (cached) {
+      return { buffer: cached, mimeType: 'image/webp' };
+    }
+
     const buffer = await this.storagePort.readWebpObject(doc.gcsPath);
     if (!buffer) {
+      this.memoryCache.delete(cleanUid, trimmedId);
       throw new LoungeNotFoundError('Attachment not found', {
         code: LOUNGE_ERROR_CODE_ATTACHMENT_NOT_FOUND,
       });
@@ -169,6 +178,17 @@ export class LoungeAttachmentUseCase implements ILoungeAttachmentUseCase {
 
     this.memoryCache.set(cleanUid, cleanId, input.processed.webpBuffer, expireMs);
     return doc;
+  }
+
+  public async deleteAttachmentObject(uid: string, attachmentId: string): Promise<void> {
+    const cleanUid = normalizeSafeAttachmentUid(uid);
+    const cleanId = attachmentId.trim();
+    if (!cleanUid || !ATTACHMENT_ID_PATTERN.test(cleanId)) {
+      throw new Error('Invalid uid or attachmentId for attachment object deletion');
+    }
+    const expectedGcsPath = `lounge-attachments/${cleanUid}/${cleanId}.webp`;
+    await this.storagePort.deleteObject(expectedGcsPath);
+    this.memoryCache.delete(cleanUid, cleanId);
   }
 
   public async rollbackAttachment(

@@ -547,6 +547,12 @@ export function buildFakeLoungeAppDeps(overrides: FakeLoungeAppDepsOverrides = {
     async indexPrivateTurnMemory() {
       // No-op in unit fake
     },
+    async getMessageForDelete() {
+      return null;
+    },
+    async commitMessageDeletion() {
+      throw new LoungeNotFoundError('Message not found');
+    },
     async deleteAllUserSessionData() {
       activeSession = null;
       ragMemories = [];

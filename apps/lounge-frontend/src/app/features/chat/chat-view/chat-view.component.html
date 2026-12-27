@@ -130,27 +130,64 @@
                 }
               </div>
             </article>
-          } @else {
-            <article class="message-row from-user">
-              <div class="message-bubble user-bubble">
-                @if (msg.attachmentId || facade.optimisticAttachmentUrls()[msg.id]) {
-                  <app-lounge-attachment-thumb
-                    [attachmentId]="msg.attachmentId"
-                    [optimisticUrl]="facade.optimisticAttachmentUrls()[msg.id]"
-                    [alt]="facade.t('attachmentAltFallback')"
-                    [loadingLabel]="facade.t('attachmentLoadingLabel')"
-                    [retryLabel]="facade.t('attachmentRetryLabel')"
-                  />
-                }
-                @if (msg.content) {
-                  <p class="message-text">{{ msg.content }}</p>
-                }
-                <div class="message-meta user-message-meta">
-                  <time class="message-time" [attr.datetime]="msg.createdAt">
-                    {{ formatMessageTime(msg.createdAt) }}
-                  </time>
+          } @else if (msg.role === 'USER') {
+            <article
+              class="message-row from-user"
+              [class.is-deleted-row]="!!msg.deletedAt"
+              [attr.data-message-id]="msg.id"
+            >
+              @if (msg.deletedAt) {
+                <div
+                  class="message-bubble user-bubble is-deleted"
+                  tabindex="-1"
+                  [attr.data-tombstone-id]="msg.id"
+                >
+                  <p class="deleted-message-text">
+                    <span class="material-icons deleted-message-icon" aria-hidden="true">block</span>
+                    <span>{{ facade.t('deletedMessagePlaceholder') }}</span>
+                  </p>
+                  <div class="message-meta user-message-meta">
+                    <time class="message-time" [attr.datetime]="msg.createdAt">
+                      {{ formatMessageTime(msg.createdAt) }}
+                    </time>
+                  </div>
                 </div>
-              </div>
+              } @else {
+                <div class="message-bubble user-bubble">
+                  @if (msg.attachmentId || facade.optimisticAttachmentUrls()[msg.id]) {
+                    <app-lounge-attachment-thumb
+                      [attachmentId]="msg.attachmentId"
+                      [optimisticUrl]="facade.optimisticAttachmentUrls()[msg.id]"
+                      [alt]="facade.t('attachmentAltFallback')"
+                      [loadingLabel]="facade.t('attachmentLoadingLabel')"
+                      [retryLabel]="facade.t('attachmentRetryLabel')"
+                    />
+                  }
+                  @if (msg.content) {
+                    <p class="message-text">{{ msg.content }}</p>
+                  }
+                  <div class="message-meta user-message-meta">
+                    <time class="message-time" [attr.datetime]="msg.createdAt">
+                      {{ formatMessageTime(msg.createdAt) }}
+                    </time>
+                    @if (!isOptimisticMessage(msg.id) && !isAccountSuspended()) {
+                      <button
+                        type="button"
+                        class="message-delete-btn"
+                        aria-haspopup="dialog"
+                        [attr.data-delete-trigger-id]="msg.id"
+                        [attr.aria-label]="getDeleteMessageAriaLabel(msg)"
+                        [disabled]="
+                          facade.isSendingMessage() || facade.deletingMessageId() !== null
+                        "
+                        (click)="facade.openDeleteMessageModal(msg)"
+                      >
+                        <span class="material-icons" aria-hidden="true">delete_outline</span>
+                      </button>
+                    }
+                  </div>
+                </div>
+              }
             </article>
           }
         }
@@ -398,6 +435,7 @@
         [disabled]="
           facade.isSuspended() ||
           facade.isLoading() ||
+          facade.deletingMessageId() !== null ||
           (!facade.composerDraft().trim() && !facade.pendingAttachment()) ||
           (facade.accountSummary()?.subscription?.remainingChatTurns ?? 0) <= 0
         "

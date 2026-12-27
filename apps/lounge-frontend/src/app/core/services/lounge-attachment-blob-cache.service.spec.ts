@@ -135,4 +135,35 @@ describe('LoungeAttachmentBlobCacheService', () => {
 
     expect(revokeUrlSpy).not.toHaveBeenCalled();
   });
+
+  it('prevents an in-flight download for an invalidated attachment ID from repopulating cache without affecting other IDs', async () => {
+    let resolveStale!: (blob: Blob) => void;
+    let resolveOther!: (blob: Blob) => void;
+    fetchAttachmentBlobMock
+      .mockImplementationOnce(
+        () =>
+          new Promise<Blob>((resolve) => {
+            resolveStale = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<Blob>((resolve) => {
+            resolveOther = resolve;
+          }),
+      );
+
+    const staleTarget = service.getOrFetchObjectUrl('att_del');
+    const unrelated = service.getOrFetchObjectUrl('att_other');
+    const callsBeforeInvalidate = createUrlSpy?.mock.calls.length ?? 0;
+
+    service.invalidate('att_del');
+    resolveStale(new Blob(['deleted-bytes']));
+    await expect(staleTarget).rejects.toThrow(/invalidated before fetch completed/i);
+    expect(createUrlSpy).toHaveBeenCalledTimes(callsBeforeInvalidate);
+
+    resolveOther(new Blob(['other-bytes']));
+    const otherUrl = await unrelated;
+    expect(otherUrl).toBe('blob:lounge-test/1');
+  });
 });

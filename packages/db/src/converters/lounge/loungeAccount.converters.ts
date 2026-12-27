@@ -136,6 +136,9 @@ function parseOptionalEpisodicBuffer(
     if (typeof item['thought'] === 'string') {
       normalized.thought = item['thought'];
     }
+    if (typeof item['sourceMessageId'] === 'string') {
+      normalized.sourceMessageId = item['sourceMessageId'];
+    }
     if (typeof item['timestamp'] === 'string') {
       normalized.timestamp = item['timestamp'];
     }
