@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.55.1](https://github.com/gemitec-ai/rebecca-ai/compare/v1.55.0...v1.55.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* **lounge:** polish announcement modal, deletion toast, prompt guardrail, and hosting caching ([#628](https://github.com/gemitec-ai/rebecca-ai/issues/628)) ([b1be644](https://github.com/gemitec-ai/rebecca-ai/commit/b1be644b55a1f9db9f07277f52f80cf835a1175f))
+* **portal:** add Tokushoho seller disclosure proviso and fix APPI Art. 28 cross-border transfers ([#629](https://github.com/gemitec-ai/rebecca-ai/issues/629)) ([a22e0ff](https://github.com/gemitec-ai/rebecca-ai/commit/a22e0ff456d35ccad0d1a7f0264f3410d18b39d9))
+
 ## [1.55.0](https://github.com/gemitec-ai/rebecca-ai/compare/v1.54.0...v1.55.0) (2026-12-27)
 
 
