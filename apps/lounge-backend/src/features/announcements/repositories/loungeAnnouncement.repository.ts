@@ -1,4 +1,4 @@
-import type { Firestore } from '@google-cloud/firestore';
+import { Timestamp, type Firestore } from '@google-cloud/firestore';
 import {
   buildLoungeAnnouncementReadDocId,
   createUserScopedLoungeAnnouncementReadDb,
@@ -130,9 +130,10 @@ export class LoungeAnnouncementRepository implements ILoungeAnnouncementReposito
     now: Date = new Date(),
   ): Promise<LoungeUnreadAnnouncementsResponseDto> {
     const windowStartIso = resolveUnreadWindowStartIso(userCreatedAtIso, now);
+    const windowStartTimestamp = Timestamp.fromDate(new Date(windowStartIso));
     const activeSnap = await this.collections.loungeAnnouncements
       .where('isPublished', '==', true)
-      .where('publishedAt', '>=', windowStartIso)
+      .where('publishedAt', '>=', windowStartTimestamp)
       .orderBy('publishedAt', 'desc')
       .limit(LOUNGE_ANNOUNCEMENT_UNREAD_MAX_ITEMS)
       .get();

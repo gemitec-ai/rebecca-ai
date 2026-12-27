@@ -8,11 +8,12 @@ import {
   type LoungeUpdatePreferencesRequestDto,
   type LoungeUser,
 } from '@rebecca/types';
+import { requireRegisteredNonDeletingGeoEligibleUser } from '../../../domain/loungeAccessPolicy';
 import {
-  requireActiveGeoEligibleUser,
-  requireRegisteredNonDeletingGeoEligibleUser,
-} from '../../../domain/loungeAccessPolicy';
-import { isUserDeletionHeld, toPublicLoungeUser } from '../../../domain/loungeUser.domain';
+  isUserDeletionHeld,
+  isUserDisputeSuspension,
+  toPublicLoungeUser,
+} from '../../../domain/loungeUser.domain';
 import type {
   LoungeGeoCompliancePolicy,
   ResolvedClientGeo,
@@ -167,10 +168,13 @@ export class LoungeAccountUseCase implements ILoungeAccountUseCase {
   }
 
   /**
-   * Records scroll-verified acceptance of the latest legal/privacy disclaimer version for an active user.
-   * Enforces non-EEA/UK/Switzerland eligibility confirmation while Phase 2 EEA is disabled.
+   * Records scroll-verified acceptance of the latest legal/privacy disclaimer version for a
+   * registered non-deleting user (`ACTIVE` or `SUSPENDED` so suspended users are never trapped
+   * inside a non-dismissible re-consent modal). Enforces non-EEA/UK/Switzerland eligibility
+   * confirmation while Phase 2 EEA is disabled.
    *
-   * @throws LoungeAuthError When user profile does not exist (`401`) or is suspended (`403`).
+   * @throws LoungeAuthError When user profile does not exist (`401`) or is deleting (`403`).
+   * @throws LoungeForbiddenError When Phase 1 Geo-IP blocks EEA/UK/CH or Geo-IP is unavailable.
    * @throws LoungeValidationError When consent payload or version does not match `this.disclaimerVersion`.
    */
   public async updateDisclaimerConsent(
@@ -182,7 +186,12 @@ export class LoungeAccountUseCase implements ILoungeAccountUseCase {
     const parsed = parseAndValidateReconsentRequest(request, this.disclaimerVersion, {
       requireNonEeaEligibility: !this.phase2EeaEnabled,
     });
-    await requireActiveGeoEligibleUser(this.authRepository, uid, clientGeo, this.geoPolicy);
+    await requireRegisteredNonDeletingGeoEligibleUser(
+      this.authRepository,
+      uid,
+      clientGeo,
+      this.geoPolicy,
+    );
     const updated = await this.authRepository.updateUserDisclaimerConsent(
       uid,
       parsed.disclaimerConsent,
@@ -197,13 +206,14 @@ export class LoungeAccountUseCase implements ILoungeAccountUseCase {
 
   /**
    * Fail-closed irreversible withdrawal:
-   * 1. Rejects `SUSPENDED` accounts (`403`) so disputed/blocked evidence stays intact.
+   * 1. Rejects actively held `SUSPENDED` accounts (`403 ACCOUNT_DELETION_HELD`) so dispute/compliance evidence stays intact.
+   *    Expired holds and `TOS_VIOLATION` suspensions proceed after recording a non-PII HMAC block marker (`DISPUTE_BLOCKED` or `SUSPENDED_BLOCKED`).
    * 2. Marks `lounge_users/{uid}.status = 'DELETING'` so interrupted retries remain authorized.
    * 3. Sequentially cancels/releases/deletes Stripe customer & subs (`502` fail-closed before wiping DB).
    * 4. Deletes all `lounge_*` user data (preserving non-PII `lounge_trial_grants`) and revokes/deletes Auth.
    *
    * @throws LoungeValidationError When confirmation flags are incomplete (`400`).
-   * @throws LoungeAuthError When user profile does not exist (`401`) or is `SUSPENDED` (`403`).
+   * @throws LoungeAuthError When user profile does not exist (`401`) or has an active deletion hold (`403 ACCOUNT_DELETION_HELD`).
    * @throws LoungeHttpError With `statusCode: 502` and `code: 'STRIPE_CANCELLATION_FAILED'` on Stripe outage.
    */
   public async deleteAccount(
@@ -216,7 +226,8 @@ export class LoungeAccountUseCase implements ILoungeAccountUseCase {
     if (!user) {
       throw new LoungeAuthError(401, 'Private Lounge user profile not found');
     }
-    if (user.status === 'SUSPENDED' && isUserDeletionHeld(user)) {
+    const now = new Date();
+    if (user.status === 'SUSPENDED' && isUserDeletionHeld(user, now)) {
       throw new LoungeAuthError(
         403,
         'Account deletion is temporarily held during an active payment dispute or compliance investigation',
@@ -225,10 +236,11 @@ export class LoungeAccountUseCase implements ILoungeAccountUseCase {
     }
 
     if (user.status === 'SUSPENDED') {
-      await this.authRepository.recordSuspendedBlockedTrialGrant(user.xUserId);
+      const riskStatus = isUserDisputeSuspension(user) ? 'DISPUTE_BLOCKED' : 'SUSPENDED_BLOCKED';
+      await this.authRepository.recordSuspendedBlockedTrialGrant(user.xUserId, now, riskStatus);
       loungeLogger.warn(
-        'Recorded SUSPENDED_BLOCKED HMAC marker prior to ToS-suspended user withdrawal',
-        { uid },
+        `Recorded ${riskStatus} HMAC marker prior to suspended user withdrawal`,
+        { uid, riskStatus },
         traceHeader,
       );
     }

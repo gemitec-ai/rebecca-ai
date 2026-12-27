@@ -513,12 +513,34 @@ describe('Private Lounge Auth, Runtime Config & Account Lifecycle Routes', () =>
         },
       });
       const tosApp = createLoungeApp(tosFake.deps);
-      const deletedRes = await request(tosApp)
+      const tosRes = await request(tosApp)
         .delete('/api/v1/lounge/account')
         .set('Authorization', 'Bearer valid-token')
         .send({ confirmedIrreversibleDeletion: true, confirmedNoRefundForRemainingTurns: true });
-      expect(deletedRes.status).toBe(204);
+      expect(tosRes.status).toBe(204);
       expect(tosFake.getUser()).toBeNull();
+    });
+
+    it('allows SUSPENDED users to submit disclaimer re-consent (200) while blocking DELETING (403)', async () => {
+      const suspendedApp = createLoungeApp(
+        buildFakeLoungeAppDeps({ user: buildSuspendedUser() }).deps,
+      );
+      const okRes = await request(suspendedApp)
+        .post('/api/v1/lounge/account/consent')
+        .set('Authorization', 'Bearer valid-token')
+        .send({ disclaimerConsent: createValidLoungeConsent(1) });
+      expect(okRes.status).toBe(200);
+      expect(okRes.body.status).toBe('SUSPENDED');
+
+      const deletingApp = createLoungeApp(
+        buildFakeLoungeAppDeps({ user: { ...buildSuspendedUser(), status: 'DELETING' } }).deps,
+      );
+      const blockedRes = await request(deletingApp)
+        .post('/api/v1/lounge/account/consent')
+        .set('Authorization', 'Bearer valid-token')
+        .send({ disclaimerConsent: createValidLoungeConsent(1) });
+      expect(blockedRes.status).toBe(403);
+      expect(blockedRes.body.code).toBe('ACCOUNT_DELETING');
     });
   });
 });

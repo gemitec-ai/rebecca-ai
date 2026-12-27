@@ -18,18 +18,29 @@ export function isUserDisputeSuspension(
 /**
  * Returns `true` when self-service account withdrawal must be temporarily held to preserve
  * evidence for an active payment dispute or compliance investigation.
- * Conservatively keeps the hold active regardless of `deletionHoldUntil` until an
- * administrator explicitly resolves or clears the suspension category.
+ * Automatically lifts the hold once `deletionHoldUntil` has elapsed (`<= now`), while
+ * conservatively keeping the hold active if `deletionHoldUntil` is absent or unparseable.
  */
 export function isUserDeletionHeld(
-  doc: Pick<LoungeUserDoc, 'status' | 'suspensionCategory' | 'suspensionSource'>,
+  doc: Pick<
+    LoungeUserDoc,
+    'status' | 'suspensionCategory' | 'suspensionSource' | 'deletionHoldUntil'
+  >,
+  now: Date = new Date(),
 ): boolean {
-  return (
+  const hasHoldCategory =
     doc.status === 'SUSPENDED' &&
     (doc.suspensionSource === 'STRIPE_DISPUTE' ||
       doc.suspensionCategory === 'DISPUTE_HOLD' ||
-      doc.suspensionCategory === 'COMPLIANCE_INVESTIGATION')
-  );
+      doc.suspensionCategory === 'COMPLIANCE_INVESTIGATION');
+  if (!hasHoldCategory) {
+    return false;
+  }
+  if (!doc.deletionHoldUntil) {
+    return true;
+  }
+  const holdUntilMs = Date.parse(doc.deletionHoldUntil);
+  return Number.isNaN(holdUntilMs) || holdUntilMs > now.getTime();
 }
 
 /**
@@ -38,10 +49,10 @@ export function isUserDeletionHeld(
  * `suspendedAt`, `suspensionSource`, `unlockedGalleryCount`) before returning an authenticated
  * user profile across BFF HTTP responses.
  */
-export function toPublicLoungeUser(doc: LoungeUserDoc): LoungeUser {
+export function toPublicLoungeUser(doc: LoungeUserDoc, now: Date = new Date()): LoungeUser {
   const isSuspended = doc.status === 'SUSPENDED';
   const isDisputeSuspension = isUserDisputeSuspension(doc);
-  const deletionHeld = isUserDeletionHeld(doc);
+  const deletionHeld = isUserDeletionHeld(doc, now);
   return {
     uid: doc.uid,
     xUserId: doc.xUserId,

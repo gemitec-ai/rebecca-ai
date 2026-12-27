@@ -1,6 +1,7 @@
-import type { Firestore } from '@google-cloud/firestore';
+import { Timestamp, type Firestore } from '@google-cloud/firestore';
 import {
   LOUNGE_ANNOUNCEMENT_BATCH_READ_MAX_IDS,
+  LOUNGE_ERROR_CODE_ACCOUNT_DELETION_HELD,
   LOUNGE_ERROR_CODE_ACCOUNT_DELETING,
   LOUNGE_ERROR_CODE_ACCOUNT_SUSPENDED,
   LOUNGE_SUSPENSION_REASON_MAX_LENGTH,
@@ -20,6 +21,8 @@ import {
   isUserDisputeSuspension,
   toPublicLoungeUser,
 } from '../../src/domain/loungeUser.domain';
+import { LoungeAccountUseCase } from '../../src/features/account/usecases/loungeAccount.usecase';
+import { LoungeAnnouncementRepository } from '../../src/features/announcements/repositories/loungeAnnouncement.repository';
 import { LoungeAnnouncementUseCase } from '../../src/features/announcements/usecases/loungeAnnouncement.usecase';
 import { LoungeInternalAdminUseCase } from '../../src/features/internalAdmin/usecases/loungeInternalAdmin.usecase';
 import {
@@ -160,21 +163,190 @@ describe('loungeUser.domain & two-tier access guards', () => {
     expect('unlockedGalleryCount' in pub).toBe(false);
   });
 
-  it('flags dispute suspension and deletion hold accurately', () => {
-    const dispute = makeUser({
+  it('flags dispute suspension and deletion hold accurately including deletionHoldUntil boundaries', () => {
+    const now = new Date('2026-12-27T07:00:00.000Z');
+    const disputeFuture = makeUser({
+      status: 'SUSPENDED',
+      suspensionCategory: 'DISPUTE_HOLD',
+      suspensionSource: 'STRIPE_DISPUTE',
+      deletionHoldUntil: '2026-12-27T07:00:01.000Z',
+    });
+    const disputeNoExpiry = makeUser({
       status: 'SUSPENDED',
       suspensionCategory: 'DISPUTE_HOLD',
       suspensionSource: 'STRIPE_DISPUTE',
     });
-    const compliance = makeUser({
+    const disputeInvalidExpiry = makeUser({
+      status: 'SUSPENDED',
+      suspensionCategory: 'DISPUTE_HOLD',
+      suspensionSource: 'STRIPE_DISPUTE',
+      deletionHoldUntil: 'not-a-valid-date',
+    });
+    const disputeExactBoundary = makeUser({
+      status: 'SUSPENDED',
+      suspensionCategory: 'DISPUTE_HOLD',
+      suspensionSource: 'STRIPE_DISPUTE',
+      deletionHoldUntil: '2026-12-27T07:00:00.000Z',
+    });
+    const disputeExpired = makeUser({
+      status: 'SUSPENDED',
+      suspensionCategory: 'DISPUTE_HOLD',
+      suspensionSource: 'STRIPE_DISPUTE',
+      deletionHoldUntil: '2026-12-27T06:59:59.000Z',
+    });
+    const complianceActive = makeUser({
       status: 'SUSPENDED',
       suspensionCategory: 'COMPLIANCE_INVESTIGATION',
       suspensionSource: 'ADMIN',
+      deletionHoldUntil: '2027-01-10T00:00:00.000Z',
     });
-    expect(isUserDisputeSuspension(dispute)).toBe(true);
-    expect(isUserDeletionHeld(dispute)).toBe(true);
-    expect(isUserDisputeSuspension(compliance)).toBe(false);
-    expect(isUserDeletionHeld(compliance)).toBe(true);
+    const complianceExpired = makeUser({
+      status: 'SUSPENDED',
+      suspensionCategory: 'COMPLIANCE_INVESTIGATION',
+      suspensionSource: 'ADMIN',
+      deletionHoldUntil: '2026-12-01T00:00:00.000Z',
+    });
+
+    expect(isUserDisputeSuspension(disputeFuture)).toBe(true);
+    expect(isUserDeletionHeld(disputeFuture, now)).toBe(true);
+    expect(isUserDeletionHeld(disputeNoExpiry, now)).toBe(true);
+    expect(isUserDeletionHeld(disputeInvalidExpiry, now)).toBe(true);
+    expect(isUserDeletionHeld(disputeExactBoundary, now)).toBe(false);
+    expect(isUserDeletionHeld(disputeExpired, now)).toBe(false);
+    expect(toPublicLoungeUser(disputeFuture, now).deletionHeld).toBe(true);
+    expect(toPublicLoungeUser(disputeExpired, now).deletionHeld).toBe(false);
+
+    expect(isUserDisputeSuspension(complianceActive)).toBe(false);
+    expect(isUserDeletionHeld(complianceActive, now)).toBe(true);
+    expect(isUserDeletionHeld(complianceExpired, now)).toBe(false);
+    expect(isUserDeletionHeld(makeUser({ status: 'ACTIVE' }), now)).toBe(false);
+  });
+
+  it('allows SUSPENDED users to re-consent and lift expired holds on withdrawal with correct riskStatus', async () => {
+    const expiredDisputeUser = makeUser({
+      status: 'SUSPENDED',
+      suspensionCategory: 'DISPUTE_HOLD',
+      suspensionSource: 'STRIPE_DISPUTE',
+      deletionHoldUntil: '2020-01-01T00:00:00.000Z',
+    });
+    const expiredComplianceUser = makeUser({
+      status: 'SUSPENDED',
+      suspensionCategory: 'COMPLIANCE_INVESTIGATION',
+      suspensionSource: 'ADMIN',
+      deletionHoldUntil: '2020-01-01T00:00:00.000Z',
+    });
+    const activeDisputeUser = makeUser({
+      status: 'SUSPENDED',
+      suspensionCategory: 'DISPUTE_HOLD',
+      suspensionSource: 'STRIPE_DISPUTE',
+      deletionHoldUntil: '2099-01-01T00:00:00.000Z',
+    });
+
+    const buildAccountUc = (user: LoungeUserDoc | null) => {
+      const recordSuspendedBlockedTrialGrant = jest.fn().mockResolvedValue(undefined);
+      const updateUserDisclaimerConsent = jest
+        .fn()
+        .mockImplementation(async (_uid, consent) => ({ ...(user as LoungeUserDoc), disclaimerConsent: consent }));
+      const authRepo = {
+        findUserByUid: jest.fn().mockResolvedValue(user),
+        updateUserDisclaimerConsent,
+        recordSuspendedBlockedTrialGrant,
+        updateUserStatus: jest.fn().mockResolvedValue(undefined),
+        revokeSession: jest.fn().mockResolvedValue(undefined),
+        deleteUser: jest.fn().mockResolvedValue(undefined),
+      };
+      const accountRepo = {
+        getSubscriptionDocByUid: jest.fn().mockResolvedValue(null),
+        deleteSubscription: jest.fn().mockResolvedValue(undefined),
+      };
+      const galleryRepo = { deleteAllUserGalleryItems: jest.fn().mockResolvedValue(undefined) };
+      const sessionRepo = { deleteAllUserSessionData: jest.fn().mockResolvedValue(undefined) };
+      const stripeCleanup = { cancelAndDeleteCustomer: jest.fn().mockResolvedValue(undefined) };
+      const uc = new LoungeAccountUseCase(
+        authRepo as never,
+        accountRepo as never,
+        galleryRepo as never,
+        sessionRepo as never,
+        '1.0.0',
+        stripeCleanup as never,
+        {
+          displayName: 'Rebecca',
+          englishName: 'Rebecca',
+          brandName: 'Rebecca AI',
+          avatarPath: 'a',
+          chatIconPath: 'b',
+          emotionAvatarPaths: {
+            NEUTRAL: 'a',
+            HAPPY: 'a',
+            TEASING: 'a',
+            SHY: 'a',
+            EXCITED: 'a',
+            THOUGHTFUL: 'a',
+            SURPRISED: 'a',
+          },
+        },
+        2,
+        false,
+        { phase2EeaEnabled: false, allowDefaultGeoFallback: true },
+      );
+      return { uc, authRepo };
+    };
+
+    const reconsentCase = buildAccountUc(expiredDisputeUser);
+    const updated = await reconsentCase.uc.updateDisclaimerConsent('user_001', {
+      disclaimerConsent: {
+        disclaimerVersion: 2,
+        agreedToGeminiTrainingUsage: true,
+        agreedToZeroPiiProhibition: true,
+        agreedToOneWayMemoryIsolation: true,
+        agreedToNonEeaEligibility: true,
+        scrolledToBottomAt: '2026-12-27T00:00:00.000Z',
+        consentedAt: '2026-12-27T00:00:05.000Z',
+      },
+    });
+    expect(updated.disclaimerConsent.disclaimerVersion).toBe(2);
+
+    const deletingCase = buildAccountUc(makeUser({ status: 'DELETING' }));
+    await expect(
+      deletingCase.uc.updateDisclaimerConsent('user_001', {
+        disclaimerConsent: {
+          disclaimerVersion: 2,
+          agreedToGeminiTrainingUsage: true,
+          agreedToZeroPiiProhibition: true,
+          agreedToOneWayMemoryIsolation: true,
+          agreedToNonEeaEligibility: true,
+          scrolledToBottomAt: '2026-12-27T00:00:00.000Z',
+          consentedAt: '2026-12-27T00:00:05.000Z',
+        },
+      }),
+    ).rejects.toMatchObject({ statusCode: 403, code: LOUNGE_ERROR_CODE_ACCOUNT_DELETING });
+
+    const confirmDelete = {
+      confirmedIrreversibleDeletion: true,
+      confirmedNoRefundForRemainingTurns: true,
+    };
+
+    const activeHeld = buildAccountUc(activeDisputeUser);
+    await expect(activeHeld.uc.deleteAccount('user_001', confirmDelete)).rejects.toMatchObject({
+      statusCode: 403,
+      code: LOUNGE_ERROR_CODE_ACCOUNT_DELETION_HELD,
+    });
+
+    const disputeLifted = buildAccountUc(expiredDisputeUser);
+    await disputeLifted.uc.deleteAccount('user_001', confirmDelete);
+    expect(disputeLifted.authRepo.recordSuspendedBlockedTrialGrant).toHaveBeenCalledWith(
+      '100001',
+      expect.any(Date),
+      'DISPUTE_BLOCKED',
+    );
+
+    const complianceLifted = buildAccountUc(expiredComplianceUser);
+    await complianceLifted.uc.deleteAccount('user_001', confirmDelete);
+    expect(complianceLifted.authRepo.recordSuspendedBlockedTrialGrant).toHaveBeenCalledWith(
+      '100001',
+      expect.any(Date),
+      'SUSPENDED_BLOCKED',
+    );
   });
 
   it('allows SUSPENDED in Tier 1 guard and blocks with ACCOUNT_SUSPENDED in Tier 2 guard', () => {
@@ -391,6 +563,47 @@ describe('LoungeAnnouncementUseCase (Tier 1 access & validation)', () => {
     await expect(ucActive.markAnnouncementsReadBatch('user_001', overMax)).rejects.toThrow(
       LoungeValidationError,
     );
+  });
+
+  it('passes a Firestore Timestamp (never an ISO string) for publishedAt range filtering in listUnreadForUser', async () => {
+    const whereCalls: Array<[string, string, unknown]> = [];
+    const fakeQuery: {
+      where: jest.Mock;
+      orderBy: jest.Mock;
+      limit: jest.Mock;
+      get: jest.Mock;
+    } = {
+      where: jest.fn((field: string, op: string, value: unknown) => {
+        whereCalls.push([field, op, value]);
+        return fakeQuery;
+      }),
+      orderBy: jest.fn(() => fakeQuery),
+      limit: jest.fn(() => fakeQuery),
+      get: jest.fn().mockResolvedValue({
+        docs: [{ data: () => sampleAnn }],
+      }),
+    };
+    const fakeFirestore = {
+      getAll: jest.fn().mockResolvedValue([{ exists: false, data: () => undefined }]),
+    } as unknown as Firestore;
+    const repo = new LoungeAnnouncementRepository(fakeFirestore, {
+      loungeAnnouncements: fakeQuery as never,
+      loungeAnnouncementReads: { doc: jest.fn((id: string) => ({ id })) } as never,
+    });
+
+    const now = new Date('2026-12-27T07:00:00.000Z');
+    const createdBeforeWindow = '2026-01-01T00:00:00.000Z';
+    const expectedWindowMs = now.getTime() - 90 * 24 * 60 * 60 * 1000;
+
+    const result = await repo.listUnreadForUser('user_001', createdBeforeWindow, now);
+    expect(result.unreadCount).toBe(1);
+
+    const publishedAtFilter = whereCalls.find(
+      ([field, op]) => field === 'publishedAt' && op === '>=',
+    );
+    expect(publishedAtFilter).toBeDefined();
+    expect(publishedAtFilter?.[2]).toBeInstanceOf(Timestamp);
+    expect((publishedAtFilter?.[2] as Timestamp).toMillis()).toBe(expectedWindowMs);
   });
 
   it('validates read doc structure cleanly', () => {

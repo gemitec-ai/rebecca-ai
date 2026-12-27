@@ -95,10 +95,14 @@ export interface ILoungeAuthRepository {
    */
   recordLoginTimestamp(uid: string, timestampIso: string): Promise<void>;
   /**
-   * Records a non-PII HMAC `SUSPENDED_BLOCKED` flag in `lounge_trial_grants` when a
-   * `TOS_VIOLATION`-suspended user withdraws so re-registration/trial farming is blocked.
+   * Records a non-PII HMAC block marker (`SUSPENDED_BLOCKED` or `DISPUTE_BLOCKED`) in
+   * `lounge_trial_grants` when a suspended user withdraws so re-registration/trial farming is blocked.
    */
-  recordSuspendedBlockedTrialGrant(xUserId: string, now?: Date): Promise<void>;
+  recordSuspendedBlockedTrialGrant(
+    xUserId: string,
+    now?: Date,
+    riskStatus?: 'SUSPENDED_BLOCKED' | 'DISPUTE_BLOCKED',
+  ): Promise<void>;
   /**
    * Updates user locale and onboarding status transactionally.
    *
@@ -410,12 +414,14 @@ export class LoungeAuthRepository implements ILoungeAuthRepository {
   }
 
   /**
-   * Records a non-PII HMAC `SUSPENDED_BLOCKED` marker in `lounge_trial_grants` preserving any
-   * stronger `DISPUTE_BLOCKED` status and existing grant timestamps.
+   * Records a non-PII HMAC `SUSPENDED_BLOCKED` or `DISPUTE_BLOCKED` marker in
+   * `lounge_trial_grants`, monotonically preserving any stronger `DISPUTE_BLOCKED` status
+   * and existing grant timestamps.
    */
   public async recordSuspendedBlockedTrialGrant(
     xUserId: string,
     now: Date = new Date(),
+    riskStatus: 'SUSPENDED_BLOCKED' | 'DISPUTE_BLOCKED' = 'SUSPENDED_BLOCKED',
   ): Promise<void> {
     const activeHash = computeActiveTrialGrantHash(xUserId, this.trialHmacKeyring);
     const grantRef = this.collections.loungeTrialGrants.doc(activeHash.hash);
@@ -431,7 +437,9 @@ export class LoungeAuthRepository implements ILoungeAuthRepository {
           ? existing.retainUntil
           : defaultRetainUntil;
       const nextRiskStatus: LoungeTrialGrantDoc['riskStatus'] =
-        existing?.riskStatus === 'DISPUTE_BLOCKED' ? 'DISPUTE_BLOCKED' : 'SUSPENDED_BLOCKED';
+        existing?.riskStatus === 'DISPUTE_BLOCKED' || riskStatus === 'DISPUTE_BLOCKED'
+          ? 'DISPUTE_BLOCKED'
+          : 'SUSPENDED_BLOCKED';
 
       tx.set(grantRef, {
         xUserIdHash: activeHash.hash,
