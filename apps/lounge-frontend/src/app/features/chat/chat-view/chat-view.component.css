@@ -188,6 +188,60 @@
   justify-content: flex-end;
 }
 
+.message-delete-btn {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  min-height: 28px;
+  margin: -4px -4px -4px 0;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgba(248, 250, 252, 0.56);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  opacity: 0.72;
+  transition: opacity 0.16s ease, color 0.16s ease, background-color 0.16s ease,
+    border-color 0.16s ease;
+}
+
+.message-delete-btn::after {
+  content: '';
+  position: absolute;
+  inset: -8px;
+}
+
+.message-delete-btn .material-icons {
+  font-size: 16px;
+  line-height: 1;
+}
+
+.message-row.from-user:hover .message-delete-btn:not(:disabled),
+.message-row.from-user:focus-within .message-delete-btn:not(:disabled),
+.message-delete-btn:focus-visible {
+  opacity: 1;
+  color: #fecaca;
+  background: rgba(239, 68, 68, 0.24);
+  border-color: rgba(248, 113, 113, 0.55);
+}
+
+.message-delete-btn:disabled {
+  opacity: 0.28;
+  cursor: not-allowed;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .message-delete-btn {
+    opacity: 0.92;
+    color: rgba(248, 250, 252, 0.8);
+  }
+}
+
 .ai-chat-avatar {
   width: 40px;
   height: 40px;
@@ -335,6 +389,32 @@
   background: linear-gradient(135deg, rgba(139, 92, 246, 0.34), rgba(109, 40, 217, 0.38));
 }
 
+.user-bubble.is-deleted {
+  background: rgba(20, 23, 34, 0.52);
+  border: 1px dashed rgba(148, 163, 184, 0.32);
+}
+
+.deleted-message-text {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.875rem;
+  font-style: italic;
+  line-height: 1.5;
+  color: var(--text-muted);
+  overflow-wrap: break-word;
+}
+
+.deleted-message-icon {
+  font-size: 1rem;
+  flex-shrink: 0;
+}
+
+.user-bubble.is-deleted .message-time {
+  color: var(--text-muted);
+}
+
 .message-meta {
   display: flex;
   align-items: baseline;
@@ -344,7 +424,10 @@
 }
 
 .user-message-meta {
+  min-height: 20px;
+  align-items: center;
   justify-content: flex-end;
+  gap: 0.35rem;
   font-size: 0.7rem;
 }
 
@@ -368,6 +451,13 @@
 
 .user-bubble .message-time {
   color: rgba(248, 250, 252, 0.82);
+}
+
+.user-message-meta .message-time {
+  display: block;
+  line-height: 1;
+  /* Trim invisible font leading/descender space so digits align optically with the adjacent icon. */
+  text-box: trim-both cap alphabetic;
 }
 
 .message-text {
@@ -676,4 +766,61 @@
   font-size: 0.72rem;
   line-height: 1.35;
   color: #94a3b8;
+}
+
+.suspended-notice-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.75rem;
+  margin: 0.75rem 1rem 0;
+  padding: 0.9rem 1rem;
+  border-radius: 0.9rem;
+  background: rgba(244, 63, 94, 0.14);
+  border: 1px solid rgba(251, 113, 133, 0.45);
+  color: #ffe4e6;
+}
+
+.suspended-notice-icon {
+  color: #fb7185;
+  flex-shrink: 0;
+}
+
+.suspended-notice-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  flex: 1;
+  min-width: 220px;
+}
+
+.suspended-notice-title {
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.suspended-notice-text {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.45;
+  color: #fecdd3;
+}
+
+.suspended-notice-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.25rem;
+  font-size: 0.8rem;
+}
+
+.suspended-notice-link {
+  color: #e9d5ff;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.suspended-notice-contact {
+  color: #f1f5f9;
 }

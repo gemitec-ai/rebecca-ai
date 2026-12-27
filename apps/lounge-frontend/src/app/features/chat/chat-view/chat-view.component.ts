@@ -10,12 +10,13 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import type { LoungeEmotionState } from '@rebecca/types';
+import type { LoungeEmotionState, LoungeMessage } from '@rebecca/types';
 import { LoungeFacadeService } from '../../../core/services/lounge-facade.service';
 import {
   LOUNGE_CHAT_PAGE_SIZE,
   MAX_LOUNGE_COMPOSER_LENGTH,
 } from '../../../core/stores/lounge-chat.store';
+import type { DeleteMessageModalCloseEvent } from '../delete-message-modal/delete-message-modal.component';
 import { LoungeAttachmentThumbComponent } from '../lounge-attachment-thumb/lounge-attachment-thumb.component';
 import { LoungeGalleryImagePipe } from '../../../shared/pipes/lounge-gallery-image.pipe';
 
@@ -155,7 +156,7 @@ export class ChatViewComponent {
     if (!(target instanceof HTMLTextAreaElement)) {
       return;
     }
-    if (this.facade.isLoading() || this.facade.isSendingMessage()) {
+    if (this.facade.isLoading() || this.facade.isSendingMessage() || this.facade.deletingMessageId() !== null) {
       const currentDraft = this.facade.composerDraft();
       if (target.value !== currentDraft) {
         target.value = currentDraft;
@@ -188,6 +189,9 @@ export class ChatViewComponent {
 
   /** Opens the hidden native file picker for image attachment selection. */
   public openAttachmentPicker(): void {
+    if (this.facade.isSuspended()) {
+      return;
+    }
     this.attachmentInputRef()?.nativeElement.click();
   }
 
@@ -200,6 +204,9 @@ export class ChatViewComponent {
 
   /** Enables drag-and-drop image staging on the composer bar. */
   public onComposerDragOver(event: DragEvent): void {
+    if (this.facade.isSuspended()) {
+      return;
+    }
     if (event.dataTransfer?.types.includes('Files')) {
       event.preventDefault();
     }
@@ -207,6 +214,9 @@ export class ChatViewComponent {
 
   /** Handles image files dropped onto the composer area. */
   public async onComposerDrop(event: DragEvent): Promise<void> {
+    if (this.facade.isSuspended()) {
+      return;
+    }
     const files = event.dataTransfer?.files;
     if (!files || files.length === 0) {
       return;
@@ -217,6 +227,9 @@ export class ChatViewComponent {
 
   /** Handles images pasted from clipboard into the composer textarea. */
   public async onComposerPaste(event: ClipboardEvent): Promise<void> {
+    if (this.facade.isSuspended()) {
+      return;
+    }
     const items = event.clipboardData?.items;
     if (!items) {
       return;
@@ -245,7 +258,8 @@ export class ChatViewComponent {
     if (
       (!draft.trim() && !hasPendingAttachment) ||
       this.facade.isLoading() ||
-      this.facade.isSendingMessage()
+      this.facade.isSendingMessage() ||
+      this.facade.deletingMessageId() !== null
     ) {
       return;
     }
@@ -300,6 +314,47 @@ export class ChatViewComponent {
     } catch {
       return parsed.toISOString().slice(11, 16);
     }
+  }
+
+  /** Returns whether a message ID corresponds to an unsaved local optimistic user turn. */
+  public isOptimisticMessage(messageId: string): boolean {
+    return messageId.startsWith('optimistic_user_');
+  }
+
+  /** Returns whether the signed-in account is suspended (disabling message deletion upfront). */
+  public isAccountSuspended(): boolean {
+    return this.facade.accountSummary()?.user.status === 'SUSPENDED';
+  }
+
+  /** Builds a unique contextual `aria-label` starting with the action verb for each delete button. */
+  public getDeleteMessageAriaLabel(msg: LoungeMessage): string {
+    const timeLabel = this.formatMessageTime(msg.createdAt);
+    const trimmedContent = msg.content.replace(/\s+/g, ' ').trim();
+    const snippet = trimmedContent
+      ? trimmedContent.length > 24
+        ? `${trimmedContent.slice(0, 24)}…`
+        : trimmedContent
+      : msg.attachmentId
+        ? this.facade.t('deleteMessageAttachmentLabel')
+        : '';
+    const context = [timeLabel, snippet].filter(Boolean).join(': ');
+    return this.facade.t('deleteMessageAriaTemplate').replace('{context}', context);
+  }
+
+  /** Restores keyboard focus cleanly after the delete-message confirmation modal closes. */
+  public restoreFocusAfterDeleteModal(event: DeleteMessageModalCloseEvent): void {
+    const streamEl = this.chatStreamRef()?.nativeElement;
+    if (!streamEl) {
+      return;
+    }
+    queueMicrotask(() => {
+      const attrName =
+        event.reason === 'deleted' ? 'data-tombstone-id' : 'data-delete-trigger-id';
+      const target = Array.from(streamEl.querySelectorAll<HTMLElement>(`[${attrName}]`)).find(
+        (el) => el.getAttribute(attrName) === event.messageId,
+      );
+      target?.focus();
+    });
   }
 
   /** Formats an ISO-8601 message timestamp into `HH:mm` (`h23`) in the active locale and timezone. */

@@ -1,0 +1,128 @@
+<dialog
+  #announcementDialog
+  id="announcement-modal-dialog"
+  class="announcement-dialog"
+  aria-labelledby="announcement-modal-title"
+  (cancel)="onCancel($event)"
+  (click)="onBackdropClick($event)"
+>
+  @if (activeItem(); as item) {
+    <div class="announcement-dialog-surface">
+      <header class="announcement-dialog-header">
+        <div class="announcement-header-meta">
+          <span
+            class="announcement-severity-badge"
+            [class.is-important]="item.severity === 'IMPORTANT'"
+            [class.is-info]="item.severity === 'INFO'"
+          >
+            <span class="material-icons announcement-severity-icon" aria-hidden="true">
+              {{ item.severity === 'IMPORTANT' ? 'campaign' : 'info_outline' }}
+            </span>
+            <span>
+              {{
+                item.severity === 'IMPORTANT'
+                  ? facade.t('announcementSeverityImportant')
+                  : facade.t('announcementSeverityInfo')
+              }}
+            </span>
+          </span>
+
+          @if (facade.isAnnouncementPopupOpen() && facade.announcementPopupQueue().length > 1) {
+            <span id="announcement-modal-stepper" class="announcement-stepper-pill">
+              {{ facade.t('announcementModalProgressLabel') }}
+              {{ facade.announcementPopupIndex() + 1 }} / {{ facade.announcementPopupQueue().length }}
+            </span>
+          }
+
+          <time class="announcement-date" [attr.datetime]="item.publishedAt">
+            {{ formattedPublishedAt() }}
+          </time>
+        </div>
+
+        <button
+          id="btn-close-announcement-modal"
+          type="button"
+          class="announcement-close-btn"
+          [disabled]="facade.isMarkingAnnouncementRead()"
+          [attr.aria-label]="facade.t('announcementCloseAria')"
+          (click)="facade.closeAnnouncementModal()"
+        >
+          <span class="material-icons" aria-hidden="true">close</span>
+        </button>
+      </header>
+
+      <h2 id="announcement-modal-title" class="announcement-modal-title">
+        {{ item.title }}
+      </h2>
+
+      @if (showCrossLocaleNote()) {
+        <p class="announcement-cross-locale-note">
+          <span class="material-icons" aria-hidden="true">translate</span>
+          <span>{{ facade.t('announcementCrossLocaleNote') }}</span>
+        </p>
+      }
+
+      <div
+        id="announcement-modal-body"
+        class="announcement-markdown-body"
+        [attr.lang]="htmlLangAttr()"
+        [innerHTML]="item.content | announcementMarkdown"
+      ></div>
+
+      @if (facade.announcementMarkReadError(); as errMsg) {
+        <div id="announcement-mark-read-error" class="announcement-error-banner" role="alert">
+          <span class="material-icons" aria-hidden="true">error_outline</span>
+          <span>{{ errMsg }}</span>
+        </div>
+      }
+
+      <footer class="announcement-dialog-footer">
+        @if (facade.isAnnouncementPopupOpen() && facade.announcementPopupQueue().length > 1) {
+          <button
+            id="btn-announcement-view-all"
+            type="button"
+            class="announcement-link-btn"
+            (click)="onViewAll()"
+          >
+            {{ facade.t('announcementViewAllBtn') }}
+          </button>
+        }
+
+        <div class="announcement-action-group">
+          <button
+            id="btn-announcement-read-later"
+            type="button"
+            class="announcement-secondary-btn"
+            [disabled]="facade.isMarkingAnnouncementRead()"
+            (click)="facade.closeAnnouncementModal()"
+          >
+            {{ item.isRead ? facade.t('announcementCloseAria') : facade.t('announcementReadLaterBtn') }}
+          </button>
+
+          @if (!item.isRead) {
+            <button
+              id="btn-announcement-mark-read"
+              type="button"
+              class="announcement-primary-btn"
+              [disabled]="facade.isMarkingAnnouncementRead()"
+              (click)="facade.markActiveAnnouncementRead()"
+            >
+              @if (facade.isMarkingAnnouncementRead()) {
+                <span class="material-icons spin-icon" aria-hidden="true">autorenew</span>
+              } @else {
+                <span class="material-icons" aria-hidden="true">check_circle_outline</span>
+              }
+              <span>
+                {{
+                  facade.hasMoreAnnouncementPopupItems()
+                    ? facade.t('announcementMarkReadNextBtn')
+                    : facade.t('announcementMarkReadBtn')
+                }}
+              </span>
+            </button>
+          }
+        </div>
+      </footer>
+    </div>
+  }
+</dialog>

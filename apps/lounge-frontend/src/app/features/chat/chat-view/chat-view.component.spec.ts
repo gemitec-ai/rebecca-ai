@@ -355,4 +355,85 @@ describe('ChatViewComponent', () => {
     fixture.detectChanges();
     expect((fixture.nativeElement as HTMLElement).querySelector('#chat-thinking-indicator')).toBeNull();
   });
+
+  it('renders delete trigger only on persisted active USER messages, never on optimistic, SYSTEM, deleted, or SUSPENDED rows', async () => {
+    facade.messages.set([
+      createSyntheticMessage({ id: 'msg_sys_1', role: 'SYSTEM', content: 'System notice' }),
+      createSyntheticMessage({ id: 'optimistic_user_1', role: 'USER', content: 'Pending send' }),
+      createSyntheticMessage({
+        id: 'msg_user_del',
+        role: 'USER',
+        content: '',
+        emotion: 'NEUTRAL',
+        deletedAt: '2026-12-27T01:00:00.000Z',
+      }),
+      createSyntheticMessage({
+        id: 'msg_user_ok',
+        role: 'USER',
+        content: 'Deletable message',
+        createdAt: '2026-12-27T01:05:00.000Z',
+      }),
+      createSyntheticMessage({ id: 'msg_asst_1', role: 'ASSISTANT', content: 'Reply' }),
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const buttons = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>(
+        '.message-delete-btn',
+      ),
+    );
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0].getAttribute('data-delete-trigger-id')).toBe('msg_user_ok');
+    expect(buttons[0].getAttribute('aria-haspopup')).toBe('dialog');
+    expect(buttons[0].getAttribute('aria-label')).toContain('Deletable message');
+
+    const tombstone = queryRequired<HTMLElement>(fixture, '.user-bubble.is-deleted');
+    expect(tombstone.getAttribute('tabindex')).toBe('-1');
+    expect(tombstone.getAttribute('data-tombstone-id')).toBe('msg_user_del');
+    expect(tombstone.textContent).toContain(facade.t('deletedMessagePlaceholder'));
+
+    // Suspended users must not see delete buttons upfront.
+    facade.accountSummary.update((prev) =>
+      prev ? { ...prev, user: { ...prev.user, status: 'SUSPENDED' } } : prev,
+    );
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('.message-delete-btn'),
+    ).toHaveLength(0);
+  });
+
+  it('restores focus to delete trigger on cancel and to tombstone container on delete', async () => {
+    facade.messages.set([
+      createSyntheticMessage({ id: 'msg_focus_1', role: 'USER', content: 'Focus target' }),
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    fixture.componentInstance.restoreFocusAfterDeleteModal({
+      reason: 'cancelled',
+      messageId: 'msg_focus_1',
+    });
+    await flushMicrotasks();
+    expect(document.activeElement?.getAttribute('data-delete-trigger-id')).toBe('msg_focus_1');
+
+    facade.messages.set([
+      createSyntheticMessage({
+        id: 'msg_focus_1',
+        role: 'USER',
+        content: '',
+        deletedAt: '2026-12-27T01:10:00.000Z',
+      }),
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    fixture.componentInstance.restoreFocusAfterDeleteModal({
+      reason: 'deleted',
+      messageId: 'msg_focus_1',
+    });
+    await flushMicrotasks();
+    expect(document.activeElement?.getAttribute('data-tombstone-id')).toBe('msg_focus_1');
+  });
 });

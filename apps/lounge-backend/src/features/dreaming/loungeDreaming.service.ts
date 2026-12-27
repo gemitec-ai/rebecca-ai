@@ -113,8 +113,9 @@ export class FirestoreLoungeDreamingStore implements IDreamingMemoryStore<Memory
         }
 
         const existingBuffer = existing.episodicBuffer ?? [];
+        const safeRetained = filterRetainedBufferAgainstExisting(retainedBuffer, existingBuffer);
         const newlyArrived = extractConcurrentBufferEntries(existingBuffer, marker);
-        const mergedBuffer = [...retainedBuffer, ...newlyArrived].slice(
+        const mergedBuffer = [...safeRetained, ...newlyArrived].slice(
           -MAX_RETAINED_EPISODIC_ENTRIES,
         );
 
@@ -140,6 +141,44 @@ export class FirestoreLoungeDreamingStore implements IDreamingMemoryStore<Memory
       this.candidateMarkers.delete(userId);
     }
   }
+}
+
+function filterRetainedBufferAgainstExisting(
+  retainedBuffer: readonly ConversationLogEntry[],
+  existingBuffer: readonly ConversationLogEntry[],
+): ConversationLogEntry[] {
+  if (retainedBuffer.length === 0 || existingBuffer.length === 0) {
+    return [];
+  }
+  const available = [...existingBuffer];
+  const matched: ConversationLogEntry[] = [];
+  for (const entry of retainedBuffer) {
+    const matchIndex = available.findIndex((candidate) => {
+      if (candidate.role !== entry.role || candidate.timestamp !== entry.timestamp) {
+        return false;
+      }
+      if (entry.sourceMessageId !== undefined || candidate.sourceMessageId !== undefined) {
+        return (
+          candidate.sourceMessageId === entry.sourceMessageId &&
+          candidate.content === entry.content
+        );
+      }
+      return candidate.content === entry.content;
+    });
+    if (matchIndex === -1) {
+      continue;
+    }
+    const [existingEntry] = available.splice(matchIndex, 1);
+    // Preserve thought scrubbing if a concurrent message deletion stripped inner thought.
+    if (existingEntry.thought === undefined && entry.thought !== undefined) {
+      const stripped: ConversationLogEntry = { ...entry };
+      delete stripped.thought;
+      matched.push(stripped);
+    } else {
+      matched.push(existingEntry);
+    }
+  }
+  return matched;
 }
 
 function extractConcurrentBufferEntries(

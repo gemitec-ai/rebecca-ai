@@ -1,0 +1,42 @@
+<div class="lounge-admin-page">
+  <header class="page-header glass-panel">
+    <h1 class="page-heading">
+      <span class="material-icons">forum</span>
+      <span>{{ 'lounge.page_title' | translate }}</span>
+    </h1>
+
+    <div class="tab-bar" role="tablist">
+      <button
+        id="lounge-tab-accounts"
+        type="button"
+        role="tab"
+        class="tab-btn"
+        [class.active]="activeTab() === 'ACCOUNTS'"
+        [attr.aria-selected]="activeTab() === 'ACCOUNTS'"
+        (click)="switchTab('ACCOUNTS')"
+      >
+        <span class="material-icons">manage_accounts</span>
+        <span>{{ 'lounge.tab_accounts' | translate }}</span>
+      </button>
+
+      <button
+        id="lounge-tab-announcements"
+        type="button"
+        role="tab"
+        class="tab-btn"
+        [class.active]="activeTab() === 'ANNOUNCEMENTS'"
+        [attr.aria-selected]="activeTab() === 'ANNOUNCEMENTS'"
+        (click)="switchTab('ANNOUNCEMENTS')"
+      >
+        <span class="material-icons">campaign</span>
+        <span>{{ 'lounge.tab_announcements' | translate }}</span>
+      </button>
+    </div>
+  </header>
+
+  @if (activeTab() === 'ACCOUNTS') {
+    <app-lounge-accounts-tab />
+  } @else {
+    <app-lounge-announcements-tab />
+  }
+</div>

@@ -40,21 +40,30 @@ async function seedActiveUser(
 
 describe('Private Lounge Dreaming Batch & Repository Regressions', () => {
   describe('active account and TOCTOU write guards', () => {
-    it('rejects recordLoginTimestamp and skips unlockGalleryItem for suspended or missing accounts', async () => {
+    it('allows recordLoginTimestamp for SUSPENDED, rejects DELETING, and skips unlockGalleryItem for suspended or missing accounts', async () => {
       const { firestore } = createInMemoryFirestore();
       const { cols, authRepo } = await seedActiveUser(firestore, 'uid_b_1');
       const galleryRepo = new LoungeGalleryRepository(firestore, cols);
 
+      await expect(
+        authRepo.recordLoginTimestamp('uid_missing', '2026-11-25T00:00:00.000Z'),
+      ).rejects.toMatchObject({ statusCode: 404 });
+
       await authRepo.updateUserStatus('uid_b_1', 'SUSPENDED');
       await expect(
         authRepo.recordLoginTimestamp('uid_b_1', '2026-11-25T00:00:00.000Z'),
-      ).rejects.toMatchObject({ statusCode: 403 });
+      ).resolves.toBeUndefined();
       expect(
         await galleryRepo.unlockGalleryItem('uid_b_1', 'img_s', 'assets/s.webp', 'uid_b_1'),
       ).toBeNull();
       expect(
         await galleryRepo.unlockGalleryItem('uid_missing', 'img_s', 'assets/s.webp', 'uid_missing'),
       ).toBeNull();
+
+      await authRepo.updateUserStatus('uid_b_1', 'DELETING');
+      await expect(
+        authRepo.recordLoginTimestamp('uid_b_1', '2026-11-25T00:00:00.000Z'),
+      ).rejects.toMatchObject({ statusCode: 403, code: 'ACCOUNT_DELETING' });
     });
 
     it('returns null from unlockGalleryItem for deleted or non-SUCCESS catalog assets', async () => {

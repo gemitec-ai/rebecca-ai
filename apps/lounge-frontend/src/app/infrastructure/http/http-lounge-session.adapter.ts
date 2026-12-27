@@ -1,5 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import type {
+  LoungeMessage,
   LoungeMessageListResponseDto,
   LoungePaginationQueryDto,
   LoungeSendMessageRequestDto,
@@ -42,5 +43,12 @@ export class HttpLoungeSessionAdapter extends LoungeSessionPort {
     return this.httpHelper.post<LoungeSendMessageResponseDto>('/session/messages', {
       content: request.content,
     });
+  }
+
+  /** @inheritdoc */
+  public deleteMessage(messageId: string): Promise<LoungeMessage> {
+    return this.httpHelper.delete<LoungeMessage>(
+      `/session/messages/${encodeURIComponent(messageId)}`,
+    );
   }
 }

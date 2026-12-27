@@ -14,6 +14,7 @@ export class LoungeAttachmentBlobCacheService implements OnDestroy {
   private readonly maxEntries = DEFAULT_MAX_CACHED_ATTACHMENT_BLOBS;
   private readonly urlByAttachmentId = new Map<string, string>();
   private readonly inFlightById = new Map<string, Promise<string>>();
+  private readonly generationById = new Map<string, number>();
   private readonly generation = signal(0);
 
   /** Returns the monotonic cache session generation incremented on every `revokeAll()`. */
@@ -40,10 +41,14 @@ export class LoungeAttachmentBlobCacheService implements OnDestroy {
     }
 
     const capturedGeneration = this.generation();
+    const capturedEntryGeneration = this.generationById.get(cleanId) ?? 0;
     const requestPromise = this.attachmentPort
       .fetchAttachmentBlob(cleanId)
       .then((blob) => {
-        if (this.generation() !== capturedGeneration) {
+        if (
+          this.generation() !== capturedGeneration ||
+          (this.generationById.get(cleanId) ?? 0) !== capturedEntryGeneration
+        ) {
           throw new Error('Attachment blob cache was invalidated before fetch completed');
         }
         const objectUrl = URL.createObjectURL(blob);
@@ -80,12 +85,17 @@ export class LoungeAttachmentBlobCacheService implements OnDestroy {
     return objectUrl;
   }
 
-  /** Revokes and evicts a single cached `ObjectURL` entry (no-op if blank or absent). */
+  /**
+   * Revokes and evicts a single cached `ObjectURL` entry and bumps its per-ID generation counter
+   * so any in-flight download for `attachmentId` cannot repopulate the cache after invalidation.
+   */
   public invalidate(attachmentId: string): void {
     const cleanId = attachmentId.trim();
     if (!cleanId) {
       return;
     }
+    this.generationById.set(cleanId, (this.generationById.get(cleanId) ?? 0) + 1);
+    this.inFlightById.delete(cleanId);
     const existing = this.urlByAttachmentId.get(cleanId);
     if (!existing) {
       return;
@@ -102,6 +112,7 @@ export class LoungeAttachmentBlobCacheService implements OnDestroy {
     }
     this.urlByAttachmentId.clear();
     this.inFlightById.clear();
+    this.generationById.clear();
   }
 
   public ngOnDestroy(): void {

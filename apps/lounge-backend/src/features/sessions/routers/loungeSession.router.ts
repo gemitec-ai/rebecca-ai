@@ -87,5 +87,9 @@ export function createLoungeSessionRouter(controller: LoungeSessionController): 
     optionalMultipartAttachmentMiddleware,
     (req: LoungeAuthenticatedRequest, res: Response) => controller.sendMessage(req, res),
   );
+  router.delete(
+    '/messages/:messageId',
+    (req: LoungeAuthenticatedRequest, res: Response) => controller.deleteMessage(req, res),
+  );
   return router;
 }

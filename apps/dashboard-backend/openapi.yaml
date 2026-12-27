@@ -949,6 +949,302 @@ paths:
         '500':
           description: Internal server error
 
+  /lounge/users:
+    get:
+      summary: List registered Private Lounge accounts
+      description: Bounded paginated listing (`limit <= 100`) with 1-RPC `lounge_subscriptions` join and read-only effective quota projection. Never returns PCI, Stripe IDs, chat text, or memory data.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [ALL, ACTIVE, SUSPENDED, DELETING]
+            default: ALL
+        - name: tier
+          in: query
+          schema:
+            type: string
+            enum: [ALL, FREE, STANDARD]
+            default: ALL
+        - name: search
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Paginated Private Lounge account summaries
+        '400':
+          description: Invalid query parameters
+        '401':
+          description: Unauthorized
+
+  /lounge/users/{uid}:
+    parameters:
+      - name: uid
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      summary: Get Private Lounge account details
+      description: Returns sanitized credit lots, live `.count()` gallery fallback, and server-only suspension audit metadata for the Admin Right Drawer.
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Account detail payload
+        '404':
+          description: User not found
+
+  /lounge/users/{uid}/suspend:
+    parameters:
+      - name: uid
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      summary: Suspend a Private Lounge account
+      description: Delegates fail-closed via Google OIDC to `lounge-backend` (`/internal/lounge/users/{uid}/suspend`) to stop Stripe auto-renewal before marking `SUSPENDED`.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [suspensionCategory, subscriptionAction]
+              properties:
+                suspensionCategory:
+                  type: string
+                  enum: [TOS_VIOLATION, DISPUTE_HOLD, COMPLIANCE_INVESTIGATION]
+                subscriptionAction:
+                  type: string
+                  enum: [cancel_at_period_end, cancel_immediately]
+                reason:
+                  type: string
+                  maxLength: 300
+      responses:
+        '200':
+          description: Updated account detail payload
+        '400':
+          description: Validation error
+        '404':
+          description: User not found
+        '409':
+          description: Account is currently deleting
+        '502':
+          description: Fail-closed Stripe cancellation error
+
+  /lounge/users/{uid}/unsuspend:
+    parameters:
+      - name: uid
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      summary: Unsuspend a Private Lounge account
+      description: Delegates via Google OIDC to `lounge-backend` (`/internal/lounge/users/{uid}/unsuspend`). Never extends credit lot `expiresAt`.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                confirmDisputeOverride:
+                  type: boolean
+      responses:
+        '200':
+          description: Updated account detail payload
+        '409':
+          description: Account deleting or dispute override confirmation missing
+
+  /lounge/announcements:
+    get:
+      summary: List Private Lounge announcements (Admin)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Paginated announcement list
+    post:
+      summary: Create a multi-language Private Lounge announcement
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sourceLocale, translations, severity]
+              properties:
+                sourceLocale:
+                  type: string
+                  enum: [ja, en]
+                translations:
+                  type: object
+                  description: Map keyed by LoungeLanguage (`ja`, `en`, `de`, `pt`, `es`, `zh-HK`, `vi`, `th`). Must include `sourceLocale`.
+                  additionalProperties:
+                    type: object
+                    required: [title, content]
+                    properties:
+                      title:
+                        type: string
+                        minLength: 1
+                        maxLength: 120
+                      content:
+                        type: string
+                        minLength: 1
+                        maxLength: 10000
+                severity:
+                  type: string
+                  enum: [INFO, IMPORTANT]
+                isPublished:
+                  type: boolean
+                  default: true
+      responses:
+        '201':
+          description: Announcement created
+        '400':
+          description: Invalid sourceLocale, translations map, or severity
+
+  /lounge/announcements/translate:
+    post:
+      summary: Batch-translate an announcement draft into target Lounge locales using Gemini Structured Output (HITL — does not persist or publish)
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sourceLocale, title, content, targetLocales]
+              properties:
+                sourceLocale:
+                  type: string
+                  enum: [ja, en]
+                title:
+                  type: string
+                  minLength: 1
+                  maxLength: 120
+                content:
+                  type: string
+                  minLength: 1
+                  maxLength: 10000
+                targetLocales:
+                  type: array
+                  minItems: 1
+                  description: Target Lounge language codes (duplicates are deduplicated server-side; must not include sourceLocale).
+                  items:
+                    type: string
+                    enum: [ja, en, de, pt, es, zh-HK, vi, th]
+      responses:
+        '200':
+          description: Translated `{ sourceLocale, translations }` draft map
+        '400':
+          description: Invalid payload or targetLocales includes sourceLocale
+        '429':
+          description: Translation rate limit exceeded (20 requests / 15 min)
+        '502':
+          description: Malformed or incomplete Gemini translation output
+        '503':
+          description: Gemini API key is not configured
+        '504':
+          description: Gemini translation timed out
+
+  /lounge/announcements/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    patch:
+      summary: Update an existing multi-language announcement (preserves read receipts)
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                sourceLocale:
+                  type: string
+                  enum: [ja, en]
+                translations:
+                  type: object
+                  additionalProperties:
+                    type: object
+                    required: [title, content]
+                    properties:
+                      title:
+                        type: string
+                        minLength: 1
+                        maxLength: 120
+                      content:
+                        type: string
+                        minLength: 1
+                        maxLength: 10000
+                severity:
+                  type: string
+                  enum: [INFO, IMPORTANT]
+                isPublished:
+                  type: boolean
+      responses:
+        '200':
+          description: Updated announcement
+        '400':
+          description: Invalid patch or missing sourceLocale entry
+        '404':
+          description: Announcement not found
+    delete:
+      summary: Delete an announcement and clean up orphan read receipts
+      security:
+        - BearerAuth: []
+      responses:
+        '204':
+          description: Announcement deleted
+        '404':
+          description: Announcement not found
+
   /campaigns/{id}/assets/{filename}:
     parameters:
       - name: id

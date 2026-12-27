@@ -217,20 +217,29 @@ describe('Private Lounge Quota Guards, Boundary Helpers & Access Policies', () =
       ).toBe(404);
     });
 
-    it('rejects suspended accounts on account summary and preference updates (403)', async () => {
-      const app = createLoungeApp(buildFakeLoungeAppDeps({ user: buildUserDoc({ status: 'SUSPENDED' }) }).deps);
+    it('allows SUSPENDED accounts on account summary and language updates while blocking DELETING (403)', async () => {
+      const suspendedApp = createLoungeApp(
+        buildFakeLoungeAppDeps({ user: buildUserDoc({ status: 'SUSPENDED' }) }).deps,
+      );
+      const deletingApp = createLoungeApp(
+        buildFakeLoungeAppDeps({ user: buildUserDoc({ status: 'DELETING' }) }).deps,
+      );
 
       expect(
-        (await request(app).get('/api/v1/lounge/account').set('Authorization', 'Bearer valid-token'))
+        (await request(suspendedApp).get('/api/v1/lounge/account').set('Authorization', 'Bearer valid-token'))
           .status,
-      ).toBe(403);
+      ).toBe(200);
       expect(
         (
-          await request(app)
+          await request(suspendedApp)
             .patch('/api/v1/lounge/account/preferences')
             .set('Authorization', 'Bearer valid-token')
             .send({ language: 'en' })
         ).status,
+      ).toBe(200);
+      expect(
+        (await request(deletingApp).get('/api/v1/lounge/account').set('Authorization', 'Bearer valid-token'))
+          .status,
       ).toBe(403);
     });
   });

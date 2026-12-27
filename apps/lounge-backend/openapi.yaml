@@ -14,6 +14,60 @@ servers:
 security:
   - BearerAuth: []
 paths:
+  /announcements:
+    get:
+      summary: List paginated published Private Lounge announcements (allowed for SUSPENDED users)
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Paginated announcement history resolved per user language (`user.language` -> `en` -> `sourceLocale`) with per-user read status and bounded unreadCount (contentLocale enum is `ja | en | de | pt | es | zh-HK | vi | th`)
+        '403':
+          description: ACCOUNT_DELETING or Geo-IP restricted
+
+  /announcements/unread:
+    get:
+      summary: List unread announcements inside bounded 90-day / 50-item active window (allowed for SUSPENDED users)
+      responses:
+        '200':
+          description: Unread items resolved per user language (`user.language` -> `en` -> `sourceLocale`) and sorted IMPORTANT first, then publishedAt DESC
+
+  /announcements/read:
+    post:
+      summary: Batch mark up to 50 published announcements as read (allowed for SUSPENDED users)
+      responses:
+        '200':
+          description: Read receipts recorded idempotently
+        '404':
+          description: Announcement missing or unpublished
+
+  /announcements/{id}/read:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      summary: Mark a single published announcement as read (allowed for SUSPENDED users)
+      responses:
+        '200':
+          description: Read receipt recorded idempotently
+        '404':
+          description: Announcement missing or unpublished
+
   /health:
     get:
       summary: Health check for Private Lounge BFF
@@ -208,6 +262,12 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Self-service withdrawal temporarily held during active dispute or compliance investigation (`ACCOUNT_DELETION_HELD`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
   /account/preferences:
     patch:
@@ -339,6 +399,52 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '503':
           description: Upstream AI provider is transiently rate-limited or unavailable (`AI_TEMPORARILY_UNAVAILABLE`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /session/messages/{messageId}:
+    delete:
+      summary: Delete a user-sent message and replace it with a content-free tombstone
+      description: |
+        Available strictly to `ACTIVE` accounts (`requireActiveLoungeUser`; no Phase 1 Geo-IP or
+        `disclaimerVersion` re-consent block). Deletes any attached private GCS WebP object first
+        (fail-closed before Firestore mutation), then atomically overwrites the message with a
+        content-free tombstone (`content: ""`, `emotion: NEUTRAL`, `deletedAt`, attachment fields
+        omitted), removes `lounge_attachments/{attachmentId}` and matching `lounge_rag_memories`,
+        and scrubs `lounge_users.episodicBuffer`. Idempotent `200 OK` if already deleted. Does not
+        refund consumed turns or revoke unlocked gallery items.
+      parameters:
+        - name: messageId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9_-]{8,128}$'
+      responses:
+        '200':
+          description: Public tombstone DTO for the deleted (or already-deleted) user message
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoungeMessage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Account inactive (`ACCOUNT_SUSPENDED` / `ACCOUNT_DELETING`) or target message is not a `USER` turn (`MESSAGE_DELETE_FORBIDDEN`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Message ID malformed, missing, or owned by another user (`MESSAGE_NOT_FOUND`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: A chat turn is currently in flight for the caller (`TURN_IN_PROGRESS`)
           content:
             application/json:
               schema:
@@ -549,6 +655,12 @@ paths:
                 $ref: '#/components/schemas/LoungeCreatePortalResponseDto'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '403':
+          description: Only `subscription_cancel` portal flow is permitted while account is suspended (`ACCOUNT_SUSPENDED`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -906,6 +1018,13 @@ components:
         status:
           type: string
           enum: [ACTIVE, SUSPENDED, DELETING]
+        suspensionCategory:
+          type: string
+          enum: [TOS_VIOLATION, DISPUTE_HOLD, COMPLIANCE_INVESTIGATION]
+        isDisputeSuspension:
+          type: boolean
+        deletionHeld:
+          type: boolean
         language:
           $ref: '#/components/schemas/LoungeLanguage'
         timezone:
@@ -1082,6 +1201,10 @@ components:
           type: string
         tokenUsage:
           $ref: '#/components/schemas/LoungeTokenUsage'
+        deletedAt:
+          type: string
+          format: date-time
+          description: Tombstone deletion timestamp present on deleted USER messages
         createdAt:
           type: string
           format: date-time
@@ -1295,7 +1418,7 @@ components:
           type: boolean
         ineligibleReason:
           type: string
-          enum: [COMING_SOON, TRIAL_ALREADY_USED, SUBSCRIPTION_ALREADY_ACTIVE, GEO_BLOCKED, NEW_PURCHASES_PAUSED]
+          enum: [COMING_SOON, TRIAL_ALREADY_USED, SUBSCRIPTION_ALREADY_ACTIVE, GEO_BLOCKED, NEW_PURCHASES_PAUSED, ACCOUNT_SUSPENDED]
     LoungeBillingCatalogDto:
       type: object
       required: [currency, currencyLocked, countryCode, isEeaResident, phase2EeaEnabled, trialEligible, subscriptionStatus, products]

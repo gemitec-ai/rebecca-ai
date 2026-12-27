@@ -61,6 +61,8 @@ export interface LoungeMessage {
   imageAssetId?: string;
   imageUrl?: string;
   tokenUsage?: LoungeTokenUsage;
+  /** ISO 8601 timestamp recorded when a `USER` message was deleted and replaced with a content-free tombstone. */
+  deletedAt?: string;
   createdAt: string;
 }
 
@@ -111,6 +113,7 @@ export function toPublicLoungeMessage(doc: LoungeMessageDoc): LoungeMessage {
     ...(doc.imageAssetId !== undefined ? { imageAssetId: doc.imageAssetId } : {}),
     ...(doc.imageUrl !== undefined ? { imageUrl: doc.imageUrl } : {}),
     ...(doc.tokenUsage !== undefined ? { tokenUsage: doc.tokenUsage } : {}),
+    ...(doc.deletedAt !== undefined ? { deletedAt: doc.deletedAt } : {}),
     createdAt: doc.createdAt,
   };
 }
@@ -122,6 +125,8 @@ export interface LoungeRagMemory {
   id: string;
   uid: string;
   sessionId: string;
+  /** Optional originating `USER` `lounge_messages` ID enabling deterministic scrubbing on message deletion. */
+  sourceMessageId?: string;
   category: LoungeMemoryCategory;
   summary: string;
   embedding: number[];

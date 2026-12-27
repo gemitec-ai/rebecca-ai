@@ -255,6 +255,13 @@ export class LocalTestStripeGatewayAdapter implements ILoungeStripeGatewayPort {
     return { refundId: `re_test_${crypto.randomUUID().slice(0, 12)}` };
   }
 
+  public async cancelSubscriptionAtPeriodEnd(subscriptionId: string): Promise<void> {
+    const sub = this.subscriptions.get(subscriptionId);
+    if (sub && sub.status !== 'canceled' && sub.status !== 'incomplete_expired') {
+      this.subscriptions.set(subscriptionId, { ...sub, cancelAtPeriodEnd: true });
+    }
+  }
+
   public async cancelSubscriptionImmediately(subscriptionId: string): Promise<void> {
     const sub = this.subscriptions.get(subscriptionId);
     if (sub) {

@@ -242,6 +242,35 @@ function isGeminiContent(value: unknown): value is Content {
   return typeof value === 'object' && value !== null && 'parts' in value;
 }
 
+/**
+ * Normalizes Gemini `contents` to guarantee a valid alternating conversation turn structure:
+ * drops leading `model` turns and merges consecutive identical roles by concatenating `parts`.
+ */
+export function normalizeGeminiContents(contents: ReadonlyArray<Content>): Content[] {
+  let startIdx = 0;
+  while (startIdx < contents.length && contents[startIdx].role === 'model') {
+    startIdx += 1;
+  }
+  const normalized: Content[] = [];
+  for (let i = startIdx; i < contents.length; i += 1) {
+    const turn = contents[i];
+    const turnParts = turn.parts ?? [];
+    const prev = normalized[normalized.length - 1];
+    if (prev && prev.role === turn.role) {
+      normalized[normalized.length - 1] = {
+        role: prev.role,
+        parts: [...(prev.parts ?? []), ...turnParts],
+      };
+    } else {
+      normalized.push({
+        role: turn.role,
+        parts: [...turnParts],
+      });
+    }
+  }
+  return normalized;
+}
+
 function toGeminiContents(
   ctx: ToolDialogueStepContext,
   attachedImage?: { readonly base64: string; readonly mimeType: 'image/webp' },
@@ -280,7 +309,7 @@ function toGeminiContents(
       })),
     });
   }
-  return contents;
+  return normalizeGeminiContents(contents);
 }
 
 function mapGeminiStepResult(response: {

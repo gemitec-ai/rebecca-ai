@@ -7,6 +7,7 @@ import type {
 } from '@rebecca/types';
 import { LoungeClientApiError } from '../errors/lounge-client.errors';
 import { LoungeSessionPort } from '../ports/lounge-session.port';
+import { LoungeAttachmentBlobCacheService } from '../services/lounge-attachment-blob-cache.service';
 import { assertNonEmptyChatMessage } from '../validators/lounge-business.validator';
 import { LoungeAccountOptionsStore } from './lounge-account-options.store';
 import { LoungeGalleryStore } from './lounge-gallery.store';
@@ -133,6 +134,7 @@ export class LoungeChatStore {
   private readonly shell = inject(LoungeShellStore);
   private readonly accountStore = inject(LoungeAccountOptionsStore);
   private readonly galleryStore = inject(LoungeGalleryStore);
+  private readonly attachmentBlobCache = inject(LoungeAttachmentBlobCacheService);
 
   private resetSeq = 0;
   private lastMessagesSyncAtMs = 0;
@@ -143,6 +145,10 @@ export class LoungeChatStore {
   public readonly messages = signal<readonly LoungeMessage[]>([]);
   public readonly isLoadingOlderMessages = signal<boolean>(false);
   public readonly isSendingMessage = signal<boolean>(false);
+  public readonly deletingMessageId = signal<string | null>(null);
+  public readonly pendingDeleteMessage = signal<LoungeMessage | null>(null);
+  public readonly deleteMessageError = signal<string | null>(null);
+  public readonly messageDeletedNotice = signal<string | null>(null);
   public readonly hasMoreMessages = signal<boolean>(false);
   public readonly oldestMessageCursor = signal<string | null>(null);
   public readonly messagesTotalItems = signal<number>(0);
@@ -237,7 +243,8 @@ export class LoungeChatStore {
       (!content.trim() && !pending) ||
       !session ||
       this.shell.isLoading() ||
-      this.isSendingMessage()
+      this.isSendingMessage() ||
+      this.deletingMessageId() !== null
     ) {
       return;
     }
@@ -349,6 +356,80 @@ export class LoungeChatStore {
     }
   }
 
+  /** Opens the destructive confirmation dialog for an owned, persisted, non-deleted `USER` message. */
+  public openDeleteMessageModal(message: LoungeMessage): void {
+    const userStatus = this.accountStore.accountSummary()?.user.status;
+    if (
+      message.role !== 'USER' ||
+      message.deletedAt !== undefined ||
+      message.id.startsWith('optimistic_user_') ||
+      userStatus === 'SUSPENDED' ||
+      this.isSendingMessage() ||
+      this.deletingMessageId() !== null
+    ) {
+      return;
+    }
+    this.deleteMessageError.set(null);
+    this.pendingDeleteMessage.set(message);
+  }
+
+  /** Closes the delete-message dialog unless the deletion request is currently in flight. */
+  public closeDeleteMessageModal(): void {
+    if (this.deletingMessageId() !== null) {
+      return;
+    }
+    this.deleteMessageError.set(null);
+    this.pendingDeleteMessage.set(null);
+  }
+
+  /** Clears the polite message-deleted completion toast notice. */
+  public dismissMessageDeletedNotice(): void {
+    this.messageDeletedNotice.set(null);
+  }
+
+  /**
+   * Executes `DELETE /session/messages/:messageId`, replaces the local message with the returned
+   * content-free tombstone without jumping scroll position, and invalidates attachment blob cache
+   * strictly after the BFF confirms deletion. Keeps the dialog open with an inline error on failure.
+   */
+  public async confirmDeleteMessage(): Promise<boolean> {
+    const target = this.pendingDeleteMessage();
+    if (!target || this.deletingMessageId() !== null || this.isSendingMessage()) {
+      return false;
+    }
+    const previousAttachmentId = target.attachmentId;
+    const currentResetSeq = this.resetSeq;
+    this.deletingMessageId.set(target.id);
+    this.deleteMessageError.set(null);
+
+    try {
+      const tombstone = await this.sessionPort.deleteMessage(target.id);
+      if (currentResetSeq !== this.resetSeq) {
+        return false;
+      }
+      this.messages.update((prev) =>
+        prev.map((msg) => (msg.id === target.id ? tombstone : msg)),
+      );
+      if (previousAttachmentId) {
+        this.attachmentBlobCache.invalidate(previousAttachmentId);
+      }
+      this.pendingDeleteMessage.set(null);
+      this.messageDeletedNotice.set(this.shell.t('deleteMessageSuccessToast'));
+      this.lastMessagesSyncAtMs = Date.now();
+      return true;
+    } catch (err) {
+      if (currentResetSeq !== this.resetSeq) {
+        return false;
+      }
+      this.deleteMessageError.set(this.shell.mapUiError(err, 'errorGeneric'));
+      return false;
+    } finally {
+      if (currentResetSeq === this.resetSeq) {
+        this.deletingMessageId.set(null);
+      }
+    }
+  }
+
   /**
    * Silently reconciles the latest chat messages when returning from mobile sleep or a background
    * browser tab after the short cooldown elapses, preventing stale chat state without error toasts.
@@ -357,6 +438,7 @@ export class LoungeChatStore {
     if (
       !this.activeSession() ||
       this.isSendingMessage() ||
+      this.deletingMessageId() !== null ||
       this.isLoadingOlderMessages() ||
       nowMs - this.lastMessagesSyncAtMs < LOUNGE_CHAT_RESUME_SYNC_COOLDOWN_MS
     ) {
@@ -375,19 +457,41 @@ export class LoungeChatStore {
         if (
           currentResetSeq !== this.resetSeq ||
           !this.activeSession() ||
-          this.isSendingMessage()
+          this.isSendingMessage() ||
+          this.deletingMessageId() !== null
         ) {
           return;
         }
         this.lastMessagesSyncAtMs = Date.now();
         const currentMessages = this.messages();
+        const currentById = new Map(currentMessages.map((msg) => [msg.id, msg]));
+        const removedAttachmentIds: string[] = [];
+        let hasOverlapDiff = false;
+        for (const serverMsg of latestPage.data) {
+          const localMsg = currentById.get(serverMsg.id);
+          if (!localMsg) {
+            continue;
+          }
+          if (
+            localMsg.deletedAt !== serverMsg.deletedAt ||
+            localMsg.attachmentId !== serverMsg.attachmentId
+          ) {
+            hasOverlapDiff = true;
+            if (localMsg.attachmentId && localMsg.attachmentId !== serverMsg.attachmentId) {
+              removedAttachmentIds.push(localMsg.attachmentId);
+            }
+          }
+        }
         const currentLatestId = currentMessages[currentMessages.length - 1]?.id;
         const serverLatestId = latestPage.data[latestPage.data.length - 1]?.id;
-        const hasServerChanges =
+        const hasNewTurns =
           latestPage.meta.totalItems !== this.messagesTotalItems() ||
           serverLatestId !== currentLatestId;
-        if (hasServerChanges) {
-          this.applySyncedLatestPage(latestSession, latestPage);
+        if (hasNewTurns || hasOverlapDiff) {
+          this.applySyncedLatestPage(latestSession, latestPage, undefined, hasNewTurns);
+          for (const attachmentId of removedAttachmentIds) {
+            this.attachmentBlobCache.invalidate(attachmentId);
+          }
         }
       } catch {
         // Fault-isolation: silent background chat sync never surfaces error toasts or interrupts typing.
@@ -419,6 +523,10 @@ export class LoungeChatStore {
     this.messages.set([]);
     this.isLoadingOlderMessages.set(false);
     this.isSendingMessage.set(false);
+    this.deletingMessageId.set(null);
+    this.pendingDeleteMessage.set(null);
+    this.deleteMessageError.set(null);
+    this.messageDeletedNotice.set(null);
     this.hasMoreMessages.set(false);
     this.oldestMessageCursor.set(null);
     this.messagesTotalItems.set(0);
@@ -430,11 +538,14 @@ export class LoungeChatStore {
     latestSession: LoungeSession,
     latestPage: LoungeMessageListResponseDto,
     optimisticIdToDrop?: string,
+    shouldAnchorToLatest = true,
   ): void {
     this.activeSession.set(latestSession);
     this.messages.set(mergeLatestMessages(this.messages(), latestPage.data, optimisticIdToDrop));
     this.messagesTotalItems.set(latestPage.meta.totalItems);
-    this.latestMessageAnchorSeq.update((seq) => seq + 1);
+    if (shouldAnchorToLatest) {
+      this.latestMessageAnchorSeq.update((seq) => seq + 1);
+    }
     this.lastMessagesSyncAtMs = Date.now();
     void this.accountStore.refreshSubscriptionSummarySilently();
   }

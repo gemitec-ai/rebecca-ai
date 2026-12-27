@@ -3,9 +3,11 @@ import { TestBed } from '@angular/core/testing';
 import type { LoungeSendMessageResponseDto } from '@rebecca/types';
 import { LoungeClientApiError } from '../errors/lounge-client.errors';
 import { LoungeAccountPort } from '../ports/lounge-account.port';
+import { LoungeAttachmentPort } from '../ports/lounge-attachment.port';
 import { LoungeConfigPort } from '../ports/lounge-config.port';
 import { LoungeGalleryPort } from '../ports/lounge-gallery.port';
 import { LoungeSessionPort } from '../ports/lounge-session.port';
+import { LoungeAttachmentBlobCacheService } from '../services/lounge-attachment-blob-cache.service';
 import { LoungeAuthService } from '../services/lounge-auth.service';
 import {
   InMemoryLoungeBffFake,
@@ -32,6 +34,7 @@ describe('LoungeChatStore', () => {
         { provide: LoungeAccountPort, useValue: fakeBff },
         { provide: LoungeSessionPort, useValue: fakeBff },
         { provide: LoungeGalleryPort, useValue: fakeBff },
+        { provide: LoungeAttachmentPort, useValue: fakeBff },
         { provide: LoungeAuthService, useValue: { configure: jest.fn() } },
       ],
     });
@@ -284,5 +287,142 @@ describe('LoungeChatStore', () => {
     fakeBff.shouldFailListMessages = true;
     await store.syncLatestMessagesOnResume(Date.now() + 5_000);
     expect(shell.errorMessage()).toBeNull();
+  });
+
+  it('guards openDeleteMessageModal against optimistic, assistant, deleted, and suspended messages', () => {
+    store.openDeleteMessageModal(createSyntheticMessage({ id: 'optimistic_user_123', role: 'USER' }));
+    expect(store.pendingDeleteMessage()).toBeNull();
+
+    store.openDeleteMessageModal(createSyntheticMessage({ id: 'msg_asst_1', role: 'ASSISTANT' }));
+    expect(store.pendingDeleteMessage()).toBeNull();
+
+    store.openDeleteMessageModal(
+      createSyntheticMessage({
+        id: 'msg_del_1',
+        role: 'USER',
+        content: '',
+        deletedAt: '2026-12-27T00:00:00.000Z',
+      }),
+    );
+    expect(store.pendingDeleteMessage()).toBeNull();
+
+    accountStore.applyHydratedSummary(
+      createSyntheticAccountSummary({
+        user: { ...createSyntheticAccountSummary().user, status: 'SUSPENDED' },
+      }),
+      2,
+    );
+    store.openDeleteMessageModal(createSyntheticMessage({ id: 'msg_001', role: 'USER' }));
+    expect(store.pendingDeleteMessage()).toBeNull();
+  });
+
+  it('deletes a message, invalidates attachment cache only after success, and does not bump scroll anchor', async () => {
+    const cache = TestBed.inject(LoungeAttachmentBlobCacheService);
+    const invalidateSpy = jest.spyOn(cache, 'invalidate');
+    const targetMsg = createSyntheticMessage({
+      id: 'msg_with_att',
+      role: 'USER',
+      content: 'Oops wrong photo',
+      attachmentId: 'att_oops_1',
+    });
+    const tombstone = createSyntheticMessage({
+      id: 'msg_with_att',
+      role: 'USER',
+      content: '',
+      emotion: 'NEUTRAL',
+      deletedAt: '2026-12-27T01:00:00.000Z',
+    });
+    store.hydrateInitialChat(createSyntheticSession(), {
+      data: [targetMsg, createSyntheticMessage({ id: 'msg_reply', role: 'ASSISTANT', content: 'Hi' })],
+      meta: { currentPage: 1, limit: 20, totalItems: 2, totalPages: 1, nextCursor: null, hasMore: false },
+    });
+    const anchorBefore = store.latestMessageAnchorSeq();
+
+    store.openDeleteMessageModal(targetMsg);
+    expect(store.pendingDeleteMessage()?.id).toBe('msg_with_att');
+
+    let resolveDelete!: (res: typeof tombstone) => void;
+    jest.spyOn(fakeBff, 'deleteMessage').mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveDelete = resolve;
+      }),
+    );
+
+    const deletePromise = store.confirmDeleteMessage();
+    expect(store.deletingMessageId()).toBe('msg_with_att');
+    // Closing modal and sending messages are locked while deletion is in flight.
+    store.closeDeleteMessageModal();
+    expect(store.pendingDeleteMessage()?.id).toBe('msg_with_att');
+    const sendSpy = jest.spyOn(fakeBff, 'sendMessage');
+    await store.sendMessage('blocked while deleting', jest.fn());
+    expect(sendSpy).not.toHaveBeenCalled();
+    expect(invalidateSpy).not.toHaveBeenCalled();
+
+    resolveDelete(tombstone);
+    expect(await deletePromise).toBe(true);
+    expect(store.deletingMessageId()).toBeNull();
+    expect(store.pendingDeleteMessage()).toBeNull();
+    expect(store.messages()[0]).toEqual(tombstone);
+    expect(store.latestMessageAnchorSeq()).toBe(anchorBefore);
+    expect(invalidateSpy).toHaveBeenCalledWith('att_oops_1');
+    expect(store.messageDeletedNotice()).toBe(shell.t('deleteMessageSuccessToast'));
+  });
+
+  it('keeps delete modal open with inline error and preserves local state when DELETE fails', async () => {
+    const cache = TestBed.inject(LoungeAttachmentBlobCacheService);
+    const invalidateSpy = jest.spyOn(cache, 'invalidate');
+    const targetMsg = createSyntheticMessage({
+      id: 'msg_fail_del',
+      role: 'USER',
+      content: 'Keep me on error',
+      attachmentId: 'att_keep_err',
+    });
+    store.hydrateInitialChat(createSyntheticSession(), {
+      data: [targetMsg],
+      meta: { currentPage: 1, limit: 20, totalItems: 1, totalPages: 1, nextCursor: null, hasMore: false },
+    });
+    jest
+      .spyOn(fakeBff, 'deleteMessage')
+      .mockRejectedValueOnce(new LoungeClientApiError(409, 'Turn active', 'TURN_IN_PROGRESS'));
+
+    store.openDeleteMessageModal(targetMsg);
+    expect(await store.confirmDeleteMessage()).toBe(false);
+    expect(store.pendingDeleteMessage()?.id).toBe('msg_fail_del');
+    expect(store.deleteMessageError()).toBe(shell.t('errorTurnInProgress'));
+    expect(store.messages()[0]).toEqual(targetMsg);
+    expect(invalidateSpy).not.toHaveBeenCalled();
+  });
+
+  it('detects deletedAt and attachmentId diffs on overlapping IDs during resume sync without scrolling to bottom', async () => {
+    const cache = TestBed.inject(LoungeAttachmentBlobCacheService);
+    const invalidateSpy = jest.spyOn(cache, 'invalidate');
+    const localMsg = createSyntheticMessage({
+      id: 'msg_overlap',
+      role: 'USER',
+      content: 'Deleted in another tab',
+      attachmentId: 'att_other_tab',
+    });
+    store.hydrateInitialChat(createSyntheticSession(), {
+      data: [localMsg],
+      meta: { currentPage: 1, limit: 20, totalItems: 1, totalPages: 1, nextCursor: null, hasMore: false },
+    });
+    const anchorBefore = store.latestMessageAnchorSeq();
+
+    const serverTombstone = createSyntheticMessage({
+      id: 'msg_overlap',
+      role: 'USER',
+      content: '',
+      emotion: 'NEUTRAL',
+      deletedAt: '2026-12-27T02:00:00.000Z',
+    });
+    jest.spyOn(fakeBff, 'listMessages').mockResolvedValueOnce({
+      data: [serverTombstone],
+      meta: { currentPage: 1, limit: 20, totalItems: 1, totalPages: 1, nextCursor: null, hasMore: false },
+    });
+
+    await store.syncLatestMessagesOnResume(Date.now() + 5_000);
+    expect(store.messages()[0]).toEqual(serverTombstone);
+    expect(store.latestMessageAnchorSeq()).toBe(anchorBefore);
+    expect(invalidateSpy).toHaveBeenCalledWith('att_other_tab');
   });
 });

@@ -3,10 +3,56 @@ import { LoungeValidationError } from '../utils/errors';
 import { isStrictIsoTimestamp } from '../utils/locale';
 
 /**
- * Strips server-only Dreaming memory fields (`coreProfile`, `episodicBuffer`, `lastDreamedAt`)
- * before returning an authenticated user profile across BFF HTTP responses.
+ * Returns `true` when the user's active suspension originated from a Stripe payment dispute
+ * or dispute hold category.
  */
-export function toPublicLoungeUser(doc: LoungeUserDoc): LoungeUser {
+export function isUserDisputeSuspension(
+  doc: Pick<LoungeUserDoc, 'status' | 'suspensionCategory' | 'suspensionSource'>,
+): boolean {
+  return (
+    doc.status === 'SUSPENDED' &&
+    (doc.suspensionSource === 'STRIPE_DISPUTE' || doc.suspensionCategory === 'DISPUTE_HOLD')
+  );
+}
+
+/**
+ * Returns `true` when self-service account withdrawal must be temporarily held to preserve
+ * evidence for an active payment dispute or compliance investigation.
+ * Automatically lifts the hold once `deletionHoldUntil` has elapsed (`<= now`), while
+ * conservatively keeping the hold active if `deletionHoldUntil` is absent or unparseable.
+ */
+export function isUserDeletionHeld(
+  doc: Pick<
+    LoungeUserDoc,
+    'status' | 'suspensionCategory' | 'suspensionSource' | 'deletionHoldUntil'
+  >,
+  now: Date = new Date(),
+): boolean {
+  const hasHoldCategory =
+    doc.status === 'SUSPENDED' &&
+    (doc.suspensionSource === 'STRIPE_DISPUTE' ||
+      doc.suspensionCategory === 'DISPUTE_HOLD' ||
+      doc.suspensionCategory === 'COMPLIANCE_INVESTIGATION');
+  if (!hasHoldCategory) {
+    return false;
+  }
+  if (!doc.deletionHoldUntil) {
+    return true;
+  }
+  const holdUntilMs = Date.parse(doc.deletionHoldUntil);
+  return Number.isNaN(holdUntilMs) || holdUntilMs > now.getTime();
+}
+
+/**
+ * Strips server-only Dreaming memory fields (`coreProfile`, `episodicBuffer`, `lastDreamedAt`)
+ * and internal suspension audit fields (`suspendedBy`, `suspensionReason`, `deletionHoldUntil`,
+ * `suspendedAt`, `suspensionSource`, `unlockedGalleryCount`) before returning an authenticated
+ * user profile across BFF HTTP responses.
+ */
+export function toPublicLoungeUser(doc: LoungeUserDoc, now: Date = new Date()): LoungeUser {
+  const isSuspended = doc.status === 'SUSPENDED';
+  const isDisputeSuspension = isUserDisputeSuspension(doc);
+  const deletionHeld = isUserDeletionHeld(doc, now);
   return {
     uid: doc.uid,
     xUserId: doc.xUserId,
@@ -14,6 +60,10 @@ export function toPublicLoungeUser(doc: LoungeUserDoc): LoungeUser {
     displayName: doc.displayName,
     avatarUrl: doc.avatarUrl,
     status: doc.status,
+    ...(isSuspended && doc.suspensionCategory !== undefined
+      ? { suspensionCategory: doc.suspensionCategory }
+      : {}),
+    ...(isSuspended ? { isDisputeSuspension, deletionHeld } : {}),
     language: doc.language,
     timezone: doc.timezone,
     onboardingCompleted: doc.onboardingCompleted,

@@ -96,6 +96,11 @@ describe('CopilotContextService', () => {
     expect(service.contextBadge()).toBe(translationService.t('nav.users'));
     expect(service.suggestionChips().length).toBe(3);
 
+    service.currentRoute.set('/lounge');
+    expect(service.contextBadge()).toBe(translationService.t('nav.lounge'));
+    expect(service.fullContextDescription()).toContain('Private Lounge Management');
+    expect(service.suggestionChips()[0]).toBe('Lounge管理の運用ポイントを確認');
+
     service.currentRoute.set('/memory');
     expect(service.contextBadge()).toBe(translationService.t('nav.memory'));
     expect(service.suggestionChips().length).toBe(3);
@@ -117,6 +122,11 @@ describe('CopilotContextService', () => {
     expect(service.suggestionChips().length).toBe(3);
     expect(service.suggestionChips()[0]).toBe('キャプションの品質を評価');
 
+    service.setFocusedEntity({ type: 'lounge_user', id: 'lu1', label: '@user_001' });
+    expect(service.contextBadge()).toBe('Lounge @user_001');
+    expect(service.fullContextDescription()).toContain('Currently inspecting lounge_user details');
+    expect(service.suggestionChips()[0]).toBe('アカウント・残回数状況を要約');
+
     service.clearFocusedEntity();
 
     // Test English mode
@@ -137,6 +147,9 @@ describe('CopilotContextService', () => {
     expect(service.suggestionChips().length).toBe(3);
     service.currentRoute.set('/users');
     expect(service.suggestionChips().length).toBe(3);
+    service.currentRoute.set('/lounge');
+    expect(service.contextBadge()).toBe('Private Lounge');
+    expect(service.suggestionChips()[0]).toBe('Review Lounge management workflow');
     service.currentRoute.set('/memory');
     expect(service.suggestionChips().length).toBe(3);
     service.currentRoute.set('/settings');
@@ -153,5 +166,9 @@ describe('CopilotContextService', () => {
     service.setFocusedEntity({ type: 'asset', id: 'a1', label: 'asset' });
     expect(service.suggestionChips().length).toBe(3);
     expect(service.suggestionChips()[0]).toBe('Evaluate caption quality');
+
+    service.setFocusedEntity({ type: 'lounge_user', id: 'lu1', label: '@user_001' });
+    expect(service.contextBadge()).toBe('Lounge @user_001');
+    expect(service.suggestionChips()[0]).toBe('Summarize account & quota status');
   });
 });

@@ -118,6 +118,29 @@ export const CURRENT_LOUNGE_DISCLAIMER_VERSION = 1;
 export const LOUNGE_ERROR_CODE_DISCLAIMER_RECONSENT_REQUIRED =
   'DISCLAIMER_RECONSENT_REQUIRED' as const;
 
+/** Machine-readable error code emitted when an operation is blocked for a suspended account. */
+export const LOUNGE_ERROR_CODE_ACCOUNT_SUSPENDED = 'ACCOUNT_SUSPENDED' as const;
+
+/** Machine-readable error code emitted when an operation is blocked because the account is being deleted. */
+export const LOUNGE_ERROR_CODE_ACCOUNT_DELETING = 'ACCOUNT_DELETING' as const;
+
+/** Machine-readable error code emitted when self-deletion is temporarily held for dispute/compliance preservation. */
+export const LOUNGE_ERROR_CODE_ACCOUNT_DELETION_HELD = 'ACCOUNT_DELETION_HELD' as const;
+
+/** Operational classification describing why a Private Lounge account was suspended. */
+export type LoungeSuspensionCategory =
+  | 'TOS_VIOLATION'
+  | 'DISPUTE_HOLD'
+  | 'COMPLIANCE_INVESTIGATION';
+
+/** Originator of a Private Lounge account suspension event. */
+export type LoungeSuspensionSource = 'ADMIN' | 'STRIPE_DISPUTE';
+
+/** Stripe subscription cancellation strategy applied when an administrator suspends a user. */
+export type LoungeSuspensionSubscriptionAction =
+  | 'cancel_at_period_end'
+  | 'cancel_immediately';
+
 /** Machine-readable error code emitted when a user attachment exceeds the 5 MB raw upload ceiling. */
 export const LOUNGE_ERROR_CODE_ATTACHMENT_TOO_LARGE =
   'ATTACHMENT_TOO_LARGE' as const;
@@ -140,6 +163,18 @@ export const LOUNGE_ERROR_CODE_ATTACHMENT_DIMENSIONS_EXCEEDED =
 /** Machine-readable error code emitted when an attachment does not exist or is not owned by the caller. */
 export const LOUNGE_ERROR_CODE_ATTACHMENT_NOT_FOUND =
   'ATTACHMENT_NOT_FOUND' as const;
+
+/** Machine-readable error code emitted when a requested message ID is malformed, missing, or not owned by the caller. */
+export const LOUNGE_ERROR_CODE_MESSAGE_NOT_FOUND =
+  'MESSAGE_NOT_FOUND' as const;
+
+/** Machine-readable error code emitted when attempting to delete a non-`USER` (`ASSISTANT` or `SYSTEM`) message. */
+export const LOUNGE_ERROR_CODE_MESSAGE_DELETE_FORBIDDEN =
+  'MESSAGE_DELETE_FORBIDDEN' as const;
+
+/** Machine-readable error code emitted when message deletion conflicts with an active in-flight chat turn. */
+export const LOUNGE_ERROR_CODE_TURN_IN_PROGRESS =
+  'TURN_IN_PROGRESS' as const;
 
 /** Machine-readable error code emitted when new paid purchases and subscription resumes are paused. */
 export const LOUNGE_ERROR_CODE_NEW_PURCHASES_PAUSED =
@@ -216,6 +251,12 @@ export interface LoungeUser {
   displayName: string;
   avatarUrl: string;
   status: LoungeAccountStatus;
+  /** Safe client-facing category explaining why the account is suspended (internal notes stripped). */
+  suspensionCategory?: LoungeSuspensionCategory;
+  /** True when the account is suspended due to a Stripe payment dispute or dispute hold. */
+  isDisputeSuspension?: boolean;
+  /** True when self-service account withdrawal is temporarily held for dispute/compliance evidence preservation. */
+  deletionHeld?: boolean;
   language: LoungeLanguage;
   timezone: string;
   /** Indicates whether post-X-link Language & Timezone onboarding confirmation has completed. */
@@ -285,6 +326,18 @@ export interface LoungeUserDoc extends LoungeUser {
   episodicBuffer?: ConversationLogEntry[];
   /** ISO 8601 datetime of the last completed Private Lounge Dreaming consolidation. */
   lastDreamedAt?: string;
+  /** ISO 8601 timestamp when the account transitioned into `SUSPENDED`. Server-only. */
+  suspendedAt?: string;
+  /** Admin Firebase UID or `'SYSTEM'` that triggered the suspension. Server-only. */
+  suspendedBy?: string;
+  /** Originator (`ADMIN` or `STRIPE_DISPUTE`) of the active suspension. Server-only. */
+  suspensionSource?: LoungeSuspensionSource;
+  /** Internal operational note (max 300 chars; must never contain PII or private chat text). Server-only. */
+  suspensionReason?: string;
+  /** Optional ISO 8601 bounded hold deadline for `DISPUTE_HOLD` / `COMPLIANCE_INVESTIGATION`. Server-only. */
+  deletionHoldUntil?: string;
+  /** Denormalized count of unlocked `lounge_gallery` items maintained atomically on unlock. */
+  unlockedGalleryCount?: number;
 }
 
 /**

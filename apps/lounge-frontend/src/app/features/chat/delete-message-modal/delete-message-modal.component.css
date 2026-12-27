@@ -1,0 +1,92 @@
+:host {
+  display: contents;
+}
+
+.delete-message-preview-card {
+  padding: 0.75rem 0.9rem;
+  border-radius: 0.85rem;
+  border: 1px solid rgba(167, 139, 250, 0.3);
+  background: rgba(20, 23, 34, 0.78);
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.delete-message-preview-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.delete-message-attachment-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(148, 163, 184, 0.1);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 0.72rem;
+}
+
+.delete-message-attachment-badge .material-icons {
+  font-size: 0.9rem;
+}
+
+.delete-message-preview-thumb {
+  max-width: 112px;
+  border-radius: 0.6rem;
+  overflow: hidden;
+}
+
+.delete-message-preview-text {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: var(--text-primary);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+
+.delete-message-notice-list {
+  margin: 0;
+  padding-left: 1.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  font-size: 0.84rem;
+  line-height: 1.55;
+  color: var(--text-secondary);
+  overflow-wrap: break-word;
+}
+
+.delete-message-action-btn {
+  min-height: 44px;
+  white-space: normal;
+  text-align: center;
+  overflow-wrap: break-word;
+}
+
+@media (max-width: 960px) {
+  .delete-message-modal-actions {
+    display: flex;
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+
+  .delete-message-action-btn {
+    width: 100%;
+    justify-content: center;
+  }
+}

@@ -107,4 +107,18 @@ export class LoungeSessionController {
       handleLoungeControllerError(res, err, 'POST /session/messages', traceHeader);
     }
   }
+
+  /** Handles `DELETE /api/v1/lounge/session/messages/:messageId`. */
+  public async deleteMessage(req: LoungeAuthenticatedRequest, res: Response): Promise<void> {
+    const traceHeader = extractTraceHeader(req);
+    try {
+      const { uid } = requireLoungeIdentity(req);
+      const rawMessageId = req.params['messageId'];
+      const messageId = typeof rawMessageId === 'string' ? rawMessageId : '';
+      const tombstone = await this.sessionUseCase.deleteMessage(uid, messageId, traceHeader);
+      res.status(200).json(tombstone);
+    } catch (err) {
+      handleLoungeControllerError(res, err, 'DELETE /session/messages/:messageId', traceHeader);
+    }
+  }
 }
