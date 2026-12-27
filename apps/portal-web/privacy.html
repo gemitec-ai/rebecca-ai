@@ -71,9 +71,9 @@
             本サービス（公開Xボット、サポータープログラム、および {{CHARACTER_ENGLISH_NAME}} Private Lounge）では、提供機能に応じて以下の情報を取得・処理します。
           </p>
           <ul class="legal-list">
-            <li>公開Xアカウント情報（ユーザーID・ハンドル・表示名・アイコンURL・公開ポスト／リプライ履歴）</li>
+            <li>公開Xアカウント情報（ユーザーID・ハンドル・表示名・アイコンURL・公開ポスト／リプライ履歴）およびサポータープログラムの任意掲載用ニックネーム（希望者のみ）</li>
             <li>Private Lounge アカウント情報（Firebase UID、X連携ID、設定言語・タイムゾーン、契約状況・残回数台帳、規約同意バージョン・日時、最終ログイン日時、アカウント状態および停止管理記録［停止日時・停止区分］、お知らせの既読状態・既読日時）</li>
-            <li>Private Lounge 専用対話記録（分離された会話セッション、テキストメッセージ、削除済みメッセージの最小限のプレースホルダー情報（削除日時・削除済み状態）、ユーザーが添付した画像のEXIF/GPS除去済み非公開WebPサムネイル、会話継続用の内部画像要約テキスト、構造化記憶・プライベートRAGベクトル、解放ギャラリー記録※公開Xタイムラインには書き戻されません）</li>
+            <li>Private Lounge 専用対話記録（分離された会話セッション、メッセージ本文、削除済みメッセージの最小限の管理情報［削除日時・削除済み状態］、EXIF/GPS情報を除去した非公開WebPサムネイル、会話継続用の内部画像要約テキスト、構造化記憶・プライベートRAGベクトル、解放ギャラリー記録。なお、これらが公開Xタイムラインへ書き戻されることはありません）</li>
             <li>地域・課金制御情報（Geo-IP による国コード・自動確定通貨、Stripe 顧客/サブスク/取引識別子）</li>
             <li>サービス運用・障害対応・不正防止のための技術情報（アクセス・エラーログ、および不正防止用不可逆ハッシュ）</li>
           </ul>
@@ -83,7 +83,7 @@
             Depending on the features used across the Public X Bot, Supporter Program, and {{CHARACTER_ENGLISH_NAME}} Private Lounge, we collect and process:
           </p>
           <ul class="legal-list">
-            <li>Public X account metadata (X user ID, handle, display name, avatar URL, and public posts/mentions).</li>
+            <li>Public X account metadata (X user ID, handle, display name, avatar URL, and public posts/mentions) and optional Supporter Program display nickname (when submitted).</li>
             <li>Private Lounge account records (Firebase UID, 1:1 X linkage, language/timezone preferences, quota/subscription tier, disclaimer consent version/timestamps, last login timestamp, account status and suspension management records [timestamp, category], and announcement read status/timestamps).</li>
             <li>Private Lounge isolated conversation data (session, messages, minimal content-free metadata for deleted messages such as deletion timestamp and deleted placeholder state, EXIF/GPS-stripped private WebP thumbnails for user-uploaded images, internal image summary text for continuity, consolidated private memory/RAG vectors, unlocked gallery items — strictly isolated and never written back to public X).</li>
             <li>Regional/billing control signals (Geo-IP country code, locked billing currency, Stripe Customer/Subscription/Payment identifiers).</li>
@@ -134,12 +134,12 @@
         </div>
         <div class="block-ja">
           <p class="legal-body">
-            本サービスは Google LLC が提供する「Gemini API」（Google 検索グラウンディングツール <code>search_web</code> および画像認識処理を含みます）を利用しています。検証・初期運用段階の <strong>Gemini API Free Tier（Unpaid Services）</strong> 適用環境では、Google の利用規約に基づき送信された対話内容・添付画像および検索クエリが Google によるモデル学習・製品品質改善に使用される場合があります（そのため氏名・住所・認証情報・カード情報等の個人情報・機密情報はテキスト・画像を問わず絶対に入力・送信しないでください）。なお Google の規約遵守のため、Free Tier 運用期間中および法定要件整備前は EEA・英国・スイスからの Private Lounge 利用を制限します。有償層（Gemini Paid Tier）へ移行した場合の規約更新時には、アプリ内再同意ゲートを通じて告知・再同意を取得します。
+            本サービスは Google LLC が提供する「Gemini API」（Web検索グラウンディングおよび画像認識機能を含みます）を利用しています。検証・初期運用段階の <strong>Gemini API Free Tier（Unpaid Services）</strong> 適用環境では、Google の利用規約に基づき、送信された対話内容・添付画像・検索クエリが Google によるモデル学習・安全性評価・製品品質改善（担当者による確認を含む場合があります）に使用される可能性があります。そのため、氏名・住所・認証情報・カード情報等の個人情報や機密情報は、テキスト・画像を問わず絶対に入力・送信しないでください。なお、Google の規約遵守のため、Free Tier 運用期間中および Phase 2（EEA等対応）移行完了までの間、EEA・英国・スイスからの Private Lounge 利用を制限します。将来、有料プラン（Gemini Paid Tier）へ移行して本ポリシーを改定する際は、アプリ内の再同意画面を通じて事前に告知し、再同意を取得します。
           </p>
         </div>
         <div class="block-en">
           <p class="legal-body">
-            The Service uses Google LLC's "Gemini API" (including Google Search Grounding via <code>search_web</code> and uploaded-image vision analysis). Under <strong>Gemini API Free Tier (Unpaid Services)</strong>, submitted conversation inputs, uploaded images, and search queries may be used by Google for model training and product improvement under Google's Terms—users must never enter or upload personal data, credentials, or confidential secrets. To comply with Google's Free Tier territorial restrictions, EEA, UK, and Switzerland access to Private Lounge is restricted prior to Phase 2 Paid Tier + Cloud DPA transition; tier transitions trigger a mandatory in-app re-consent bump.
+            The Service uses Google LLC's "Gemini API" (including web-search grounding and uploaded-image vision analysis). Under <strong>Gemini API Free Tier (Unpaid Services)</strong>, Google may use submitted conversation inputs, uploaded images, and search queries under Google's Terms for model training, safety evaluation, and product improvement (including review by human reviewers). Accordingly, users must never enter or upload personal data, credentials, or confidential secrets in text or images. To comply with Google's Free Tier territorial restrictions, access to Private Lounge from the EEA, the United Kingdom, and Switzerland is restricted until Phase 2 transition completes. When transitioning to Paid Tier and revising this policy, we will notify users in advance and obtain renewed consent via the in-app re-consent screen.
           </p>
         </div>
       </section>
@@ -155,13 +155,13 @@
         </div>
         <div class="block-ja">
           <ul class="legal-list">
-            <li><strong>外国事業者への移転（日本・個人情報保護法第28条に基づく情報提供）</strong>：AI推論・認証・データベース（Google LLC / Firebase）、決済処理（Stripe, Inc.）、および X OAuth 2.0 認証・X API 連携（X Corp.）の利用に伴い、利用者データおよび取引識別子は <strong>アメリカ合衆国</strong> に所在するサーバーで処理される場合があります。同国における個人情報の保護に関する制度については、個人情報保護委員会が公表する「<a class="legal-link" href="https://www.ppc.go.jp/personalinfo/legal/kaiseihogohou/#gaikoku" target="_blank" rel="noopener noreferrer">外国における個人情報の保護に関する制度等の調査</a>」をご参照ください。また、各移転先事業者は、OECD プライバシーガイドライン8原則に対応する措置を含む安全管理措置（暗号化、アクセス制御、各事業者に該当するセキュリティ認証への準拠等）を講じています。Phase 2（EEA/UK対象時）においては EU-US Data Privacy Framework（DPF）および標準契約条項（SCC）に準拠します。</li>
+            <li><strong>外国事業者への移転（日本・個人情報保護法第28条に基づく情報提供）</strong>：AI推論・認証・データベース（Google LLC / Firebase）、決済処理（Stripe, Inc.）、および X OAuth 2.0 認証・X API 連携（X Corp.）の利用に伴い、利用者データおよび取引識別子は <strong>アメリカ合衆国</strong> に所在するサーバーで処理される場合があります。同国における個人情報の保護に関する制度については、個人情報保護委員会が公表する「<a class="legal-link" href="https://www.ppc.go.jp/personalinfo/legal/kaiseihogohou/#gaikoku" target="_blank" rel="noopener noreferrer">外国における個人情報の保護に関する制度等の調査</a>」をご参照ください。また、各移転先事業者は、OECD プライバシーガイドライン8原則に対応する措置を含む安全管理措置（暗号化、アクセス制御、各事業者に該当するセキュリティ認証への準拠等）を講じています。将来、Phase 2（EEA・英国・スイス対象時）へ移行する際は、各移転先事業者の認定状況に応じて、EU-US Data Privacy Framework（DPF、英国拡張・スイス向け枠組みを含む）または標準契約条項（SCC）等の適切な越境移転メカニズムに準拠します。</li>
             <li><strong>カード情報および長期注文台帳の当方非保持（PCI DSS SAQ-A）</strong>：クレジットカード番号・セキュリティコード・カード下4桁は運営者のDB・UI・ログに一切保存・表示せず、Stripe, Inc. へ完全委譲します。また購入履歴照会も Stripe API を直接参照し、当方管理の Firestore に長期注文台帳を保持しません。</li>
           </ul>
         </div>
         <div class="block-en">
           <ul class="legal-list">
-            <li><strong>Cross-Border Processing in the United States (APPI Art. 28 Disclosure)</strong>: AI processing/hosting (Google LLC / Firebase), payment processing (Stripe, Inc.), and X OAuth 2.0 authentication / X API integration (X Corp.) involve transfers to servers in the <strong>United States</strong>. For information on the personal data protection framework of the United States, please refer to the <a class="legal-link" href="https://www.ppc.go.jp/personalinfo/legal/kaiseihogohou/#gaikoku" target="_blank" rel="noopener noreferrer">Personal Information Protection Commission of Japan's survey of foreign data protection regimes</a>. Each recipient implements safeguards aligned with the OECD Privacy Guidelines' eight principles, including encryption, strict access controls, and applicable security certifications. For future Phase 2 EEA/UK scope, transfers rely on the EU-US Data Privacy Framework (DPF) and Standard Contractual Clauses (SCCs).</li>
+            <li><strong>Cross-Border Processing in the United States (APPI Art. 28 Disclosure)</strong>: AI processing/hosting (Google LLC / Firebase), payment processing (Stripe, Inc.), and X OAuth 2.0 authentication / X API integration (X Corp.) involve transfers to servers in the <strong>United States</strong>. For information on the personal data protection framework of the United States, please refer to the <a class="legal-link" href="https://www.ppc.go.jp/personalinfo/legal/kaiseihogohou/#gaikoku" target="_blank" rel="noopener noreferrer">Personal Information Protection Commission of Japan's survey of foreign data protection regimes</a>. Each recipient implements safeguards aligned with the OECD Privacy Guidelines' eight principles, including encryption, strict access controls, and applicable security certifications. When transitioning to Phase 2 (EEA, UK, and Switzerland), transfers will rely on the EU-US Data Privacy Framework (including the UK Extension and Swiss-U.S. framework) or Standard Contractual Clauses (SCCs) as applicable to each recipient's certification status.</li>
             <li><strong>Zero Card &amp; Order-Ledger Retention (PCI DSS SAQ-A)</strong>: Card numbers, CVCs, and even card last-4 digits are never stored or displayed by our servers. Purchase history queries Stripe directly rather than storing long-term payment ledgers inside application Firestore.</li>
           </ul>
         </div>
@@ -199,18 +199,20 @@
         </div>
         <div class="block-ja">
           <ul class="legal-list">
-            <li><strong>個別メッセージ削除の範囲と限界</strong>：ユーザーが送信した個別のメッセージを「メッセージを削除」すると、当該メッセージの本文、添付画像および非公開クラウドストレージ上の画像ファイル、ならびに関連する短期記憶・エピソード記録を即時削除し、画面およびデータベース上には本文を含まない最小限の削除済み表示用メタデータ（削除日時等）のみを退会まで保持します（退会時にはこれらも完全に消去されます）。ただし、削除前に外部AIサービス（第3条）へ送信済みのデータ、AIからの返答内容、およびすでに会話の長期記憶へ反映済みの内容は遡って消去されません。データベース上のすべての会話履歴と保存された記憶を消去したい場合は、オプション画面の「退会」をご利用ください。</li>
-            <li><strong>退会時の即時完全消去および添付画像の180日自動削除</strong>：ユーザーが「退会」を実行すると、当方管理の Firestore 上のプロフィール、契約状態、チャットセッション、メッセージ、Private RAG・Dreaming記憶、ギャラリー記録、お知らせ既読記録（<code>lounge_announcement_reads</code>。親お知らせ削除時にも整理消去）、ユーザー添付画像メタデータ（<code>lounge_attachments</code>）および非公開クラウドストレージ上の画像ファイル（通常時も生成から <strong>180日TTL</strong> で自動削除）、チケットロット、および監査台帳（180日TTL自動消去）を即時完全削除し、Stripe 上でも継続課金停止・支払手段削除・顧客オブジェクト削除（<code>customers.del</code>）を実行します。<strong>なお、決済異議申立（チャージバック）や法的・コンプライアンス調査の証拠保全が必要な期間中に限り、対象アカウントの削除を一時的に保留します（個人情報保護法第35条・GDPR第17条第3項(e)準拠）。</strong></li>
-            <li><strong>最小限のシステム・不正防止記録</strong>：Webhook 冪等記録（<code>lounge_processed_events</code>）は <strong>90日TTL</strong> で自動消去します。初回ウェルカム・トライアル・チャージバック悪用および規約違反停止後の再登録・特典濫用防止のため、Firebase UID や注文IDを含まない鍵付き不可逆HMACハッシュのみ（<code>lounge_trial_grants</code>）を <strong>3年間</strong> 保持します。</li>
-            <li><strong>Stripe 台帳上の税法・不正防衛保全（電子帳簿保存法・GDPR 第17条第3項関係）</strong>：退会により Stripe 上の Customer プロフィール・保存カード情報・継続課金は即時停止・削除（<code>customers.del</code>）されますが、確定済みの決済取引記録（Invoice、Charge、PaymentIntent 等）自体は自動では削除されず、日本の税法・電子帳簿保存法（5〜7年）に基づく法定帳簿保存およびチャージバック異議申立防御期間（取引後最低90日間・紛争解決まで）に必要な範囲で Stripe 基盤上に保全されます（確定済み Invoice は Stripe Redaction の対象外であり、法的保存義務・紛争対応期間中は決済記録のマスク削除を行いません）。</li>
+            <li><strong>個別メッセージ削除の範囲と限界</strong>：ユーザーが送信した個別のメッセージに対し「メッセージを削除」操作を行うと、当該メッセージの本文、添付画像および非公開クラウドストレージ上の画像ファイル、ならびに関連する短期記憶・エピソード記録を即時削除し、画面およびデータベース上には本文を含まない最小限の削除済み表示用メタデータ（削除日時等）のみを退会まで保持します（退会時にはこれらも完全に消去されます）。ただし、削除前に外部AIサービス（第3条）へ送信済みのデータ、AIからの返答内容、およびすでに会話の長期記憶へ反映済みの内容は遡って消去されません。データベース上のすべての会話履歴と保存された記憶を消去したい場合は、オプション画面の「退会」をご利用ください。</li>
+            <li><strong>添付画像の自動削除（180日）</strong>：ユーザーがアップロードした添付画像（EXIF/GPS除去済みWebP）およびその管理情報は、通常時も作成から <strong>180日</strong> が経過すると自動的に削除されます。</li>
+            <li><strong>退会時の即時消去対象</strong>：ユーザーが「退会」を実行すると、当方管理データベースおよび非公開ストレージ上のプロフィール、契約状態、会話履歴、記憶データ、ギャラリー記録、お知らせ既読記録、添付画像およびその管理情報、保有チケット記録、残回数台帳（通常時も180日で自動消去）を原則として即時削除し、Stripe 上でも継続課金停止・支払手段削除・顧客情報の削除を実行します。<strong>ただし、進行中の決済異議申立（チャージバック）や法的・コンプライアンス調査の証拠保全が必要な期間中に限り、対象アカウントの削除を一時的に保留します（法令上の義務および権利防衛上必要な範囲で対応するほか、Phase 2におけるGDPR適用時はGDPR第17条第3項(e)に基づきます）。</strong></li>
+            <li><strong>最小限のシステム・不正防止記録</strong>：決済イベントの重複処理防止記録は <strong>90日</strong> で自動消去します。また、初回特典・トライアル・チャージバック悪用および規約違反停止後の再登録防止のため、元のIDへ復元できない不可逆ハッシュ値（再登録時の重複利用判定にのみ使用し、Firebase UIDや注文IDを含みません）を <strong>3年間</strong> 保持します。</li>
+            <li><strong>Stripe 台帳上の税法・不正防衛保全</strong>：退会により Stripe 上の顧客プロフィール・保存カード情報・継続課金は即時停止・削除されますが、確定済みの決済取引記録（請求書・決済・支払情報等）自体は自動では削除されず、日本の税法・電子帳簿保存法（5〜7年）に基づく法定帳簿保存およびチャージバック異議申立防御期間（取引後最低90日間・紛争解決まで）に必要な範囲で Stripe 基盤上に保全されます。</li>
           </ul>
         </div>
         <div class="block-en">
           <ul class="legal-list">
-            <li><strong>Scope and Limits of Individual Message Deletion</strong>: When you select "Delete message" on a message you sent, its text, attached image and private storage file, and associated short-term/episode records are immediately erased, leaving only minimal content-free placeholder metadata (such as the deletion timestamp) until account withdrawal (when all records are permanently wiped). However, data already sent to the external AI service (Art. 3), AI replies, and information already incorporated into conversation memory are not retroactively erased. To clear all conversation history and stored memory from our database, please use Account Withdrawal in Options.</li>
-            <li><strong>Immediate Deletion Upon Withdrawal &amp; 180-Day Attachment Auto-Expiry</strong>: User-uploaded WebP thumbnails and <code>lounge_attachments</code> ownership metadata automatically expire after a <strong>180-day TTL</strong>. Account withdrawal immediately wipes Private Lounge profiles, subscriptions, sessions, messages, Dreaming/RAG memories, gallery unlocks, announcement read receipts (<code>lounge_announcement_reads</code>, also cleaned up when parent announcements are deleted), uploaded thumbnails and storage blobs, credit lots, and quota ledger entries (normally 180-day TTL) from Firestore and private Cloud Storage, and cancels Stripe subscriptions while calling <code>customers.del</code>. <strong>During active payment disputes (chargebacks) or legal/compliance investigations requiring evidence preservation, deletion may be temporarily held (APPI Art. 35 / GDPR Art. 17(3)(e)).</strong></li>
-            <li><strong>Bounded System &amp; Anti-Fraud Records</strong>: Webhook idempotency records (<code>lounge_processed_events</code>) expire automatically after a <strong>90-day TTL</strong>. Non-PII keyed HMAC hashes (<code>lounge_trial_grants</code>, containing no UID or checkout ID) are retained for <strong>3 years</strong> strictly to prevent welcome/trial re-registration abuse, chargeback loops, and post-suspension evasion.</li>
-            <li><strong>Stripe Statutory Accounting &amp; Fraud Windows</strong>: Account withdrawal immediately removes the Stripe Customer object, saved payment methods, and future subscriptions via <code>customers.del</code>. Historical settlement records (<code>Invoice</code>, <code>Charge</code>, <code>PaymentIntent</code>) remain retained on Stripe's platform as required for the <strong>90-day</strong> chargeback defense window and statutory tax/accounting retention laws (5–7 years under Japanese tax law / EBPA; GDPR Art. 6(1)(f), Art. 17(3)(b)/(e); finalized Invoices are permanently excluded from Stripe PII Redaction, and transaction records are not redacted while dispute or statutory tax obligations apply).</li>
+            <li><strong>Scope and Limits of Individual Message Deletion</strong>: When you perform "Delete message" on a message you sent, its text, attached image and private storage file, and associated short-term/episode records are immediately erased, leaving only minimal content-free placeholder metadata (such as the deletion timestamp) until account withdrawal (when all records are permanently wiped). However, data already sent to the external AI service (Art. 3), AI replies, and information already incorporated into conversation memory are not retroactively erased. To clear all conversation history and stored memory from our database, please use Account Withdrawal in Options.</li>
+            <li><strong>Automatic Deletion of Uploaded Images (180 Days)</strong>: User-uploaded WebP thumbnails and their ownership metadata are automatically deleted after <strong>180 days</strong> during normal operation.</li>
+            <li><strong>Immediate Deletion Upon Withdrawal</strong>: Account withdrawal immediately removes your Private Lounge profile, subscription state, conversation history, memories, gallery records, announcement read receipts, uploaded thumbnails and storage files, credit-lot records, and quota ledger entries (normally auto-deleted after 180 days) from our database and private Cloud Storage, and cancels active Stripe subscriptions, removes saved payment methods, and deletes the Stripe customer object. <strong>During active payment disputes (chargebacks) or legal/compliance investigations requiring evidence preservation, deletion may be temporarily held (as necessary to comply with legal obligations and establish or defend legal claims; under GDPR Art. 17(3)(e) when Phase 2 applies).</strong></li>
+            <li><strong>Bounded System &amp; Anti-Fraud Records</strong>: Webhook idempotency records are automatically deleted after <strong>90 days</strong>. Irreversible keyed hashes (used solely to detect repeat sign-ups and containing no Firebase UID or checkout ID) are retained for <strong>3 years</strong> strictly to prevent welcome/trial abuse, chargeback loops, and post-suspension evasion.</li>
+            <li><strong>Stripe Statutory Accounting &amp; Fraud Windows</strong>: Account withdrawal immediately removes the Stripe Customer object, saved payment methods, and future subscriptions. Historical settlement records (invoices, charges, and payment records) remain retained on Stripe's platform as required for the <strong>90-day</strong> chargeback defense window (or until dispute resolution) and statutory tax/accounting retention laws (5–7 years under Japanese tax law and Japan's Electronic Books Preservation Act; finalized invoices are excluded from Stripe redaction while legal or dispute obligations apply).</li>
           </ul>
         </div>
       </section>
@@ -233,6 +235,33 @@
           <p class="legal-body">
             When material changes are made due to statutory updates or API tier transitions, the revised terms and effective date will be announced in advance and confirmed via the in-app re-consent gate where applicable.
           </p>
+        </div>
+      </section>
+
+      <!-- Section 8 -->
+      <section class="legal-section">
+        <div class="section-title-wrap">
+          <span class="section-num">08</span>
+          <h2 class="section-title">
+            <span class="t-ja">事業者情報・安全管理措置・開示等の請求およびお問い合わせ窓口</span>
+            <span class="t-en">Operator Information, Security Measures, Data Subject Requests &amp; Contact</span>
+          </h2>
+        </div>
+        <div class="block-ja">
+          <ul class="legal-list">
+            <li><strong>事業者情報</strong>：事業者氏名・所在地・代表責任者については、「<a class="legal-link" href="/legal">特定商取引法に基づく表記</a>」に記載のお問い合わせ窓口よりご請求いただいた場合、遅滞なく電子メール等で回答します。</li>
+            <li><strong>安全管理措置の概要（個人情報保護法第23条・第32条第1項第4号）</strong>：当方は、個人情報および利用者データの漏えい・滅失・毀損を防止するため、通信および保存時の暗号化、アクセス権限の最小化・データベースのデフォルト拒否制御、添付画像のEXIF/GPS情報除去、ログ出力時の機密項目自動マスキング、および決済情報の非保持（Stripe への完全委譲）を実施しています。</li>
+            <li><strong>開示・訂正・削除・利用停止等の請求手続（個人情報保護法第33条〜第35条）</strong>：Private Lounge の会話履歴・記憶・アカウント情報の削除は、アプリ内「オプション」＞「退会」よりご自身で即時実行できます。保有個人データの開示、訂正、追加、削除、利用停止、または第三者提供記録の開示をご希望の場合は、下記お問い合わせ窓口よりご連絡ください（ご本人確認のため登録済みのXアカウント情報等の確認を行ったうえ、原則無料で法令に従い遅滞なく対応します）。</li>
+            <li><strong>苦情・お問い合わせ窓口</strong>：個人情報の取扱いに関するご質問・苦情・ご請求は、「<a class="legal-link" href="/legal">特定商取引法に基づく表記</a>」に記載のお問い合わせ窓口（メールアドレス）までご連絡ください。</li>
+          </ul>
+        </div>
+        <div class="block-en">
+          <ul class="legal-list">
+            <li><strong>Operator Information</strong>: The operator's legal name, address, and representative details are disclosed without delay by email or equivalent electronic means upon request via the contact channel listed on our <a class="legal-link" href="/legal">Legal Notice (Specified Commercial Transactions Act)</a> page.</li>
+            <li><strong>Security Control Measures (APPI Arts. 23 &amp; 32(1)(iv))</strong>: To prevent unauthorized access, leakage, loss, or alteration of user data, we implement encryption in transit and at rest, least-privilege IAM and default-deny database access controls, automatic EXIF/GPS stripping for uploaded images, automatic sensitive-field redaction in logs, and zero card-data retention via Stripe delegation.</li>
+            <li><strong>Data Subject Requests (APPI Arts. 33–35)</strong>: You may erase your Private Lounge history, memories, and account directly via Options &gt; Account Withdrawal. For requests for disclosure, correction, deletion, suspension of use, or third-party transfer records, please email the contact channel below (reasonable identity verification applies; free of charge in principle).</li>
+            <li><strong>Inquiries &amp; Complaints Contact</strong>: Please direct all privacy inquiries, complaints, and requests to the contact email listed on our <a class="legal-link" href="/legal">Legal Notice (Specified Commercial Transactions Act)</a> page.</li>
+          </ul>
         </div>
       </section>
     </div>

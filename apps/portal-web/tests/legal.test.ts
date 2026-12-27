@@ -102,7 +102,7 @@ describe('Client Script - Legal Contact Email', () => {
   });
 });
 
-describe('Static Legal HTML Governance Disclosures (#625)', () => {
+describe('Static Legal HTML Governance Disclosures (#625 & Legal Audit)', () => {
   const parser = new DOMParser();
   const legalDoc = parser.parseFromString(
     fs.readFileSync(path.resolve(__dirname, '../legal.html'), 'utf8'),
@@ -112,8 +112,12 @@ describe('Static Legal HTML Governance Disclosures (#625)', () => {
     fs.readFileSync(path.resolve(__dirname, '../privacy.html'), 'utf8'),
     'text/html',
   );
+  const tosDoc = parser.parseFromString(
+    fs.readFileSync(path.resolve(__dirname, '../tos.html'), 'utf8'),
+    'text/html',
+  );
 
-  it('uses understated, uniform Tokushoho Art. 11 disclosure-on-request wording across operator name, address, and phone rows (JA & EN)', () => {
+  it('renders understated Tokushoho Art. 11 rows, clickable fallback, territorial scope, and 6-month PSA ceiling in legal.html', () => {
     const rows = Array.from(legalDoc.querySelectorAll('.tokushoho-table tbody tr'));
     const sellerRow = rows.find((row) =>
       row.querySelector('th')?.textContent?.includes('販売業者（屋号・運営）'),
@@ -124,48 +128,53 @@ describe('Static Legal HTML Governance Disclosures (#625)', () => {
     expect(sellerText).not.toContain('本名');
     expect(sellerText).not.toContain('第11条ただし書');
 
-    const expectedDisclosureRows = ['事業者氏名・代表責任者', '所在地', '電話番号'];
-    for (const label of expectedDisclosureRows) {
+    for (const label of ['事業者氏名・代表責任者', '所在地', '電話番号']) {
       const targetRow = rows.find((row) => row.querySelector('th')?.textContent?.includes(label));
       expect(targetRow).toBeDefined();
       const cellText = targetRow?.querySelector('td')?.textContent ?? '';
       expect(cellText).toContain(
-        'お取引・ご利用に際し下記お問い合わせ窓口宛にご請求があった場合、遅滞なく電子メール等で開示します',
+        '下記お問い合わせ窓口宛にご請求があった場合、遅滞なく電子メール等で開示します',
       );
       expect(cellText).toContain(
-        'Disclosed without delay by email or equivalent electronic means upon request via the contact channel below in connection with using or purchasing the Services',
+        'Disclosed without delay by email or equivalent electronic means upon request via the contact channel below',
       );
     }
+
+    const fallbackLink = legalDoc.querySelector<HTMLAnchorElement>('#contact-email-fallback a[href="{{X_URL}}"]');
+    expect(fallbackLink).not.toBeNull();
+    expect(fallbackLink?.classList.contains('legal-link')).toBe(true);
+    expect(fallbackLink?.getAttribute('rel')).toBe('noopener noreferrer');
+
+    const legalText = legalDoc.documentElement.textContent ?? '';
+    expect(legalText).toContain('発行から6か月以内');
+    expect(legalText).not.toContain('180日以内');
+    expect(legalText).toContain('欧州経済領域（EEA）・英国・スイス');
+    expect(legalText).not.toContain('非EEA圏USD');
   });
 
-  it('removes erroneous FIPA/statute clutter, fixes section headings, and discloses X Corp., OECD safeguards, and styled PPC links in privacy.html', () => {
+  it('ensures privacy.html complies with APPI Arts. 28 & 32(1) and removes mis-citations and raw internal identifiers', () => {
     const fullText = privacyDoc.documentElement.textContent ?? '';
     expect(fullText).not.toMatch(/\bFIPA\b/i);
     expect(fullText).not.toContain('GLBA');
     expect(fullText).not.toContain('HIPAA');
+    expect(fullText).not.toContain('search_web');
+    expect(fullText).not.toContain('customers.del');
+    expect(fullText).not.toContain('lounge_trial_grants');
+    expect(fullText).not.toContain('個人情報保護法第35条');
 
     const sections = Array.from(privacyDoc.querySelectorAll('section.legal-section'));
-    const section1 = sections.find(
-      (section) => section.querySelector('.section-num')?.textContent?.trim() === '01',
-    );
-    expect(section1?.querySelector('.t-ja')?.textContent?.trim()).toBe('取得する情報');
-    expect(section1?.querySelector('.t-en')?.textContent?.trim()).toBe('Information Collected');
+    const findSection = (num: string): Element | undefined =>
+      sections.find((s) => s.querySelector('.section-num')?.textContent?.trim() === num);
 
-    const section2 = sections.find(
-      (section) => section.querySelector('.section-num')?.textContent?.trim() === '02',
-    );
-    expect(section2?.querySelector('.t-ja')?.textContent?.trim()).toBe('利用目的');
+    expect(findSection('01')?.querySelector('.t-ja')?.textContent?.trim()).toBe('取得する情報');
+    expect(findSection('02')?.querySelector('.t-ja')?.textContent?.trim()).toBe('利用目的');
+    expect(findSection('03')?.textContent ?? '').toContain('担当者による確認');
+    expect(findSection('03')?.textContent ?? '').toContain('human reviewers');
 
-    const section4 = sections.find(
-      (section) => section.querySelector('.section-num')?.textContent?.trim() === '04',
-    );
+    const section4 = findSection('04');
     expect(section4).toBeDefined();
-
     const jaBlock = section4?.querySelector('.block-ja');
     const enBlock = section4?.querySelector('.block-en');
-    expect(jaBlock).not.toBeNull();
-    expect(enBlock).not.toBeNull();
-
     const ppcUrl = 'https://www.ppc.go.jp/personalinfo/legal/kaiseihogohou/#gaikoku';
     for (const block of [jaBlock, enBlock]) {
       const text = block?.textContent ?? '';
@@ -173,14 +182,31 @@ describe('Static Legal HTML Governance Disclosures (#625)', () => {
       expect(text).toContain('Google LLC / Firebase');
       expect(text).toContain('Stripe, Inc.');
       expect(text).toContain('OECD');
-
       const ppcAnchor = block?.querySelector<HTMLAnchorElement>(`a[href="${ppcUrl}"]`);
-      expect(ppcAnchor).not.toBeNull();
       expect(ppcAnchor?.classList.contains('legal-link')).toBe(true);
       expect(ppcAnchor?.getAttribute('target')).toBe('_blank');
       expect(ppcAnchor?.getAttribute('rel')).toBe('noopener noreferrer');
     }
+    expect(jaBlock?.textContent ?? '').toContain('スイス');
+    expect(enBlock?.textContent ?? '').toContain('Switzerland');
 
-    expect(jaBlock?.textContent ?? '').toContain('各事業者に該当するセキュリティ認証への準拠等');
+    const section8 = findSection('08');
+    expect(section8).toBeDefined();
+    expect(section8?.textContent ?? '').toContain('安全管理措置');
+    expect(section8?.textContent ?? '').toContain('開示・訂正・削除・利用停止等');
+    expect(section8?.textContent ?? '').toContain('苦情・お問い合わせ窓口');
+    expect(section8?.querySelector('a[href="/legal"]')?.classList.contains('legal-link')).toBe(true);
+  });
+
+  it('removes mis-citations, patch relics, internal IDs, and blanket negligence exemptions in tos.html', () => {
+    const tosText = tosDoc.documentElement.textContent ?? '';
+    expect(tosText).not.toContain('消費者契約法第8条第3項');
+    expect(tosText).not.toContain('対象外地域はUSD');
+    expect(tosText).not.toContain('本変更前に付与・購入された');
+    expect(tosText).not.toContain('非PIIハッシュ');
+    expect(tosText).not.toContain('disclaimerVersion');
+    expect(tosText).not.toContain('lounge_trial_grants');
+    expect(tosText).toContain('運営者の責めに帰すべき事由による場合（第2条第4項の範囲で責任を負います）');
+    expect(tosText).toContain('損害賠償および返金の扱い');
   });
 });
