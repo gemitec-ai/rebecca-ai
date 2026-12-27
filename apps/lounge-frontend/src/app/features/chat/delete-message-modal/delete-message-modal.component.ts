@@ -72,9 +72,10 @@ export class DeleteMessageModalComponent {
 
   /** Confirms deletion and tags the upcoming close reason as `'deleted'` for tombstone focus return. */
   public async onConfirmDelete(): Promise<void> {
+    this.lastCloseReason = 'deleted';
     const deleted = await this.facade.confirmDeleteMessage();
-    if (deleted) {
-      this.lastCloseReason = 'deleted';
+    if (!deleted) {
+      this.lastCloseReason = 'cancelled';
     }
   }
 

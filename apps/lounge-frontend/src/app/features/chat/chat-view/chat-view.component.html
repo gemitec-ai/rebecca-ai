@@ -153,21 +153,6 @@
                   </div>
                 </div>
               } @else {
-                @if (!isOptimisticMessage(msg.id) && !isAccountSuspended()) {
-                  <button
-                    type="button"
-                    class="message-delete-btn"
-                    aria-haspopup="dialog"
-                    [attr.data-delete-trigger-id]="msg.id"
-                    [attr.aria-label]="getDeleteMessageAriaLabel(msg)"
-                    [disabled]="
-                      facade.isSendingMessage() || facade.deletingMessageId() !== null
-                    "
-                    (click)="facade.openDeleteMessageModal(msg)"
-                  >
-                    <span class="material-icons" aria-hidden="true">delete_outline</span>
-                  </button>
-                }
                 <div class="message-bubble user-bubble">
                   @if (msg.attachmentId || facade.optimisticAttachmentUrls()[msg.id]) {
                     <app-lounge-attachment-thumb
@@ -185,6 +170,21 @@
                     <time class="message-time" [attr.datetime]="msg.createdAt">
                       {{ formatMessageTime(msg.createdAt) }}
                     </time>
+                    @if (!isOptimisticMessage(msg.id) && !isAccountSuspended()) {
+                      <button
+                        type="button"
+                        class="message-delete-btn"
+                        aria-haspopup="dialog"
+                        [attr.data-delete-trigger-id]="msg.id"
+                        [attr.aria-label]="getDeleteMessageAriaLabel(msg)"
+                        [disabled]="
+                          facade.isSendingMessage() || facade.deletingMessageId() !== null
+                        "
+                        (click)="facade.openDeleteMessageModal(msg)"
+                      >
+                        <span class="material-icons" aria-hidden="true">delete_outline</span>
+                      </button>
+                    }
                   </div>
                 </div>
               }
