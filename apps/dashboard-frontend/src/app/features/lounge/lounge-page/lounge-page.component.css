@@ -238,6 +238,19 @@
   color: var(--danger);
 }
 
+.ticket-badge {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  background: rgba(168, 85, 247, 0.2);
+  border: 1px solid rgba(192, 132, 252, 0.35);
+  color: var(--text-main);
+}
+
 .muted {
   color: var(--text-muted);
   font-size: 0.82rem;

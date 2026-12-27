@@ -142,6 +142,9 @@
                     <div class="stack-cell">
                       <span>{{ row.tier }}</span>
                       <span class="muted">{{ row.subscriptionStatus }}</span>
+                      @if (row.purchasedRemainingTurns > 0) {
+                        <span class="ticket-badge">{{ 'lounge.badge_tickets_held' | translate }}</span>
+                      }
                     </div>
                   </td>
                   <td [attr.data-label]="'lounge.col_turns' | translate">
@@ -266,7 +269,7 @@
           <span class="field-label">{{ 'lounge.ann_tab_preview' | translate }}</span>
           <div
             id="ann-live-preview"
-            class="markdown-preview"
+            class="markdown-preview announcement-markdown-body"
             [attr.lang]="annLocale() === 'bilingual' ? null : annLocale()"
             [innerHTML]="annContent() | announcementMarkdown"
           ></div>
@@ -324,17 +327,21 @@
             <tbody>
               @for (item of announcements(); track item.id) {
                 <tr>
-                  <td>
+                  <td [attr.data-label]="'lounge.ann_title_label' | translate">
                     <strong>{{ item.title }}</strong>
                   </td>
-                  <td>
+                  <td [attr.data-label]="'lounge.ann_severity_label' | translate">
                     <span class="status-badge" [attr.data-severity]="item.severity">
                       {{ item.severity }}
                     </span>
                   </td>
-                  <td>{{ item.contentLocale }}</td>
-                  <td>{{ formatDate(item.publishedAt) }}</td>
-                  <td>
+                  <td [attr.data-label]="'lounge.ann_locale_label' | translate">
+                    {{ item.contentLocale }}
+                  </td>
+                  <td [attr.data-label]="'lounge.ann_col_published' | translate">
+                    {{ formatDate(item.publishedAt) }}
+                  </td>
+                  <td [attr.data-label]="'lounge.ann_col_actions' | translate">
                     <div class="row-actions">
                       <button
                         type="button"
@@ -389,6 +396,7 @@
         <div class="detail-section">
           <h3>{{ 'lounge.col_plan' | translate }}</h3>
           <p>{{ detail.tier }} · {{ detail.subscriptionStatus }} ({{ 'lounge.detail_cancel_at_end' | translate }}: {{ detail.cancelAtPeriodEnd }})</p>
+          <p>{{ 'lounge.detail_current_period_end' | translate }}: {{ formatDate(detail.currentPeriodEnd) }}</p>
           <p>
             {{ 'lounge.col_turns' | translate }}: <strong>{{ detail.remainingChatTurns }}</strong>
             ({{ detail.dailyRemainingTurns }}/{{ detail.dailyTurnQuota }} {{ 'lounge.detail_daily_unit' | translate }},

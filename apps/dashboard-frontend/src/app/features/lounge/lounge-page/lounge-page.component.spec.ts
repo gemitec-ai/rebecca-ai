@@ -294,4 +294,45 @@ describe('LoungePageComponent', () => {
     expect(comp.formatDate('not-a-date')).toBe('not-a-date');
     expect(comp.formatDate('2026-12-27T05:30:00.000Z')).toBe('2026-12-27 05:30');
   });
+
+  it('renders ticket badge, drawer currentPeriodEnd, preview markdown class, and announcement table data-labels', async () => {
+    const fixture = TestBed.createComponent(LoungePageComponent);
+    const comp = fixture.componentInstance;
+    const root = fixture.nativeElement as HTMLElement;
+
+    // Trigger ngOnInit once and settle its initial async load so usersLoading resets to false.
+    fixture.detectChanges();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    comp.users.set([
+      makeSummary({ uid: 'u_tickets', purchasedRemainingTurns: 15 }),
+      makeSummary({ uid: 'u_none', purchasedRemainingTurns: 0 }),
+    ]);
+    comp.usersLoading.set(false);
+    fixture.detectChanges();
+    const rows = Array.from(root.querySelectorAll('.lounge-table tbody tr'));
+    expect(rows).toHaveLength(2);
+    expect(rows[0].querySelector('.ticket-badge')).not.toBeNull();
+    expect(rows[1].querySelector('.ticket-badge')).toBeNull();
+
+    comp.selectedUser.set(makeDetail({ currentPeriodEnd: '2099-03-15T12:00:00.000Z' }));
+    comp.isDrawerOpen.set(true);
+    fixture.detectChanges();
+    expect(root.querySelector('.drawer-content')?.textContent).toContain('2099-03-15 12:00');
+
+    comp.activeTab.set('ANNOUNCEMENTS');
+    comp.announcements.set([makeAnn()]);
+    comp.annLoading.set(false);
+    fixture.detectChanges();
+
+    const preview = root.querySelector('#ann-live-preview');
+    expect(preview?.classList.contains('announcement-markdown-body')).toBe(true);
+
+    const annCells = Array.from(root.querySelectorAll('.lounge-table tbody tr td'));
+    expect(annCells).toHaveLength(5);
+    for (const td of annCells) {
+      expect((td.getAttribute('data-label') ?? '').trim().length).toBeGreaterThan(0);
+    }
+  });
 });

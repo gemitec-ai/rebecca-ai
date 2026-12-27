@@ -590,6 +590,8 @@ export const DASHBOARD_TRANSLATIONS_EN: Readonly<Record<string, string>> = {
     'lounge.pagination_announcements': 'announcements',
     'lounge.btn_cancel': 'Cancel',
     'lounge.detail_cancel_at_end': 'Cancel at end',
+    'lounge.detail_current_period_end': 'Current Period End',
+    'lounge.badge_tickets_held': 'Tickets',
     'lounge.detail_daily_unit': 'daily',
     'lounge.detail_tickets_unit': 'tickets',
     'lounge.ann_load_error': 'Failed to load announcements.',
