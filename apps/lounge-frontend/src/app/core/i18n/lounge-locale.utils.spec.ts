@@ -100,6 +100,13 @@ describe('lounge-locale.utils', () => {
       }
       expect(dict.billingStandardDesc).toMatch(/50/);
       expect(dict.subExpiringSoonWarning).toContain('{name}');
+      expect(dict.clause2Body).toContain('X Corp.');
+      expect(dict.clause2Body).toContain('Google LLC / Firebase');
+      expect(dict.clause2Body).toContain('Stripe, Inc.');
+      if (locale === 'ja') {
+        expect(dict.deleteModalCheckNoRefund).not.toContain('理由の如何を問わず');
+        expect(dict.deleteModalCheckNoRefund).toContain('法令上の義務がある場合を除く');
+      }
       if (locale !== 'en') {
         expect(dict.newGalleryBadge).not.toBe('NEW GALLERY');
       }
