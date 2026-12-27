@@ -1,9 +1,11 @@
 import type { Firestore, Transaction } from '@google-cloud/firestore';
-import type {
-  LoungeCreditLotDoc,
-  LoungeSubscriptionStatus,
-  LoungeSubscriptionTier,
+import {
+  LOUNGE_DELETION_HOLD_DAYS,
+  type LoungeCreditLotDoc,
+  type LoungeSubscriptionStatus,
+  type LoungeSubscriptionTier,
 } from '@rebecca/types';
+import { loungeLogger } from '../../../utils/logger';
 import {
   computeActiveTrialGrantHash,
   type TrialHmacKeyring,
@@ -62,6 +64,14 @@ export class LoungeBillingWebhookRepository implements ILoungeBillingWebhookRepo
       const user = userSnap.data();
       const sub = subSnap.data();
       if (!userSnap.exists || !user || user.status === 'DELETING' || !subSnap.exists || !sub) {
+        tx.set(eventRef, buildProcessedEventDoc(eventId, eventType, uid, invoiceId, now));
+        return false;
+      }
+      if (user.status === 'SUSPENDED') {
+        loungeLogger.warn(
+          'Skipped Stripe invoice.paid perk restoration for suspended Private Lounge user',
+          { uid, eventId, invoiceId },
+        );
         tx.set(eventRef, buildProcessedEventDoc(eventId, eventType, uid, invoiceId, now));
         return false;
       }
@@ -249,7 +259,19 @@ export class LoungeBillingWebhookRepository implements ILoungeBillingWebhookRepo
       tx.set(this.collections.loungeQuotaLedger.doc(clawbackLedger.id), clawbackLedger);
 
       if (isDispute && activeHash && grantRef) {
-        tx.set(userRef, { ...user, status: 'SUSPENDED', updatedAt: nowIso });
+        const deletionHoldUntil = new Date(
+          now.getTime() + LOUNGE_DELETION_HOLD_DAYS * 24 * 60 * 60 * 1000,
+        ).toISOString();
+        tx.set(userRef, {
+          ...user,
+          status: 'SUSPENDED',
+          suspendedAt: nowIso,
+          suspendedBy: 'SYSTEM',
+          suspensionCategory: 'DISPUTE_HOLD',
+          suspensionSource: 'STRIPE_DISPUTE',
+          deletionHoldUntil,
+          updatedAt: nowIso,
+        });
         const existingGrant = existingGrantSnap?.exists ? existingGrantSnap.data() : undefined;
         const defaultRetainUntil = computeTrialGrantRetainUntilIso(now);
         const existingRetainMs = existingGrant ? Date.parse(existingGrant.retainUntil) : Number.NaN;

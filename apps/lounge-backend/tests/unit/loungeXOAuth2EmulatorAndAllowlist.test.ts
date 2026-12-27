@@ -82,6 +82,7 @@ function createRestrictedUseCase() {
       updateUserPreferences: jest.fn(),
       updateUserDisclaimerConsent: jest.fn(),
       recordLoginTimestamp: jest.fn(),
+      recordSuspendedBlockedTrialGrant: jest.fn(),
       updateUserStatus: jest.fn(),
       revokeSession: jest.fn(),
       deleteUser: jest.fn(),

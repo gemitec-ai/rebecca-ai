@@ -51,6 +51,7 @@ const LOUNGE_QUOTA_DELTA_TYPES: readonly LoungeQuotaDeltaType[] = [
 const LOUNGE_TRIAL_RISK_STATUSES: ReadonlyArray<LoungeTrialGrantDoc['riskStatus']> = [
   'OK',
   'DISPUTE_BLOCKED',
+  'SUSPENDED_BLOCKED',
 ];
 
 const LOUNGE_TRIAL_FORBIDDEN_PII_FIELDS = [

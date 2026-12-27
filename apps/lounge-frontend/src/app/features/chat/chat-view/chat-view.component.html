@@ -231,7 +231,54 @@
       }
     </div>
 
-    @if (facade.isPastDue()) {
+    @if (facade.isSuspended()) {
+      <div id="chat-suspended-banner" class="suspended-notice-panel" role="alert">
+        <span class="material-icons suspended-notice-icon" aria-hidden="true">block</span>
+        <div class="suspended-notice-body">
+          <strong class="suspended-notice-title">{{ facade.t('chatSuspendedTitle') }}</strong>
+          <p class="suspended-notice-text">{{ facade.t('chatSuspendedBody') }}</p>
+          <p class="suspended-notice-text">{{ facade.t('chatSuspendedReadableNote') }}</p>
+          <div class="suspended-notice-links">
+            @if (facade.legalUrls()?.tosUrl; as tosUrl) {
+              <a
+                class="suspended-notice-link"
+                [href]="tosUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {{ facade.t('chatSuspendedTosLink') }}
+              </a>
+            }
+            @if (facade.contactEmail(); as email) {
+              <span class="suspended-notice-contact">
+                {{ facade.t('chatSuspendedContactLabel') }} {{ email }}
+              </span>
+            } @else if (facade.legalUrls()?.legalUrl; as legalUrl) {
+              <a
+                class="suspended-notice-link"
+                [href]="legalUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {{ facade.t('legalCommerceLink') }}
+              </a>
+            }
+          </div>
+        </div>
+        @if (facade.hasActiveOrCancelingSubscription()) {
+          <button
+            id="btn-suspended-manage-sub"
+            type="button"
+            class="hud-banner-btn"
+            (click)="facade.openBilling('SUBSCRIPTION')"
+          >
+            {{ facade.t('chatSuspendedBillingCta') }}
+          </button>
+        }
+      </div>
+    }
+
+    @if (!facade.isSuspended() && facade.isPastDue()) {
       <div id="chat-past-due-banner" class="past-due-banner" role="alert">
         <span class="material-icons" aria-hidden="true">warning_amber</span>
         <span class="hud-banner-text">{{ facade.t('pastDueBannerText') }}</span>
@@ -270,7 +317,7 @@
       </div>
     }
 
-    @if (facade.accountSummary()?.subscription?.remainingChatTurns === 0) {
+    @if (!facade.isSuspended() && facade.accountSummary()?.subscription?.remainingChatTurns === 0) {
       <div id="chat-quota-exhausted-banner" class="quota-exhausted-banner" role="status">
         <span class="material-icons" aria-hidden="true">info_outline</span>
         <div class="hud-banner-text">
@@ -335,6 +382,7 @@
         accept="image/jpeg,image/png,image/webp"
         class="sr-only-file-input"
         [disabled]="
+          facade.isSuspended() ||
           facade.isLoading() ||
           (facade.accountSummary()?.subscription?.remainingChatTurns ?? 0) <= 0
         "
@@ -345,6 +393,7 @@
         type="button"
         class="attach-image-btn"
         [disabled]="
+          facade.isSuspended() ||
           facade.isLoading() ||
           (facade.accountSummary()?.subscription?.remainingChatTurns ?? 0) <= 0
         "
@@ -364,6 +413,7 @@
         [placeholder]="facade.t('composerPlaceholder')"
         [attr.aria-label]="facade.t('composerAria')"
         [disabled]="
+          facade.isSuspended() ||
           facade.isLoading() ||
           (facade.accountSummary()?.subscription?.remainingChatTurns ?? 0) <= 0
         "
@@ -383,6 +433,7 @@
         type="submit"
         class="send-btn"
         [disabled]="
+          facade.isSuspended() ||
           facade.isLoading() ||
           facade.deletingMessageId() !== null ||
           (!facade.composerDraft().trim() && !facade.pendingAttachment()) ||

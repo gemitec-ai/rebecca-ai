@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.54.0](https://github.com/gemitec-ai/rebecca-ai/compare/v1.53.1...v1.54.0) (2026-12-27)
+
+
+### Features
+
+* **infra:** assign dedicated least-privilege service accounts in Cloud Run deployments ([c3cac35](https://github.com/gemitec-ai/rebecca-ai/commit/c3cac3511a696e93c3b67a00cc02e10c3c72e61d))
+* **infra:** isolate per-service least-privilege Cloud Run service accounts ([365a5f1](https://github.com/gemitec-ai/rebecca-ai/commit/365a5f11a3b582d13a61c15e0e05b52a251a6a4e))
+
+
+### Bug Fixes
+
+* **bot-backend:** resolve primary service account email for Cloud Tasks and scheduler OIDC ([edd9ce8](https://github.com/gemitec-ai/rebecca-ai/commit/edd9ce82f7767d8530827e731487c6ce14cad2eb))
+
 ## [1.53.1](https://github.com/gemitec-ai/rebecca-ai/compare/v1.53.0...v1.53.1) (2026-12-27)
 
 

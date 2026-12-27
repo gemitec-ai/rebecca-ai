@@ -41,7 +41,7 @@
         </div>
         <div class="meta-pill">
           <span>LAST UPDATED:</span>
-          <span style="color: var(--gemitec-purple-light);">2026.12.14</span>
+          <span style="color: var(--gemitec-purple-light);">2026.12.27</span>
         </div>
         <div class="meta-pill">
           <span>OPERATOR:</span>
@@ -251,12 +251,18 @@
         </div>
         <div class="block-ja">
           <p class="legal-body">
-            運営者は、規約違反または決済不正・チャージバック（異議申立）を検出した場合、事前の通知なくアカウント停止（<code>SUSPENDED</code>）、Xブロック、継続サブスクの強制解約、保有未消費チケット無効化、および非PIIハッシュによる再特典利用ブロックを行うことができます。また、ユーザーは Private Lounge 内「オプション」よりいつでも退会（全会話履歴・記憶・ギャラリーの不可逆消去＋Stripe顧客停止）を実行できます。なお、個別の「メッセージを削除」機能は有効なアカウントのみ利用でき、アカウント停止中は制限されます。また、外部AI事業者へ送信済みのデータを取り消すことはできません。
+            運営者は、規約違反または決済不正・チャージバック（異議申立）を検出した場合、事前の通知なくアカウント停止（<code>SUSPENDED</code>）、Xブロック、継続サブスクの自動更新停止または強制解約、保有未消費チケット無効化、および非PIIハッシュ（<code>lounge_trial_grants</code>）による再登録・再特典利用ブロックを行うことができます。ユーザーに帰責事由のある停止措置の場合、残存契約期間および未消費回数分の返金・日割精算は行われません（ただし第2条第4項および第4条第4項に定める運営者の故意・重過失または強行法規に基づく例外を除きます）。
+          </p>
+          <p class="legal-body">
+            また、ユーザーは Private Lounge 内「オプション」よりいつでも退会（全会話履歴・記憶・ギャラリー・お知らせ既読記録の不可逆消去＋Stripe顧客停止）を実行できます。<strong>ただし、進行中の決済異議申立（チャージバック）、未払い残高、または法令・規約調査のための証拠保全が必要な期間中に限り、一時的にセルフ退会を制限する場合があります。</strong>なお、個別の「メッセージを削除」機能は有効なアカウントのみ利用でき、アカウント停止中は制限されます。また、外部AI事業者へ送信済みのデータを取り消すことはできません。
           </p>
         </div>
         <div class="block-en">
           <p class="legal-body">
-            Upon Terms violations or payment disputes/chargebacks, we may immediately suspend accounts (<code>SUSPENDED</code>), cancel Stripe subscriptions, revoke unconsumed lots, and block future welcome/trial grants via non-PII HMAC records. Users may permanently withdraw at any time via Options inside Private Lounge (irreversible data wipe + Stripe termination). Individual "Delete message" is available only for active accounts (restricted during account suspension) and cannot recall data already transmitted to external AI providers.
+            Upon Terms violations or payment disputes/chargebacks, we may immediately suspend accounts (<code>SUSPENDED</code>), stop auto-renewal or cancel active Stripe subscriptions, revoke unconsumed lots, and block future re-registration or welcome/trial grants via non-PII HMAC records (<code>lounge_trial_grants</code>). For user-attributable suspensions, remaining subscription periods and unconsumed turns are non-refundable (subject to operator fault or mandatory law exceptions under Articles 2(4) and 4(4)).
+          </p>
+          <p class="legal-body">
+            Users may permanently withdraw at any time via Options inside Private Lounge (irreversible erasure of conversations, memories, gallery, and announcement read receipts + Stripe customer termination). <strong>As a narrow exception, self-service deletion may be temporarily restricted during active payment disputes (chargebacks), unpaid balances, or legal/compliance investigations requiring evidence preservation.</strong> Individual "Delete message" is available only for active accounts (restricted during account suspension) and cannot recall data already transmitted to external AI providers.
           </p>
         </div>
       </section>

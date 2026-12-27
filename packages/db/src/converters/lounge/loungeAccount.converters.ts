@@ -12,6 +12,8 @@ import {
   type LoungeSubscriptionDoc,
   type LoungeSubscriptionStatus,
   type LoungeSubscriptionTier,
+  type LoungeSuspensionCategory,
+  type LoungeSuspensionSource,
   type LoungeSystemCounterDoc,
   type LoungeUserDisclaimerConsent,
   type LoungeUserDoc,
@@ -36,6 +38,12 @@ import {
 } from '../converter.helpers';
 
 const LOUNGE_ACCOUNT_STATUSES: readonly LoungeAccountStatus[] = ['ACTIVE', 'SUSPENDED', 'DELETING'];
+const LOUNGE_SUSPENSION_CATEGORIES: readonly LoungeSuspensionCategory[] = [
+  'TOS_VIOLATION',
+  'DISPUTE_HOLD',
+  'COMPLIANCE_INVESTIGATION',
+];
+const LOUNGE_SUSPENSION_SOURCES: readonly LoungeSuspensionSource[] = ['ADMIN', 'STRIPE_DISPUTE'];
 const LOUNGE_SUBSCRIPTION_TIERS: readonly LoungeSubscriptionTier[] = ['FREE', 'STANDARD'];
 const LOUNGE_SUBSCRIPTION_STATUSES: readonly LoungeSubscriptionStatus[] = [
   'NONE',
@@ -191,6 +199,30 @@ export const loungeUserConverter: FirestoreDataConverter<LoungeUserDoc> = {
     if (user.lastDreamedAt !== undefined) {
       data['lastDreamedAt'] = toRequiredFirestoreTimestamp(user.lastDreamedAt, 'lastDreamedAt');
     }
+    if (user.suspendedAt !== undefined) {
+      data['suspendedAt'] = toRequiredFirestoreTimestamp(user.suspendedAt, 'suspendedAt');
+    }
+    if (user.suspendedBy !== undefined) {
+      data['suspendedBy'] = user.suspendedBy;
+    }
+    if (user.suspensionCategory !== undefined) {
+      data['suspensionCategory'] = user.suspensionCategory;
+    }
+    if (user.suspensionSource !== undefined) {
+      data['suspensionSource'] = user.suspensionSource;
+    }
+    if (user.suspensionReason !== undefined) {
+      data['suspensionReason'] = user.suspensionReason;
+    }
+    if (user.deletionHoldUntil !== undefined) {
+      data['deletionHoldUntil'] = toRequiredFirestoreTimestamp(
+        user.deletionHoldUntil,
+        'deletionHoldUntil',
+      );
+    }
+    if (user.unlockedGalleryCount !== undefined) {
+      data['unlockedGalleryCount'] = user.unlockedGalleryCount;
+    }
     return data;
   },
   fromFirestore(snapshot: QueryDocumentSnapshot): LoungeUserDoc {
@@ -223,6 +255,53 @@ export const loungeUserConverter: FirestoreDataConverter<LoungeUserDoc> = {
       id,
       'preferredCurrency',
     );
+    const suspendedAt = toOptionalLoungeIso(
+      data['suspendedAt'],
+      COLLECTIONS.LOUNGE_USERS,
+      id,
+      'suspendedAt',
+    );
+    const suspendedBy = toOptionalString(
+      data['suspendedBy'],
+      COLLECTIONS.LOUNGE_USERS,
+      id,
+      'suspendedBy',
+    );
+    const suspensionCategory = toOptionalEnum(
+      data['suspensionCategory'],
+      LOUNGE_SUSPENSION_CATEGORIES,
+      COLLECTIONS.LOUNGE_USERS,
+      id,
+      'suspensionCategory',
+    );
+    const suspensionSource = toOptionalEnum(
+      data['suspensionSource'],
+      LOUNGE_SUSPENSION_SOURCES,
+      COLLECTIONS.LOUNGE_USERS,
+      id,
+      'suspensionSource',
+    );
+    const suspensionReason = toOptionalString(
+      data['suspensionReason'],
+      COLLECTIONS.LOUNGE_USERS,
+      id,
+      'suspensionReason',
+    );
+    const deletionHoldUntil = toOptionalLoungeIso(
+      data['deletionHoldUntil'],
+      COLLECTIONS.LOUNGE_USERS,
+      id,
+      'deletionHoldUntil',
+    );
+    const unlockedGalleryCount =
+      data['unlockedGalleryCount'] === undefined || data['unlockedGalleryCount'] === null
+        ? undefined
+        : toNonNegativeInteger(
+            data['unlockedGalleryCount'],
+            COLLECTIONS.LOUNGE_USERS,
+            id,
+            'unlockedGalleryCount',
+          );
     return {
       uid: id,
       xUserId: toRequiredString(data['xUserId'], COLLECTIONS.LOUNGE_USERS, id, 'xUserId'),
@@ -245,6 +324,13 @@ export const loungeUserConverter: FirestoreDataConverter<LoungeUserDoc> = {
       ...(coreProfile !== undefined ? { coreProfile } : {}),
       ...(episodicBuffer !== undefined ? { episodicBuffer } : {}),
       ...(lastDreamedAt !== undefined ? { lastDreamedAt } : {}),
+      ...(suspendedAt !== undefined ? { suspendedAt } : {}),
+      ...(suspendedBy !== undefined ? { suspendedBy } : {}),
+      ...(suspensionCategory !== undefined ? { suspensionCategory } : {}),
+      ...(suspensionSource !== undefined ? { suspensionSource } : {}),
+      ...(suspensionReason !== undefined ? { suspensionReason } : {}),
+      ...(deletionHoldUntil !== undefined ? { deletionHoldUntil } : {}),
+      ...(unlockedGalleryCount !== undefined ? { unlockedGalleryCount } : {}),
       createdAt: toRequiredLoungeIso(data['createdAt'], COLLECTIONS.LOUNGE_USERS, id, 'createdAt'),
       updatedAt: toRequiredLoungeIso(data['updatedAt'], COLLECTIONS.LOUNGE_USERS, id, 'updatedAt'),
       lastLoginAt: toRequiredLoungeIso(data['lastLoginAt'], COLLECTIONS.LOUNGE_USERS, id, 'lastLoginAt'),

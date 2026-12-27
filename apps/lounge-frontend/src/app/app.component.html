@@ -259,7 +259,8 @@
     [attr.inert]="
       facade.isReconsentRequired() ||
       facade.deleteAccountStep() > 0 ||
-      facade.pendingDeleteMessage() !== null
+      facade.pendingDeleteMessage() !== null ||
+      facade.activeAnnouncementModalItem() !== null
         ? ''
         : null
     "
@@ -278,12 +279,28 @@
             id="btn-hamburger"
             type="button"
             class="hamburger-btn"
-            [attr.aria-label]="facade.t('openMenuAria')"
+            [attr.aria-label]="
+              facade.announcementUnreadCount() > 0
+                ? facade.t('openMenuAria') +
+                  ' (' +
+                  facade.formattedAnnouncementUnreadBadge() +
+                  ' ' +
+                  facade.t('hamburgerUnreadAriaSuffix') +
+                  ')'
+                : facade.t('openMenuAria')
+            "
             [attr.aria-expanded]="facade.isSidebarOpen()"
             aria-controls="lounge-sidebar-drawer"
             (click)="facade.toggleSidebar(true)"
           >
             <span class="material-icons" aria-hidden="true">menu</span>
+            @if (facade.announcementUnreadCount() > 0) {
+              <span
+                id="hamburger-unread-dot"
+                class="hamburger-unread-dot"
+                aria-hidden="true"
+              ></span>
+            }
           </button>
 
           <div class="topbar-brand">
@@ -294,23 +311,38 @@
 
         <div class="topbar-right">
           @if (facade.accountSummary(); as summary) {
-            <button
-              id="btn-topbar-billing"
-              type="button"
-              class="turns-pill"
-              [class.turns-pill-warning]="facade.isPastDue()"
-              [attr.aria-label]="facade.t('topbarQuotaBtnAria')"
-              [attr.title]="topbarQuotaTooltip()"
-              (click)="facade.openBilling('PLANS')"
-            >
-              <span class="material-icons turns-pill-icon" aria-hidden="true">
-                {{ facade.isPastDue() ? 'warning_amber' : 'chat_bubble_outline' }}
-              </span>
-              <span id="topbar-turns-value" class="turns-pill-value">
-                {{ summary.subscription.remainingChatTurns }}
-                {{ facade.t('remainingTurnsUnit') }}
-              </span>
-            </button>
+            @if (facade.isSuspended()) {
+              <button
+                id="btn-topbar-suspended"
+                type="button"
+                class="turns-pill turns-pill-warning"
+                [attr.aria-label]="facade.t('accountSuspendedTopbarAria')"
+                (click)="facade.openBilling('SUBSCRIPTION')"
+              >
+                <span class="material-icons turns-pill-icon" aria-hidden="true">block</span>
+                <span id="topbar-suspended-value" class="turns-pill-value">
+                  {{ facade.t('accountSuspendedTopbarLabel') }}
+                </span>
+              </button>
+            } @else {
+              <button
+                id="btn-topbar-billing"
+                type="button"
+                class="turns-pill"
+                [class.turns-pill-warning]="facade.isPastDue()"
+                [attr.aria-label]="facade.t('topbarQuotaBtnAria')"
+                [attr.title]="topbarQuotaTooltip()"
+                (click)="facade.openBilling('PLANS')"
+              >
+                <span class="material-icons turns-pill-icon" aria-hidden="true">
+                  {{ facade.isPastDue() ? 'warning_amber' : 'chat_bubble_outline' }}
+                </span>
+                <span id="topbar-turns-value" class="turns-pill-value">
+                  {{ summary.subscription.remainingChatTurns }}
+                  {{ facade.t('remainingTurnsUnit') }}
+                </span>
+              </button>
+            }
           }
         </div>
       </header>
@@ -352,6 +384,16 @@
           @case ('BILLING') {
             @defer (on immediate) {
               <app-billing-hub />
+            } @placeholder {
+              <div class="lounge-deferred-loading" role="status" aria-live="polite">
+                <span class="material-icons spin-icon" aria-hidden="true">autorenew</span>
+              </div>
+            }
+          }
+
+          @case ('ANNOUNCEMENTS') {
+            @defer (on immediate) {
+              <app-announcements-view (pageChange)="onAnnouncementsPageChange($event)" />
             } @placeholder {
               <div class="lounge-deferred-loading" role="status" aria-live="polite">
                 <span class="material-icons spin-icon" aria-hidden="true">autorenew</span>
@@ -431,6 +473,12 @@
 
             <div class="account-identity">
               <div class="account-name">{{ summary.user.displayName }}</div>
+              @if (facade.isSuspended()) {
+                <span id="sidebar-account-suspended-badge" class="account-suspended-badge">
+                  <span class="material-icons" aria-hidden="true">block</span>
+                  <span>{{ facade.t('accountSuspendedBadge') }}</span>
+                </span>
+              }
             </div>
           </div>
 
@@ -525,6 +573,30 @@
         </button>
 
         <button
+          id="nav-btn-announcements"
+          type="button"
+          class="nav-item"
+          [class.active]="facade.activeView() === 'ANNOUNCEMENTS'"
+          (click)="facade.navigateTo('ANNOUNCEMENTS')"
+        >
+          <span class="material-icons nav-item-icon" aria-hidden="true">campaign</span>
+          <span class="nav-item-label">{{ facade.t('navAnnouncements') }}</span>
+          @if (facade.announcementUnreadCount() > 0) {
+            <span
+              id="nav-announcements-unread-badge"
+              class="nav-count-badge nav-unread-badge"
+              [attr.aria-label]="
+                facade.formattedAnnouncementUnreadBadge() +
+                ' ' +
+                facade.t('announcementsUnreadCountAria')
+              "
+            >
+              {{ facade.formattedAnnouncementUnreadBadge() }}
+            </span>
+          }
+        </button>
+
+        <button
           id="nav-btn-options"
           type="button"
           class="nav-item"
@@ -586,5 +658,8 @@
       [imageUrl]="selectedImageUrl()"
       (closed)="closeLightbox()"
     />
+  }
+  @defer (when facade.activeAnnouncementModalItem() !== null) {
+    <app-announcement-modal (viewAllRequested)="facade.navigateTo('ANNOUNCEMENTS')" />
   }
 }

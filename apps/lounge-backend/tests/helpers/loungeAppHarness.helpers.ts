@@ -252,6 +252,9 @@ export function buildFakeLoungeAppDeps(overrides: FakeLoungeAppDepsOverrides = {
         currentUser = { ...currentUser, lastLoginAt: timestampIso };
       }
     },
+    async recordSuspendedBlockedTrialGrant() {
+      // No-op in unit test harness; covered directly by repository tests.
+    },
     async updateUserPreferences(
       uid: string,
       language?: LoungeLanguage,

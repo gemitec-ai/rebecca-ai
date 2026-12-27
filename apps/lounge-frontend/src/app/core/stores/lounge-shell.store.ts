@@ -23,7 +23,14 @@ import { LoungeAuthService } from '../services/lounge-auth.service';
 import { isLocalLoopbackWindowOrigin } from '../utils/trusted-origin.utils';
 
 /** Top-level UI views in the Private Lounge application. */
-export type LoungeActiveView = 'AUTH' | 'ONBOARDING' | 'CHAT' | 'GALLERY' | 'BILLING' | 'OPTIONS';
+export type LoungeActiveView =
+  | 'AUTH'
+  | 'ONBOARDING'
+  | 'CHAT'
+  | 'GALLERY'
+  | 'BILLING'
+  | 'ANNOUNCEMENTS'
+  | 'OPTIONS';
 
 function cloneInitialPersonaBranding(): LoungePersonaBranding {
   return {
@@ -246,6 +253,12 @@ export class LoungeShellStore {
         return this.t('errorUntrustedRedirectUrl');
       case 'ACCOUNT_NOT_FOUND':
         return this.t('errorAccountNotFound');
+      case 'ACCOUNT_SUSPENDED':
+        return this.t('errorAccountSuspended');
+      case 'ACCOUNT_DELETING':
+        return this.t('errorAccountDeleting');
+      case 'ACCOUNT_DELETION_HELD':
+        return this.t('errorAccountDeletionHeld');
       case 'ATTACHMENT_TOO_LARGE':
         return this.t('errorAttachmentTooLarge');
       case 'ATTACHMENT_UNSUPPORTED_TYPE':
@@ -264,10 +277,6 @@ export class LoungeShellStore {
         return this.t('errorMessageDeleteForbidden');
       case 'TURN_IN_PROGRESS':
         return this.t('errorTurnInProgress');
-      case 'ACCOUNT_SUSPENDED':
-        return this.t('errorAccountSuspended');
-      case 'ACCOUNT_DELETING':
-        return this.t('errorAccountDeleting');
       default:
         break;
     }

@@ -189,6 +189,9 @@ export class ChatViewComponent {
 
   /** Opens the hidden native file picker for image attachment selection. */
   public openAttachmentPicker(): void {
+    if (this.facade.isSuspended()) {
+      return;
+    }
     this.attachmentInputRef()?.nativeElement.click();
   }
 
@@ -201,6 +204,9 @@ export class ChatViewComponent {
 
   /** Enables drag-and-drop image staging on the composer bar. */
   public onComposerDragOver(event: DragEvent): void {
+    if (this.facade.isSuspended()) {
+      return;
+    }
     if (event.dataTransfer?.types.includes('Files')) {
       event.preventDefault();
     }
@@ -208,6 +214,9 @@ export class ChatViewComponent {
 
   /** Handles image files dropped onto the composer area. */
   public async onComposerDrop(event: DragEvent): Promise<void> {
+    if (this.facade.isSuspended()) {
+      return;
+    }
     const files = event.dataTransfer?.files;
     if (!files || files.length === 0) {
       return;
@@ -218,6 +227,9 @@ export class ChatViewComponent {
 
   /** Handles images pasted from clipboard into the composer textarea. */
   public async onComposerPaste(event: ClipboardEvent): Promise<void> {
+    if (this.facade.isSuspended()) {
+      return;
+    }
     const items = event.clipboardData?.items;
     if (!items) {
       return;

@@ -89,7 +89,7 @@ export interface LoungeTrialGrantDoc {
   xUserIdHash: string;
   /** Keyring version (`>= 1`) used to compute `xUserIdHash`. */
   keyVersion: number;
-  riskStatus: 'OK' | 'DISPUTE_BLOCKED';
+  riskStatus: 'OK' | 'DISPUTE_BLOCKED' | 'SUSPENDED_BLOCKED';
   welcomeBonusGrantedAt?: string;
   trialTicketGrantedAt?: string;
   /** ISO 8601 retention limit (e.g. 3 years anti-abuse retention). */
@@ -118,7 +118,8 @@ export interface LoungeBillingProductDto {
     | 'TRIAL_ALREADY_USED'
     | 'SUBSCRIPTION_ALREADY_ACTIVE'
     | 'GEO_BLOCKED'
-    | 'NEW_PURCHASES_PAUSED';
+    | 'NEW_PURCHASES_PAUSED'
+    | 'ACCOUNT_SUSPENDED';
 }
 
 /**

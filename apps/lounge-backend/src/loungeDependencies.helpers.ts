@@ -97,10 +97,19 @@ import {
   type ILoungeBillingUseCase,
 } from './features/billing/usecases/loungeBilling.usecase';
 import {
-  FirestoreLoungeDreamingStore,
   LoungeDreamingBatchService,
+  FirestoreLoungeDreamingStore,
   createLoungeBatchRouter,
 } from './features/dreaming/loungeDreaming.service';
+import { LoungeAnnouncementRepository } from './features/announcements/repositories/loungeAnnouncement.repository';
+import {
+  LoungeAnnouncementUseCase,
+  type ILoungeAnnouncementUseCase,
+} from './features/announcements/usecases/loungeAnnouncement.usecase';
+import { LoungeInternalAdminController } from './features/internalAdmin/controllers/loungeInternalAdmin.controller';
+import { LoungeInternalAdminRepository } from './features/internalAdmin/repositories/loungeInternalAdmin.repository';
+import { createLoungeInternalAdminRouter } from './features/internalAdmin/routers/loungeInternalAdmin.router';
+import { LoungeInternalAdminUseCase } from './features/internalAdmin/usecases/loungeInternalAdmin.usecase';
 import type { TrustedGeoHeaderName } from './utils/clientGeo';
 import type { TrialHmacKeyring } from './utils/trialGrantHmac';
 
@@ -116,8 +125,10 @@ export interface LoungeAppDependencies {
   readonly sessionUseCase: ILoungeSessionUseCase;
   readonly galleryUseCase: ILoungeGalleryUseCase;
   readonly attachmentUseCase?: ILoungeAttachmentUseCase;
+  readonly announcementUseCase?: ILoungeAnnouncementUseCase;
   readonly billingUseCase?: ILoungeBillingUseCase;
   readonly batchRouter?: Router;
+  readonly internalAdminRouter?: Router;
   readonly allowedOrigins: readonly string[];
   readonly appVersion: string;
   readonly disclaimerVersion: number;
@@ -318,6 +329,19 @@ export function createProductionLoungeDependencies(
     attachmentMemoryCache,
     geoPolicy,
   );
+  const announcementRepository = new LoungeAnnouncementRepository(firestore, collections);
+  const announcementUseCase = new LoungeAnnouncementUseCase(
+    announcementRepository,
+    authRepository,
+    geoPolicy,
+  );
+  const internalAdminRepository = new LoungeInternalAdminRepository(firestore, collections);
+  const internalAdminUseCase = new LoungeInternalAdminUseCase(
+    internalAdminRepository,
+    stripeGateway,
+  );
+  const internalAdminController = new LoungeInternalAdminController(internalAdminUseCase);
+  const internalAdminRouter = createLoungeInternalAdminRouter(internalAdminController, batchAuth);
 
   let botImageStorage: IBotImageBinaryStoragePort;
   if (overrides.botImageStorage) {
@@ -356,6 +380,7 @@ export function createProductionLoungeDependencies(
       config.phase2EeaEnabled,
       geoPolicy,
       attachmentUseCase,
+      announcementUseCase,
     ),
     sessionUseCase: new LoungeSessionUseCase(
       sessionRepository,
@@ -384,8 +409,10 @@ export function createProductionLoungeDependencies(
       },
     ),
     attachmentUseCase,
+    announcementUseCase,
     billingUseCase,
     batchRouter: createLoungeBatchRouter(dreamingService, batchAuth),
+    internalAdminRouter,
     allowedOrigins: config.corsAllowedOrigins,
     appVersion: config.appVersion,
     disclaimerVersion: config.disclaimerVersion,
