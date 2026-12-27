@@ -707,16 +707,18 @@ Document ID = Message UUID. Composite index: `uid ASC, createdAt DESC`.
 | `imageUrl` | `string \| undefined` | Optional Bot illustration URL or asset path displayed in the chat turn. |
 | `imageCaption` | `string \| undefined` | Optional internal caption snapshot of the displayed assistant illustration for multi-turn working-memory continuity (stripped from public DTOs). |
 | `tokenUsage` | `LoungeTokenUsage \| undefined` | Optional Gemini token usage breakdown (`promptTokens`, `candidatesTokens`, `totalTokens`). |
+| `deletedAt` | `Timestamp \| undefined` (ISO 8601) | Optional tombstone timestamp written when a `USER` message is deleted (`content` cleared to `""`, `emotion` reset to `'NEUTRAL'`, and attachment fields omitted while keeping chronological ordering/cursor pagination intact). |
 | `createdAt` | `Timestamp` (ISO 8601) | Turn creation timestamp. |
 
 #### `lounge_rag_memories` (`COLLECTIONS.LOUNGE_RAG_MEMORIES`)
-Document ID = Memory UUID. Composite index: `uid ASC, updatedAt DESC`; Vector index: `uid ASC, embedding` (768 dimensions, Cosine). Isolated from Public Bot `rag_memories`.
+Document ID = Memory UUID. Composite indexes: `uid ASC, updatedAt DESC` and `uid ASC, sourceMessageId ASC`; Vector index: `uid ASC, embedding` (768 dimensions, Cosine). Isolated from Public Bot `rag_memories`.
 
 | Field Name | Type | Description |
 | :--- | :--- | :--- |
 | `id` | `string` (Doc ID) | Unique Private Lounge memory record ID. |
 | `uid` | `string` | Owning Lounge user UID. |
 | `sessionId` | `string` | Source Private Lounge session ID. |
+| `sourceMessageId` | `string \| undefined` | Optional originating `USER` `lounge_messages` ID enabling deterministic deletion scrubbing. |
 | `category` | `'EPISODE' \| 'PREFERENCE' \| 'PROMISE' \| 'NICKNAME'` | Private memory taxonomy category. |
 | `summary` | `string` | Consolidated private memory summary (never exported to Public X). |
 | `embedding` | `VectorValue` (`number[]`, Vector 768) | Dense vector embedding (`FieldValue.vector`) for semantic cosine similarity search. |
@@ -822,6 +824,7 @@ Document ID = Scoped UTC counter key (e.g., `daily_signups_YYYY-MM-DD`). Transac
    - `lounge_sessions`: `uid` ASC + `updatedAt` DESC (enables paginated owner session listings).
    - `lounge_messages`: `uid` ASC + `createdAt` DESC (enables owner-scoped paginated chat & working-memory retrieval).
    - `lounge_rag_memories`: `uid` ASC + `updatedAt` DESC (enables ordered private RAG memory lookup).
+   - `lounge_rag_memories`: `uid` ASC + `sourceMessageId` ASC (enables deterministic RAG scrubbing on user message deletion).
    - `lounge_gallery`: `uid` ASC + `unlocked` ASC + `unlockedAt` ASC and `uid` ASC + `unlocked` ASC (enables chronological acquisition-order unlocked-first paginated illustration gallery).
    - `lounge_credit_lots`: `uid` ASC + `status` ASC + `expiresAt` ASC (enables FIFO active credit lot deduction and lazy expiry scans).
    - `lounge_credit_lots`: `uid` ASC + `stripePaymentIntentId` ASC (enables scoped order-to-lot joins without unscoped queries) and single-field `stripePaymentIntentId` (enables charge/dispute lookup by PaymentIntent).
