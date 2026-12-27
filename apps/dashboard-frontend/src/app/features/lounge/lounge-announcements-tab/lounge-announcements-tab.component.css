@@ -19,10 +19,21 @@
   padding: 0 1rem;
   border-radius: 10px;
   border: 1px solid rgba(192, 132, 252, 0.55);
-  background: linear-gradient(135deg, rgba(139, 92, 246, 0.35), rgba(236, 72, 153, 0.24));
+  background: linear-gradient(135deg, rgba(168, 85, 247, 0.35), rgba(236, 72, 153, 0.24));
   color: var(--text-main);
   font-weight: 600;
   cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.btn-ai:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 0 16px rgba(168, 85, 247, 0.35);
+}
+
+.btn-ai:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
 }
 
 .btn-ai .material-icons {
@@ -32,6 +43,8 @@
 .btn-ai:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
 }
 
 .lang-tab-bar {
@@ -39,7 +52,7 @@
   flex-wrap: wrap;
   gap: 0.45rem;
   padding-bottom: 0.25rem;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 1px solid var(--border-color);
 }
 
 .lang-tabpanel {
@@ -55,18 +68,31 @@
   min-height: 36px;
   padding: 0 0.7rem;
   border-radius: 9px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid var(--border-color);
   background: var(--bg-surface);
   color: var(--text-muted);
   font-size: 0.78rem;
   font-weight: 700;
   cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.lang-tab-btn:hover {
+  background: var(--bg-surface-hover);
+  border-color: var(--border-highlight);
+  color: var(--text-main);
 }
 
 .lang-tab-btn.active {
   border-color: var(--color-primary);
-  background: rgba(138, 43, 226, 0.22);
+  background: rgba(168, 85, 247, 0.22);
   color: var(--text-main);
+  box-shadow: 0 0 10px rgba(168, 85, 247, 0.18);
+}
+
+.lang-tab-btn:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
 }
 
 .lang-status-dot {
@@ -82,7 +108,7 @@
 }
 
 .lang-status-dot[data-state='INCOMPLETE'] {
-  background: #f59e0b;
+  background: var(--warning);
 }
 
 .lang-chip {
@@ -94,7 +120,7 @@
 }
 
 .lang-chip.source {
-  background: rgba(139, 92, 246, 0.3);
+  background: rgba(168, 85, 247, 0.3);
   color: #ddd6fe;
 }
 
@@ -129,7 +155,7 @@
 }
 
 .locale-pill.source {
-  background: rgba(139, 92, 246, 0.26);
+  background: rgba(168, 85, 247, 0.26);
   color: #ddd6fe;
 }
 
@@ -164,8 +190,8 @@
   min-height: 210px;
   padding: 0.85rem;
   border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: var(--bg-base);
+  border: 1px solid var(--border-color);
+  background: rgba(0, 0, 0, 0.25);
   color: var(--text-main);
   overflow-wrap: anywhere;
 }
