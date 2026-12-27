@@ -72,6 +72,8 @@ test.describe('Private Lounge CUJ 06: User-Sent Message Deletion with Tombstone 
     const firstUserRow = page.locator('.message-row.from-user').first();
     const targetDeleteBtn = firstUserRow.locator('.message-delete-btn');
     await expect(targetDeleteBtn).toBeVisible();
+    const targetMessageId = await targetDeleteBtn.getAttribute('data-delete-trigger-id');
+    expect(targetMessageId).toBeTruthy();
     await targetDeleteBtn.click();
 
     // Native alertdialog opens with preview and Cancel focused first.
@@ -89,6 +91,15 @@ test.describe('Private Lounge CUJ 06: User-Sent Message Deletion with Tombstone 
     await expect(firstUserRow).toContainText('Accidentally uploaded this image');
     await expect(page.locator('#topbar-turns-value')).toHaveText(/^\s*18\s+\S+/);
 
+    // Escape key dismisses alertdialog without deleting and restores focus to trigger button.
+    await targetDeleteBtn.click();
+    await expect(modal).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(modal).toBeHidden();
+    await expect(firstUserRow).toContainText('Accidentally uploaded this image');
+    await expect(page.locator('#topbar-turns-value')).toHaveText(/^\s*18\s+\S+/);
+    await expect(page.locator(`[data-delete-trigger-id="${targetMessageId}"]`)).toBeFocused();
+
     // Confirm deletion on older message with attachment.
     await targetDeleteBtn.click();
     await expect(modal).toBeVisible();
@@ -102,6 +113,7 @@ test.describe('Private Lounge CUJ 06: User-Sent Message Deletion with Tombstone 
     await deleteResPromise;
 
     await expect(modal).toBeHidden();
+    await expect(page.locator(`[data-tombstone-id="${targetMessageId}"]`)).toBeFocused();
     await expect(page.locator('#message-deleted-banner')).toBeVisible({ timeout: 5000 });
     await expect(firstUserRow.locator('.user-bubble.is-deleted')).toBeVisible();
     await expect(firstUserRow).not.toContainText('Accidentally uploaded this image');
