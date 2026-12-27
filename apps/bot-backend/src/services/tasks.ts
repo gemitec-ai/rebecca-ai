@@ -14,7 +14,34 @@ export interface CloudTasksConfig {
   readonly location: string;
   readonly queueName: string;
   readonly workerUrl?: string;
+  /**
+   * Single service account email or comma-separated OIDC caller allowlist.
+   * When comma-separated, the first non-empty email is used as the Cloud Tasks OIDC signer.
+   */
   readonly serviceAccountEmail?: string;
+}
+
+/**
+ * Extracts the primary (first non-empty) service account email from a single email
+ * or comma-separated `SERVICE_ACCOUNT_EMAIL` allowlist.
+ *
+ * `SERVICE_ACCOUNT_EMAIL` may contain multiple principals for inbound OIDC verification
+ * on `/batch/*` and `/worker/*`, whereas Google Cloud Tasks requires exactly one email
+ * address in `httpRequest.oidcToken.serviceAccountEmail`.
+ *
+ * @returns Trimmed primary service account email, or `undefined` when unset or blank.
+ */
+export function resolvePrimaryServiceAccountEmail(
+  rawServiceAccountEmail?: string,
+): string | undefined {
+  if (!rawServiceAccountEmail) {
+    return undefined;
+  }
+  const primary = rawServiceAccountEmail
+    .split(',')
+    .map((entry) => entry.trim())
+    .find((entry) => entry.length > 0);
+  return primary;
 }
 
 /**
@@ -62,6 +89,7 @@ export class CloudTasksService implements ITasksService {
 
     const cTasksClient = this.getClient();
     const parent = cTasksClient.queuePath(projectId, location, queueName);
+    const primaryServiceAccountEmail = resolvePrimaryServiceAccountEmail(serviceAccountEmail);
 
     const task: protos.google.cloud.tasks.v2.ITask = {
       httpRequest: {
@@ -72,7 +100,7 @@ export class CloudTasksService implements ITasksService {
         },
         body: Buffer.from(JSON.stringify(payload)).toString('base64'),
         oidcToken: {
-          ...(serviceAccountEmail ? { serviceAccountEmail } : {}),
+          ...(primaryServiceAccountEmail ? { serviceAccountEmail: primaryServiceAccountEmail } : {}),
           audience: workerUrl,
         },
       },

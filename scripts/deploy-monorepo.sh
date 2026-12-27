@@ -63,6 +63,7 @@ gcloud run deploy rebecca-ai-gal \
   --image="${BOT_IMAGE}" \
   --project="${PROJECT_ID}" \
   --region="${REGION}" \
+  --service-account="rebecca-bot-sa@${PROJECT_ID}.iam.gserviceaccount.com" \
   --memory=1Gi \
   --allow-unauthenticated \
   --quiet
@@ -79,6 +80,7 @@ gcloud run deploy rebecca-dashboard-bff \
   --image="${BFF_IMAGE}" \
   --project="${PROJECT_ID}" \
   --region="${REGION}" \
+  --service-account="rebecca-dashboard-sa@${PROJECT_ID}.iam.gserviceaccount.com" \
   --memory=1Gi \
   --allow-unauthenticated \
   --quiet
@@ -92,6 +94,7 @@ gcloud run deploy rebecca-lounge-bff \
   --image="${LOUNGE_IMAGE}" \
   --project="${PROJECT_ID}" \
   --region="${REGION}" \
+  --service-account="rebecca-lounge-sa@${PROJECT_ID}.iam.gserviceaccount.com" \
   --memory=1Gi \
   --allow-unauthenticated \
   --quiet
