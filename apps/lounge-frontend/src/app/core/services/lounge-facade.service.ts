@@ -3,6 +3,7 @@ import type {
   LoungeBillingProductDto,
   LoungeEuWithdrawalRequestDto,
   LoungeLanguage,
+  LoungeMessage,
   LoungePortalFlow,
   LoungeProductId,
   LoungeSubscriptionStatus,
@@ -99,6 +100,10 @@ export class LoungeFacadeService {
   public readonly messages = this.chatStore.messages;
   public readonly isLoadingOlderMessages = this.chatStore.isLoadingOlderMessages;
   public readonly isSendingMessage = this.chatStore.isSendingMessage;
+  public readonly deletingMessageId = this.chatStore.deletingMessageId;
+  public readonly pendingDeleteMessage = this.chatStore.pendingDeleteMessage;
+  public readonly deleteMessageError = this.chatStore.deleteMessageError;
+  public readonly messageDeletedNotice = this.chatStore.messageDeletedNotice;
   public readonly hasMoreMessages = this.chatStore.hasMoreMessages;
   public readonly oldestMessageCursor = this.chatStore.oldestMessageCursor;
   public readonly messagesTotalItems = this.chatStore.messagesTotalItems;
@@ -319,6 +324,26 @@ export class LoungeFacadeService {
   /** Dismisses any transient checkout/portal notice toast shown after billing redirects. */
   public dismissBillingBanner(): void {
     this.billingStore.dismissBillingBanner();
+  }
+
+  /** Opens confirmation modal for deleting an owned, persisted user message. */
+  public openDeleteMessageModal(message: LoungeMessage): void {
+    this.chatStore.openDeleteMessageModal(message);
+  }
+
+  /** Closes the delete-message confirmation modal when no deletion request is in flight. */
+  public closeDeleteMessageModal(): void {
+    this.chatStore.closeDeleteMessageModal();
+  }
+
+  /** Confirms and executes deletion of the currently staged user message. */
+  public confirmDeleteMessage(): Promise<boolean> {
+    return this.chatStore.confirmDeleteMessage();
+  }
+
+  /** Dismisses the polite message-deleted completion toast. */
+  public dismissMessageDeletedNotice(): void {
+    this.chatStore.dismissMessageDeletedNotice();
   }
 
   /** Dismisses any transient options-saved toast notice. */

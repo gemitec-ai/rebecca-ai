@@ -22,6 +22,10 @@ import { EntranceViewComponent } from './features/auth/entrance-view/entrance-vi
 import { ReconsentModalComponent } from './features/auth/reconsent-modal/reconsent-modal.component';
 import { BillingHubComponent } from './features/billing/billing-hub/billing-hub.component';
 import { ChatViewComponent } from './features/chat/chat-view/chat-view.component';
+import {
+  DeleteMessageModalComponent,
+  type DeleteMessageModalCloseEvent,
+} from './features/chat/delete-message-modal/delete-message-modal.component';
 import { GalleryLightboxModalComponent } from './features/gallery/gallery-lightbox-modal/gallery-lightbox-modal.component';
 import { GalleryViewComponent } from './features/gallery/gallery-view/gallery-view.component';
 import { DeleteAccountModalComponent } from './features/options/delete-account-modal/delete-account-modal.component';
@@ -65,6 +69,7 @@ const MAX_SET_TIMEOUT_DELAY_MS = 2_147_483_647;
     ReconsentModalComponent,
     BillingHubComponent,
     DeleteAccountModalComponent,
+    DeleteMessageModalComponent,
     GalleryLightboxModalComponent,
     LoungeGalleryImagePipe,
   ],
@@ -99,6 +104,8 @@ export class AppComponent {
   private readonly unlockToastRef = viewChild<ElementRef<HTMLButtonElement>>('unlockToastEl');
   private readonly billingToastRef = viewChild<ElementRef<HTMLDivElement>>('billingToastEl');
   private readonly optionsToastRef = viewChild<ElementRef<HTMLDivElement>>('optionsToastEl');
+  private readonly messageDeletedToastRef =
+    viewChild<ElementRef<HTMLDivElement>>('messageDeletedToastEl');
 
   public readonly errorToast = new LoungeToastTimerController({
     autoDismissMs: LOUNGE_ERROR_TOAST_DURATION_MS,
@@ -124,6 +131,12 @@ export class AppComponent {
     getElement: () => this.optionsToastRef()?.nativeElement,
     onDismiss: () => this.facade.dismissOptionsSavedNotice(),
   });
+  public readonly messageDeletedToast = new LoungeToastTimerController({
+    autoDismissMs: LOUNGE_OPTIONS_TOAST_DURATION_MS,
+    exitAnimationMs: LOUNGE_OPTIONS_TOAST_EXIT_MS,
+    getElement: () => this.messageDeletedToastRef()?.nativeElement,
+    onDismiss: () => this.facade.dismissMessageDeletedNotice(),
+  });
 
   public readonly isErrorToastClosing = this.errorToast.isClosing;
   public readonly isErrorToastPaused = this.errorToast.isPaused;
@@ -133,6 +146,8 @@ export class AppComponent {
   public readonly isBillingToastPaused = this.billingToast.isPaused;
   public readonly isOptionsToastClosing = this.optionsToast.isClosing;
   public readonly isOptionsToastPaused = this.optionsToast.isPaused;
+  public readonly isMessageDeletedToastClosing = this.messageDeletedToast.isClosing;
+  public readonly isMessageDeletedToastPaused = this.messageDeletedToast.isPaused;
 
   public readonly formattedVersion = computed(() => {
     const raw = this.facade.appVersion().trim();
@@ -174,6 +189,7 @@ export class AppComponent {
     viewChild<ElementRef<HTMLButtonElement>>('hamburgerButton');
   private readonly reconsentModalRef = viewChild<ReconsentModalComponent>('reconsentModal');
   private readonly optionsViewRef = viewChild<OptionsViewComponent>('optionsView');
+  private readonly chatViewRef = viewChild<ChatViewComponent>('chatView');
 
   private lastLightboxTriggerEl: HTMLElement | null = null;
   private wasSidebarOpen = false;
@@ -186,6 +202,7 @@ export class AppComponent {
       this.unlockToast.clearTimers();
       this.billingToast.clearTimers();
       this.optionsToast.clearTimers();
+      this.messageDeletedToast.clearTimers();
       this.clearDailyResetTimer();
     });
 
@@ -268,6 +285,13 @@ export class AppComponent {
       this.optionsToast,
       (savedMsg) => savedMsg,
     );
+
+    // Omit redundant ariaNotify because #chat-message-stream (aria-live="polite") already reflects tombstones.
+    this.bindToastEffect(
+      () => (this.isAuthenticatedShell() ? this.facade.messageDeletedNotice() : null),
+      this.messageDeletedToast,
+      () => null,
+    );
   }
 
   /**
@@ -299,6 +323,7 @@ export class AppComponent {
   public onDocumentKeydown(event: KeyboardEvent): void {
     if (
       this.facade.deleteAccountStep() > 0 ||
+      this.facade.pendingDeleteMessage() !== null ||
       this.facade.isReconsentRequired() ||
       this.facade.selectedCheckoutProduct() !== null ||
       this.selectedImageUrl() !== null
@@ -375,6 +400,11 @@ export class AppComponent {
     }
   }
 
+  /** Restores keyboard focus to the delete trigger on cancel or the tombstone bubble on confirmed deletion. */
+  public onDeleteMessageModalClosed(event: DeleteMessageModalCloseEvent): void {
+    this.chatViewRef()?.restoreFocusAfterDeleteModal(event);
+  }
+
   /** Navigates directly to the unlocked Lounge illustration gallery from the celebration toast. */
   public openGalleryFromUnlockToast(): void {
     this.unlockToast.dismissNow();
@@ -391,7 +421,7 @@ export class AppComponent {
   private bindToastEffect<T>(
     source: () => T | null | undefined,
     controller: LoungeToastTimerController,
-    getAnnouncement: (value: T) => string,
+    getAnnouncement: (value: T) => string | null,
   ): void {
     effect(() => {
       const value = source();
@@ -404,8 +434,11 @@ export class AppComponent {
       afterNextRender(
         () => {
           controller.showPopover();
-          const doc = document as Document & { ariaNotify?: (text: string) => void };
-          doc.ariaNotify?.(getAnnouncement(value));
+          const announcement = getAnnouncement(value);
+          if (announcement) {
+            const doc = document as Document & { ariaNotify?: (text: string) => void };
+            doc.ariaNotify?.(announcement);
+          }
         },
         { injector: this.injector },
       );

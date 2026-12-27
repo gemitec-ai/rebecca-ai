@@ -186,6 +186,52 @@
 
 .message-row.from-user {
   justify-content: flex-end;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.message-delete-btn {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  opacity: 0.42;
+  transition: opacity 0.16s ease, color 0.16s ease, background-color 0.16s ease,
+    border-color 0.16s ease;
+}
+
+.message-delete-btn .material-icons {
+  font-size: 18px;
+}
+
+.message-row.from-user:hover .message-delete-btn:not(:disabled),
+.message-row.from-user:focus-within .message-delete-btn:not(:disabled),
+.message-delete-btn:focus-visible {
+  opacity: 1;
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.12);
+  border-color: rgba(239, 68, 68, 0.32);
+}
+
+.message-delete-btn:disabled {
+  opacity: 0.24;
+  cursor: not-allowed;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .message-delete-btn {
+    opacity: 0.78;
+    color: var(--text-secondary);
+  }
 }
 
 .ai-chat-avatar {
@@ -333,6 +379,32 @@
   border-radius: 16px 2px 16px 16px;
   border: 1px solid rgba(167, 139, 250, 0.38);
   background: linear-gradient(135deg, rgba(139, 92, 246, 0.34), rgba(109, 40, 217, 0.38));
+}
+
+.user-bubble.is-deleted {
+  background: rgba(20, 23, 34, 0.52);
+  border: 1px dashed rgba(148, 163, 184, 0.32);
+}
+
+.deleted-message-text {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.875rem;
+  font-style: italic;
+  line-height: 1.5;
+  color: var(--text-muted);
+  overflow-wrap: break-word;
+}
+
+.deleted-message-icon {
+  font-size: 1rem;
+  flex-shrink: 0;
+}
+
+.user-bubble.is-deleted .message-time {
+  color: var(--text-muted);
 }
 
 .message-meta {
@@ -552,6 +624,10 @@
 
   .from-assistant .message-bubble {
     max-width: calc(100% - 54px);
+  }
+
+  .from-user .message-bubble {
+    max-width: calc(100% - 52px);
   }
 
   .composer-bar {

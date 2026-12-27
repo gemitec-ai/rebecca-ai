@@ -280,4 +280,20 @@ export interface LoungeLocaleCopy {
   readonly errorAttachmentCorrupt: string;
   readonly errorAttachmentDimensionsExceeded: string;
   readonly errorAttachmentNotFound: string;
+  readonly deleteMessageAction: string;
+  readonly deleteMessageAriaTemplate: string;
+  readonly deleteMessageAttachmentLabel: string;
+  readonly deletedMessagePlaceholder: string;
+  readonly deleteMessageModalTitle: string;
+  readonly deleteMessageModalNotice1: string;
+  readonly deleteMessageModalNotice2: string;
+  readonly deleteMessageModalNotice3: string;
+  readonly deleteMessageConfirmBtn: string;
+  readonly deleteMessageCancelBtn: string;
+  readonly deleteMessageSuccessToast: string;
+  readonly errorMessageNotFound: string;
+  readonly errorMessageDeleteForbidden: string;
+  readonly errorTurnInProgress: string;
+  readonly errorAccountSuspended: string;
+  readonly errorAccountDeleting: string;
 }

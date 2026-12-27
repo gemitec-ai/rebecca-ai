@@ -1,4 +1,5 @@
 import type {
+  LoungeMessage,
   LoungeMessageListResponseDto,
   LoungePaginationQueryDto,
   LoungeSendMessageRequestDto,
@@ -23,4 +24,7 @@ export abstract class LoungeSessionPort {
     request: LoungeSendMessageRequestDto,
     attachmentFile?: File,
   ): Promise<LoungeSendMessageResponseDto>;
+
+  /** Deletes an owned `USER` message and returns its persisted content-free tombstone DTO. */
+  public abstract deleteMessage(messageId: string): Promise<LoungeMessage>;
 }

@@ -258,6 +258,16 @@ export class LoungeShellStore {
         return this.t('errorAttachmentDimensionsExceeded');
       case 'ATTACHMENT_NOT_FOUND':
         return this.t('errorAttachmentNotFound');
+      case 'MESSAGE_NOT_FOUND':
+        return this.t('errorMessageNotFound');
+      case 'MESSAGE_DELETE_FORBIDDEN':
+        return this.t('errorMessageDeleteForbidden');
+      case 'TURN_IN_PROGRESS':
+        return this.t('errorTurnInProgress');
+      case 'ACCOUNT_SUSPENDED':
+        return this.t('errorAccountSuspended');
+      case 'ACCOUNT_DELETING':
+        return this.t('errorAccountDeleting');
       default:
         break;
     }
