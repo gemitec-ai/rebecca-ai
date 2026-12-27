@@ -44,7 +44,7 @@
           type="button"
           class="announcement-close-btn"
           [disabled]="facade.isMarkingAnnouncementRead()"
-          [attr.aria-label]="facade.t('announcementCloseAria')"
+          [attr.aria-label]="item.isRead ? facade.t('announcementCloseBtn') : facade.t('announcementCloseAria')"
           (click)="facade.closeAnnouncementModal()"
         >
           <span class="material-icons" aria-hidden="true">close</span>
@@ -89,17 +89,27 @@
         }
 
         <div class="announcement-action-group">
-          <button
-            id="btn-announcement-read-later"
-            type="button"
-            class="announcement-secondary-btn"
-            [disabled]="facade.isMarkingAnnouncementRead()"
-            (click)="facade.closeAnnouncementModal()"
-          >
-            {{ item.isRead ? facade.t('announcementCloseAria') : facade.t('announcementReadLaterBtn') }}
-          </button>
+          @if (item.isRead) {
+            <button
+              id="btn-announcement-close"
+              type="button"
+              class="announcement-secondary-btn"
+              [disabled]="facade.isMarkingAnnouncementRead()"
+              (click)="facade.closeAnnouncementModal()"
+            >
+              {{ facade.t('announcementCloseBtn') }}
+            </button>
+          } @else {
+            <button
+              id="btn-announcement-read-later"
+              type="button"
+              class="announcement-secondary-btn"
+              [disabled]="facade.isMarkingAnnouncementRead()"
+              (click)="facade.closeAnnouncementModal()"
+            >
+              {{ facade.t('announcementReadLaterBtn') }}
+            </button>
 
-          @if (!item.isRead) {
             <button
               id="btn-announcement-mark-read"
               type="button"
