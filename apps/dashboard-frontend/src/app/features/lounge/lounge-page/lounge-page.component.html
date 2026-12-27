@@ -1,0 +1,657 @@
+<div class="lounge-admin-page">
+  <header class="page-header glass-panel">
+    <h1 class="page-heading">
+      <span class="material-icons">forum</span>
+      <span>{{ 'lounge.page_title' | translate }}</span>
+    </h1>
+
+    <div class="tab-bar" role="tablist">
+      <button
+        id="lounge-tab-accounts"
+        type="button"
+        role="tab"
+        class="tab-btn"
+        [class.active]="activeTab() === 'ACCOUNTS'"
+        [attr.aria-selected]="activeTab() === 'ACCOUNTS'"
+        (click)="switchTab('ACCOUNTS')"
+      >
+        <span class="material-icons">manage_accounts</span>
+        <span>{{ 'lounge.tab_accounts' | translate }}</span>
+      </button>
+
+      <button
+        id="lounge-tab-announcements"
+        type="button"
+        role="tab"
+        class="tab-btn"
+        [class.active]="activeTab() === 'ANNOUNCEMENTS'"
+        [attr.aria-selected]="activeTab() === 'ANNOUNCEMENTS'"
+        (click)="switchTab('ANNOUNCEMENTS')"
+      >
+        <span class="material-icons">campaign</span>
+        <span>{{ 'lounge.tab_announcements' | translate }}</span>
+      </button>
+    </div>
+  </header>
+
+  @if (activeTab() === 'ACCOUNTS') {
+    <section class="glass-panel section-card">
+      <div class="filters-row">
+        <div class="status-pills" role="group">
+          @for (status of statusFilters; track status) {
+            <button
+              [id]="'lounge-status-pill-' + status.toLowerCase()"
+              type="button"
+              class="filter-pill"
+              [class.active]="statusFilter() === status"
+              (click)="setStatusFilter(status)"
+            >
+              {{ ('lounge.filter_' + status.toLowerCase()) | translate }}
+            </button>
+          }
+        </div>
+
+        <app-dropdown
+          [options]="tierOptions"
+          [selectedOption]="tierFilter()"
+          icon="workspace_premium"
+          (selectionChange)="onTierFilterChange($event)"
+        />
+
+        <div class="search-box">
+          <span class="material-icons search-icon">search</span>
+          <input
+            id="lounge-user-search"
+            type="text"
+            class="search-input"
+            [ngModel]="searchInput()"
+            [placeholder]="'lounge.search_placeholder' | translate"
+            (ngModelChange)="onSearchChange($event)"
+          />
+          @if (searchInput()) {
+            <button type="button" class="clear-btn" (click)="clearSearch()">
+              {{ 'lounge.search_clear' | translate }}
+            </button>
+          }
+        </div>
+      </div>
+
+      @if (searchTruncated()) {
+        <div class="notice-banner warning" role="status">
+          <span class="material-icons">info_outline</span>
+          <span>{{ 'lounge.search_truncated_notice' | translate }}</span>
+        </div>
+      }
+
+      @if (usersLoading()) {
+        <div class="state-box" role="status">
+          <span class="material-icons spin-icon">autorenew</span>
+        </div>
+      } @else if (usersError()) {
+        <div class="state-box error" role="alert">
+          {{ 'lounge.load_users_error' | translate }}
+        </div>
+      } @else if (users().length === 0) {
+        <div class="state-box">
+          {{ 'lounge.empty_users' | translate }}
+        </div>
+      } @else {
+        <div class="table-wrap">
+          <table class="lounge-table">
+            <thead>
+              <tr>
+                <th>{{ 'lounge.col_account' | translate }}</th>
+                <th>{{ 'lounge.col_status' | translate }}</th>
+                <th>{{ 'lounge.col_plan' | translate }}</th>
+                <th>{{ 'lounge.col_turns' | translate }}</th>
+                <th>{{ 'lounge.col_gallery' | translate }}</th>
+                <th>{{ 'lounge.col_last_login' | translate }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (row of users(); track row.uid) {
+                <tr
+                  class="clickable-row"
+                  tabindex="0"
+                  role="button"
+                  (click)="openUserDrawer(row)"
+                  (keydown.enter)="openUserDrawer(row)"
+                  (keydown.space)="$event.preventDefault(); openUserDrawer(row)"
+                >
+                  <td [attr.data-label]="'lounge.col_account' | translate">
+                    <div class="account-cell">
+                      <strong>{{ row.displayName }}</strong>
+                      <span class="muted">{{ row.xHandle }}</span>
+                    </div>
+                  </td>
+                  <td [attr.data-label]="'lounge.col_status' | translate">
+                    <span class="status-badge" [attr.data-status]="row.status">
+                      <span class="material-icons">
+                        {{
+                          row.status === 'ACTIVE'
+                            ? 'check_circle'
+                            : row.status === 'SUSPENDED'
+                              ? 'block'
+                              : 'delete_outline'
+                        }}
+                      </span>
+                      <span>{{ row.status }}</span>
+                    </span>
+                  </td>
+                  <td [attr.data-label]="'lounge.col_plan' | translate">
+                    <div class="stack-cell">
+                      <span>{{ row.tier }}</span>
+                      <span class="muted">{{ row.subscriptionStatus }}</span>
+                    </div>
+                  </td>
+                  <td [attr.data-label]="'lounge.col_turns' | translate">
+                    <div class="stack-cell">
+                      <strong>{{ row.remainingChatTurns }}</strong>
+                      <span class="muted">
+                        {{ row.dailyRemainingTurns }} / {{ row.purchasedRemainingTurns }}
+                      </span>
+                    </div>
+                  </td>
+                  <td [attr.data-label]="'lounge.col_gallery' | translate">
+                    {{ row.unlockedGalleryCount }}
+                  </td>
+                  <td [attr.data-label]="'lounge.col_last_login' | translate">
+                    <div class="last-login-cell">
+                      <span>{{ formatDate(row.lastLoginAt) }}</span>
+                      <span class="material-icons muted">chevron_right</span>
+                    </div>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+
+        <app-pagination
+          [currentPage]="usersPage()"
+          [totalPages]="usersTotalPages()"
+          [totalItems]="usersTotalItems()"
+          [itemsLabel]="'lounge.pagination_users' | translate"
+          [isLoading]="usersLoading()"
+          (pageChange)="loadUsers($event)"
+        />
+      }
+    </section>
+  } @else {
+    <section class="glass-panel section-card">
+      <h2 class="section-title">
+        {{
+          (editingAnnId() ? 'lounge.ann_edit_title' : 'lounge.ann_new_title') | translate
+        }}
+      </h2>
+
+      <div class="notice-banner info">
+        <span class="material-icons">gavel</span>
+        <span>{{ 'lounge.ann_guidance' | translate }}</span>
+      </div>
+
+      <div class="ann-form-grid">
+        <div class="form-field span-2">
+          <label for="ann-title-input">
+            {{ 'lounge.ann_title_label' | translate }}
+            <span class="muted">({{ annTitle().length }}/{{ maxAnnTitleLength }})</span>
+          </label>
+          <input
+            id="ann-title-input"
+            type="text"
+            class="text-input"
+            [attr.maxlength]="maxAnnTitleLength"
+            [ngModel]="annTitle()"
+            (ngModelChange)="annTitle.set($event)"
+          />
+        </div>
+
+        <div class="form-field">
+          <span class="field-label">{{ 'lounge.ann_severity_label' | translate }}</span>
+          <app-dropdown
+            [options]="severityOptions"
+            [selectedOption]="annSeverity()"
+            icon="campaign"
+            (selectionChange)="onSeverityChange($event)"
+          />
+        </div>
+
+        <div class="form-field">
+          <span class="field-label">{{ 'lounge.ann_locale_label' | translate }}</span>
+          <app-dropdown
+            [options]="localeOptions"
+            [selectedOption]="annLocale()"
+            icon="language"
+            (selectionChange)="onLocaleChange($event)"
+          />
+        </div>
+      </div>
+
+      <div class="editor-mode-toggle">
+        <button
+          type="button"
+          class="filter-pill"
+          [class.active]="editorMode() === 'EDIT'"
+          (click)="editorMode.set('EDIT')"
+        >
+          {{ 'lounge.ann_tab_edit' | translate }}
+        </button>
+        <button
+          type="button"
+          class="filter-pill"
+          [class.active]="editorMode() === 'PREVIEW'"
+          (click)="editorMode.set('PREVIEW')"
+        >
+          {{ 'lounge.ann_tab_preview' | translate }}
+        </button>
+      </div>
+
+      <div class="markdown-split" [attr.data-mode]="editorMode()">
+        <div class="editor-pane">
+          <label for="ann-body-input" class="field-label">
+            {{ 'lounge.ann_body_label' | translate }}
+            <span class="muted">({{ annContent().length }}/{{ maxAnnContentLength }})</span>
+          </label>
+          <textarea
+            id="ann-body-input"
+            rows="10"
+            class="textarea-input"
+            [attr.maxlength]="maxAnnContentLength"
+            [ngModel]="annContent()"
+            (ngModelChange)="annContent.set($event)"
+          ></textarea>
+        </div>
+
+        <div class="preview-pane">
+          <span class="field-label">{{ 'lounge.ann_tab_preview' | translate }}</span>
+          <div
+            id="ann-live-preview"
+            class="markdown-preview"
+            [attr.lang]="annLocale() === 'bilingual' ? null : annLocale()"
+            [innerHTML]="annContent() | announcementMarkdown"
+          ></div>
+        </div>
+      </div>
+
+      <div class="form-actions">
+        @if (editingAnnId()) {
+          <button type="button" class="btn-secondary" (click)="resetAnnouncementForm()">
+            {{ 'lounge.ann_cancel_edit' | translate }}
+          </button>
+        }
+        <button
+          id="btn-save-announcement"
+          type="button"
+          class="btn-primary"
+          [disabled]="!canSaveAnnouncement()"
+          (click)="saveAnnouncement()"
+        >
+          @if (isSavingAnn()) {
+            <span class="material-icons spin-icon">autorenew</span>
+          }
+          <span>
+            {{
+              (editingAnnId() ? 'lounge.ann_update_btn' : 'lounge.ann_save_btn') | translate
+            }}
+          </span>
+        </button>
+      </div>
+    </section>
+
+    <section class="glass-panel section-card">
+      @if (annLoading()) {
+        <div class="state-box" role="status">
+          <span class="material-icons spin-icon">autorenew</span>
+        </div>
+      } @else if (annError()) {
+        <div class="state-box error" role="alert">
+          {{ 'lounge.ann_load_error' | translate }}
+        </div>
+      } @else if (announcements().length === 0) {
+        <div class="state-box">{{ 'lounge.ann_empty' | translate }}</div>
+      } @else {
+        <div class="table-wrap">
+          <table class="lounge-table">
+            <thead>
+              <tr>
+                <th>{{ 'lounge.ann_title_label' | translate }}</th>
+                <th>{{ 'lounge.ann_severity_label' | translate }}</th>
+                <th>{{ 'lounge.ann_locale_label' | translate }}</th>
+                <th>{{ 'lounge.ann_col_published' | translate }}</th>
+                <th>{{ 'lounge.ann_col_actions' | translate }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (item of announcements(); track item.id) {
+                <tr>
+                  <td>
+                    <strong>{{ item.title }}</strong>
+                  </td>
+                  <td>
+                    <span class="status-badge" [attr.data-severity]="item.severity">
+                      {{ item.severity }}
+                    </span>
+                  </td>
+                  <td>{{ item.contentLocale }}</td>
+                  <td>{{ formatDate(item.publishedAt) }}</td>
+                  <td>
+                    <div class="row-actions">
+                      <button
+                        type="button"
+                        class="btn-secondary small"
+                        (click)="startEditAnnouncement(item)"
+                      >
+                        {{ 'lounge.ann_edit_btn' | translate }}
+                      </button>
+                      <button
+                        type="button"
+                        class="btn-danger small"
+                        (click)="requestDeleteAnnouncement(item)"
+                      >
+                        {{ 'lounge.ann_delete_btn' | translate }}
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+
+        <app-pagination
+          [currentPage]="annPage()"
+          [totalPages]="annTotalPages()"
+          [totalItems]="annTotalItems()"
+          [itemsLabel]="'lounge.pagination_announcements' | translate"
+          [isLoading]="annLoading()"
+          (pageChange)="loadAnnouncements($event)"
+        />
+      }
+    </section>
+  }
+
+  <app-right-drawer
+    [isOpen]="isDrawerOpen()"
+    [title]="'lounge.drawer_title' | translate"
+    icon="manage_accounts"
+    (closeDrawer)="closeUserDrawer()"
+  >
+    @if (isLoadingDetail()) {
+      <div class="state-box"><span class="material-icons spin-icon">autorenew</span></div>
+    } @else if (selectedUser(); as detail) {
+      <div class="drawer-content">
+        <div class="detail-header">
+          <strong>{{ detail.displayName }}</strong>
+          <span class="muted">{{ detail.xHandle }} · {{ detail.uid }}</span>
+          <span class="status-badge" [attr.data-status]="detail.status">{{ detail.status }}</span>
+        </div>
+
+        <div class="detail-section">
+          <h3>{{ 'lounge.col_plan' | translate }}</h3>
+          <p>{{ detail.tier }} · {{ detail.subscriptionStatus }} ({{ 'lounge.detail_cancel_at_end' | translate }}: {{ detail.cancelAtPeriodEnd }})</p>
+          <p>
+            {{ 'lounge.col_turns' | translate }}: <strong>{{ detail.remainingChatTurns }}</strong>
+            ({{ detail.dailyRemainingTurns }}/{{ detail.dailyTurnQuota }} {{ 'lounge.detail_daily_unit' | translate }},
+            {{ detail.purchasedRemainingTurns }} {{ 'lounge.detail_tickets_unit' | translate }})
+          </p>
+          <p>{{ 'lounge.col_gallery' | translate }}: {{ detail.unlockedGalleryCount }}</p>
+        </div>
+
+        @if (detail.status === 'SUSPENDED') {
+          <div class="detail-section audit-box">
+            <h3>{{ 'lounge.drawer_suspension_audit' | translate }}</h3>
+            <p>{{ 'lounge.drawer_suspended_at' | translate }}: {{ formatDate(detail.suspendedAt) }}</p>
+            <p>{{ 'lounge.drawer_suspended_by' | translate }}: {{ detail.suspendedBy ?? '—' }}</p>
+            <p>{{ 'lounge.drawer_category' | translate }}: {{ detail.suspensionCategory ?? '—' }}</p>
+            <p>{{ 'lounge.drawer_source' | translate }}: {{ detail.suspensionSource ?? '—' }}</p>
+            <p>{{ 'lounge.drawer_reason' | translate }}: {{ detail.suspensionReason ?? '—' }}</p>
+            <p>{{ 'lounge.drawer_hold_until' | translate }}: {{ formatDate(detail.deletionHoldUntil) }}</p>
+          </div>
+        }
+
+        <div class="detail-section">
+          <h3>{{ 'lounge.drawer_credit_lots' | translate }}</h3>
+          @if (detail.activeLots.length === 0) {
+            <p class="muted">{{ 'lounge.drawer_no_lots' | translate }}</p>
+          } @else {
+            @for (lot of detail.activeLots; track lot.id) {
+              <div class="lot-item">
+                <span>{{ lot.productId }} ({{ lot.status }})</span>
+                <strong>{{ lot.remainingTurns }} / {{ lot.initialTurns }}</strong>
+                <span class="muted">{{ formatDate(lot.expiresAt) }}</span>
+              </div>
+            }
+          }
+        </div>
+
+        <div class="detail-section">
+          <h3>{{ 'lounge.drawer_historical_lots' | translate }}</h3>
+          @if (detail.historicalLots.length === 0) {
+            <p class="muted">{{ 'lounge.drawer_no_lots' | translate }}</p>
+          } @else {
+            @for (lot of detail.historicalLots; track lot.id) {
+              <div class="lot-item">
+                <span>{{ lot.productId }} ({{ lot.status }})</span>
+                <span>{{ lot.remainingTurns }} / {{ lot.initialTurns }}</span>
+                <span class="muted">{{ formatDate(lot.expiresAt) }}</span>
+              </div>
+            }
+          }
+        </div>
+
+        <div class="drawer-actions">
+          @if (detail.status === 'DELETING') {
+            <p class="muted">{{ 'lounge.deleting_disabled_note' | translate }}</p>
+          } @else if (detail.status === 'SUSPENDED') {
+            <button
+              id="btn-open-unsuspend-modal"
+              type="button"
+              class="btn-primary"
+              [disabled]="isMutatingAccount()"
+              (click)="openUnsuspendModal()"
+            >
+              {{ 'lounge.btn_unsuspend' | translate }}
+            </button>
+          } @else {
+            <button
+              id="btn-open-suspend-modal"
+              type="button"
+              class="btn-danger"
+              [disabled]="isMutatingAccount()"
+              (click)="openSuspendModal()"
+            >
+              {{ 'lounge.btn_suspend' | translate }}
+            </button>
+          }
+        </div>
+      </div>
+    }
+  </app-right-drawer>
+
+  @if (isSuspendModalOpen() && selectedUser(); as user) {
+    <div class="modal-backdrop" (click)="isSuspendModalOpen.set(false)">
+      <div
+        class="modal-card glass-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="suspend-modal-heading"
+        (click)="$event.stopPropagation()"
+      >
+        <h2 id="suspend-modal-heading">{{ 'lounge.suspend_modal_title' | translate }}</h2>
+        <p class="muted">{{ user.displayName }} ({{ user.xHandle }})</p>
+
+        @if (user.tier === 'STANDARD' && (user.subscriptionStatus === 'ACTIVE' || user.subscriptionStatus === 'PAST_DUE')) {
+          <div class="notice-banner warning">
+            <span class="material-icons">warning_amber</span>
+            <span>{{ 'lounge.suspend_active_sub_warning' | translate }}</span>
+          </div>
+        }
+
+        <div class="form-field">
+          <span class="field-label">{{ 'lounge.suspend_category_label' | translate }}</span>
+          <app-dropdown
+            [options]="suspensionCategoryOptions"
+            [selectedOption]="suspendCategory()"
+            icon="gavel"
+            (selectionChange)="onSuspendCategoryChange($event)"
+          />
+        </div>
+
+        <div class="form-field">
+          <span class="field-label">{{ 'lounge.suspend_action_label' | translate }}</span>
+          <div class="radio-group">
+            <label class="radio-option">
+              <input
+                type="radio"
+                name="suspendAction"
+                [checked]="suspendAction() === 'cancel_at_period_end'"
+                (change)="suspendAction.set('cancel_at_period_end')"
+              />
+              <span>{{ 'lounge.suspend_action_period_end' | translate }}</span>
+            </label>
+            <label class="radio-option">
+              <input
+                type="radio"
+                name="suspendAction"
+                [checked]="suspendAction() === 'cancel_immediately'"
+                (change)="suspendAction.set('cancel_immediately')"
+              />
+              <span>{{ 'lounge.suspend_action_immediately' | translate }}</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="form-field">
+          <label for="suspend-reason-input">
+            {{ 'lounge.suspend_reason_label' | translate }}
+            <span class="muted">({{ suspendReason().length }}/{{ maxReasonLength }})</span>
+          </label>
+          <textarea
+            id="suspend-reason-input"
+            rows="3"
+            class="textarea-input"
+            [attr.maxlength]="maxReasonLength"
+            [ngModel]="suspendReason()"
+            (ngModelChange)="suspendReason.set($event)"
+          ></textarea>
+          <span class="warning-hint">{{ 'lounge.suspend_reason_warning' | translate }}</span>
+        </div>
+
+        <div class="modal-actions">
+          <button
+            type="button"
+            class="btn-secondary"
+            [disabled]="isMutatingAccount()"
+            (click)="isSuspendModalOpen.set(false)"
+          >
+            {{ 'lounge.btn_cancel' | translate }}
+          </button>
+          <button
+            id="btn-confirm-suspend"
+            type="button"
+            class="btn-danger"
+            [disabled]="isMutatingAccount()"
+            (click)="confirmSuspend()"
+          >
+            @if (isMutatingAccount()) {
+              <span class="material-icons spin-icon">autorenew</span>
+            }
+            <span>{{ 'lounge.btn_suspend' | translate }}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  }
+
+  @if (isUnsuspendModalOpen() && selectedUser(); as user) {
+    <div class="modal-backdrop" (click)="isUnsuspendModalOpen.set(false)">
+      <div
+        class="modal-card glass-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="unsuspend-modal-heading"
+        (click)="$event.stopPropagation()"
+      >
+        <h2 id="unsuspend-modal-heading">{{ 'lounge.unsuspend_modal_title' | translate }}</h2>
+        <p class="muted">{{ user.displayName }} ({{ user.xHandle }})</p>
+        <div class="notice-banner info">
+          <span class="material-icons">info_outline</span>
+          <span>{{ 'lounge.unsuspend_no_extend_note' | translate }}</span>
+        </div>
+
+        @if (user.suspensionSource === 'STRIPE_DISPUTE') {
+          <label class="checkbox-row">
+            <input
+              id="unsuspend-dispute-override"
+              type="checkbox"
+              [checked]="confirmDisputeOverride()"
+              (change)="onDisputeOverrideChange($event)"
+            />
+            <span>{{ 'lounge.unsuspend_dispute_checkbox' | translate }}</span>
+          </label>
+        }
+
+        <div class="modal-actions">
+          <button
+            type="button"
+            class="btn-secondary"
+            [disabled]="isMutatingAccount()"
+            (click)="isUnsuspendModalOpen.set(false)"
+          >
+            {{ 'lounge.btn_cancel' | translate }}
+          </button>
+          <button
+            id="btn-confirm-unsuspend"
+            type="button"
+            class="btn-primary"
+            [disabled]="!canConfirmUnsuspend()"
+            (click)="confirmUnsuspend()"
+          >
+            @if (isMutatingAccount()) {
+              <span class="material-icons spin-icon">autorenew</span>
+            }
+            <span>{{ 'lounge.btn_unsuspend' | translate }}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  }
+
+  @if (pendingDeleteAnn(); as target) {
+    <div class="modal-backdrop" (click)="cancelDeleteAnnouncement()">
+      <div
+        class="modal-card glass-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="delete-ann-modal-heading"
+        (click)="$event.stopPropagation()"
+      >
+        <h2 id="delete-ann-modal-heading">{{ 'lounge.ann_delete_modal_title' | translate }}</h2>
+        <p><strong>{{ target.title }}</strong></p>
+        <p class="muted">{{ 'lounge.ann_delete_modal_body' | translate }}</p>
+        <div class="modal-actions">
+          <button
+            type="button"
+            class="btn-secondary"
+            [disabled]="isDeletingAnn()"
+            (click)="cancelDeleteAnnouncement()"
+          >
+            {{ 'lounge.btn_cancel' | translate }}
+          </button>
+          <button
+            id="btn-confirm-delete-announcement"
+            type="button"
+            class="btn-danger"
+            [disabled]="isDeletingAnn()"
+            (click)="confirmDeleteAnnouncement()"
+          >
+            @if (isDeletingAnn()) {
+              <span class="material-icons spin-icon">autorenew</span>
+            }
+            <span>{{ 'lounge.ann_delete_btn' | translate }}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  }
+</div>

@@ -1,0 +1,64 @@
+import { InjectionToken } from '@angular/core';
+import type {
+  LoungeAdminAnnouncementItemDto,
+  LoungeAdminAnnouncementListResponseDto,
+  LoungeAdminSuspendRequestDto,
+  LoungeAdminUnsuspendRequestDto,
+  LoungeAdminUserDetailDto,
+  LoungeAdminUserListResponseDto,
+  LoungeAdminUserStatusFilter,
+  LoungeAdminUserTierFilter,
+  LoungeCreateAnnouncementRequestDto,
+  LoungeUpdateAnnouncementRequestDto,
+} from '@rebecca/types';
+
+/** Query parameters accepted by `LoungeAdminRepository.listUsers`. */
+export interface LoungeAdminUserQuery {
+  readonly page: number;
+  readonly limit: number;
+  readonly status: LoungeAdminUserStatusFilter;
+  readonly tier: LoungeAdminUserTierFilter;
+  readonly search?: string;
+}
+
+/**
+ * Hexagonal port defining Admin Dashboard data-access operations for
+ * Private Lounge account management (#611) and announcements (#612).
+ */
+export interface LoungeAdminRepository {
+  /** Lists paginated privacy-minimized Private Lounge user summaries. */
+  listUsers(query: LoungeAdminUserQuery): Promise<LoungeAdminUserListResponseDto>;
+  /** Loads detailed account state, sanitized credit lots, and suspension audit metadata. */
+  getUserDetail(uid: string): Promise<LoungeAdminUserDetailDto>;
+  /** Suspends a Private Lounge account via fail-closed OIDC delegation. */
+  suspendUser(
+    uid: string,
+    payload: LoungeAdminSuspendRequestDto,
+  ): Promise<LoungeAdminUserDetailDto>;
+  /** Unsuspends a Private Lounge account without extending credit lot expiries. */
+  unsuspendUser(
+    uid: string,
+    payload: LoungeAdminUnsuspendRequestDto,
+  ): Promise<LoungeAdminUserDetailDto>;
+  /** Lists paginated Private Lounge announcements for administrators. */
+  listAnnouncements(
+    page: number,
+    limit: number,
+  ): Promise<LoungeAdminAnnouncementListResponseDto>;
+  /** Creates a new Private Lounge announcement. */
+  createAnnouncement(
+    payload: LoungeCreateAnnouncementRequestDto,
+  ): Promise<LoungeAdminAnnouncementItemDto>;
+  /** Updates an existing announcement while preserving existing read receipts. */
+  updateAnnouncement(
+    id: string,
+    payload: LoungeUpdateAnnouncementRequestDto,
+  ): Promise<LoungeAdminAnnouncementItemDto>;
+  /** Deletes an announcement and triggers orphan read-receipt cleanup. */
+  deleteAnnouncement(id: string): Promise<void>;
+}
+
+/** Angular DI token binding `LoungeAdminRepository` to its HTTP adapter. */
+export const LOUNGE_ADMIN_REPOSITORY = new InjectionToken<LoungeAdminRepository>(
+  'LOUNGE_ADMIN_REPOSITORY',
+);

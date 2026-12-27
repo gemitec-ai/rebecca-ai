@@ -1,0 +1,94 @@
+import { TestBed } from '@angular/core/testing';
+import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing';
+import { provideZonelessChangeDetection } from '@angular/core';
+import { environment } from '../../../environments/environment';
+import { HttpLoungeAdminRepository } from './http-lounge-admin.repository';
+
+describe('HttpLoungeAdminRepository', () => {
+  let repo: HttpLoungeAdminRepository;
+  let httpMock: HttpTestingController;
+  const baseUrl = `${environment.apiUrl}/lounge`;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      imports: [HttpClientTestingModule],
+      providers: [provideZonelessChangeDetection(), HttpLoungeAdminRepository],
+    });
+    repo = TestBed.inject(HttpLoungeAdminRepository);
+    httpMock = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => {
+    httpMock.verify();
+  });
+
+  it('calls account list, detail, suspend, and unsuspend endpoints with encoded params', async () => {
+    const listPromise = repo.listUsers({
+      page: 2,
+      limit: 10,
+      status: 'SUSPENDED',
+      tier: 'STANDARD',
+      search: ' @user_1 ',
+    });
+    const listReq = httpMock.expectOne((req) => req.url === `${baseUrl}/users`);
+    expect(listReq.request.params.get('page')).toBe('2');
+    expect(listReq.request.params.get('limit')).toBe('10');
+    expect(listReq.request.params.get('status')).toBe('SUSPENDED');
+    expect(listReq.request.params.get('tier')).toBe('STANDARD');
+    expect(listReq.request.params.get('search')).toBe('@user_1');
+    listReq.flush({ data: [], meta: { totalItems: 0, totalPages: 1, currentPage: 2, limit: 10, nextCursor: null, hasMore: false } });
+    await listPromise;
+
+    const detailPromise = repo.getUserDetail('user/001');
+    httpMock.expectOne(`${baseUrl}/users/user%2F001`).flush({ uid: 'user/001' });
+    await detailPromise;
+
+    const suspendPromise = repo.suspendUser('user_1', {
+      suspensionCategory: 'TOS_VIOLATION',
+      subscriptionAction: 'cancel_at_period_end',
+    });
+    const sReq = httpMock.expectOne(`${baseUrl}/users/user_1/suspend`);
+    expect(sReq.request.method).toBe('POST');
+    sReq.flush({ uid: 'user_1', status: 'SUSPENDED' });
+    await suspendPromise;
+
+    const unsuspendPromise = repo.unsuspendUser('user_1', { confirmDisputeOverride: true });
+    const uReq = httpMock.expectOne(`${baseUrl}/users/user_1/unsuspend`);
+    expect(uReq.request.method).toBe('POST');
+    uReq.flush({ uid: 'user_1', status: 'ACTIVE' });
+    await unsuspendPromise;
+  });
+
+  it('calls announcement CRUD endpoints', async () => {
+    const listP = repo.listAnnouncements(1, 20);
+    const listReq = httpMock.expectOne((req) => req.url === `${baseUrl}/announcements`);
+    expect(listReq.request.params.get('page')).toBe('1');
+    expect(listReq.request.params.get('limit')).toBe('20');
+    listReq.flush({ data: [], meta: { totalItems: 0, totalPages: 1, currentPage: 1, limit: 20, nextCursor: null, hasMore: false } });
+    await listP;
+
+    const createP = repo.createAnnouncement({
+      title: 'Title',
+      content: 'Body',
+      severity: 'INFO',
+      contentLocale: 'en',
+      isPublished: true,
+    });
+    const cReq = httpMock.expectOne(`${baseUrl}/announcements`);
+    expect(cReq.request.method).toBe('POST');
+    cReq.flush({ id: 'ann_1' });
+    await createP;
+
+    const updateP = repo.updateAnnouncement('ann_1', { title: 'Updated' });
+    const pReq = httpMock.expectOne(`${baseUrl}/announcements/ann_1`);
+    expect(pReq.request.method).toBe('PATCH');
+    pReq.flush({ id: 'ann_1', title: 'Updated' });
+    await updateP;
+
+    const deleteP = repo.deleteAnnouncement('ann_1');
+    const dReq = httpMock.expectOne(`${baseUrl}/announcements/ann_1`);
+    expect(dReq.request.method).toBe('DELETE');
+    dReq.flush(null);
+    await deleteP;
+  });
+});
