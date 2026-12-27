@@ -218,6 +218,7 @@
 
 .message-delete-btn .material-icons {
   font-size: 16px;
+  line-height: 1;
 }
 
 .message-row.from-user:hover .message-delete-btn:not(:disabled),
@@ -423,6 +424,7 @@
 }
 
 .user-message-meta {
+  min-height: 20px;
   align-items: center;
   justify-content: flex-end;
   gap: 0.35rem;
@@ -449,6 +451,13 @@
 
 .user-bubble .message-time {
   color: rgba(248, 250, 252, 0.82);
+}
+
+.user-message-meta .message-time {
+  display: block;
+  line-height: 1;
+  /* Trim invisible font leading/descender space so digits align optically with the adjacent icon. */
+  text-box: trim-both cap alphabetic;
 }
 
 .message-text {
