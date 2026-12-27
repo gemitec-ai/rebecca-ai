@@ -129,6 +129,9 @@ export const loungeMessageConverter: FirestoreDataConverter<LoungeMessageDoc> = 
     if (message.thought !== undefined) {
       data['thought'] = message.thought;
     }
+    if (message.deletedAt !== undefined) {
+      data['deletedAt'] = toRequiredFirestoreTimestamp(message.deletedAt, 'deletedAt');
+    }
     return data;
   },
   fromFirestore(snapshot: QueryDocumentSnapshot): LoungeMessageDoc {
@@ -174,6 +177,12 @@ export const loungeMessageConverter: FirestoreDataConverter<LoungeMessageDoc> = 
       'imageCaption',
     );
     const thought = toOptionalString(data['thought'], COLLECTIONS.LOUNGE_MESSAGES, id, 'thought');
+    const deletedAt = toOptionalLoungeIso(
+      data['deletedAt'],
+      COLLECTIONS.LOUNGE_MESSAGES,
+      id,
+      'deletedAt',
+    );
     return {
       id,
       sessionId: toRequiredString(data['sessionId'], COLLECTIONS.LOUNGE_MESSAGES, id, 'sessionId'),
@@ -189,6 +198,7 @@ export const loungeMessageConverter: FirestoreDataConverter<LoungeMessageDoc> = 
       ...(imageCaption !== undefined ? { imageCaption } : {}),
       tokenUsage,
       ...(thought !== undefined ? { thought } : {}),
+      ...(deletedAt !== undefined ? { deletedAt } : {}),
       createdAt: toRequiredLoungeIso(data['createdAt'], COLLECTIONS.LOUNGE_MESSAGES, id, 'createdAt'),
     };
   },
@@ -199,7 +209,7 @@ export const loungeMessageConverter: FirestoreDataConverter<LoungeMessageDoc> = 
  */
 export const loungeRagMemoryConverter: FirestoreDataConverter<LoungeRagMemoryDoc> = {
   toFirestore(memory: LoungeRagMemoryDoc): DocumentData {
-    return {
+    const data: DocumentData = {
       uid: memory.uid,
       sessionId: memory.sessionId,
       category: memory.category,
@@ -209,14 +219,25 @@ export const loungeRagMemoryConverter: FirestoreDataConverter<LoungeRagMemoryDoc
       createdAt: toRequiredFirestoreTimestamp(memory.createdAt, 'createdAt'),
       updatedAt: toRequiredFirestoreTimestamp(memory.updatedAt, 'updatedAt'),
     };
+    if (memory.sourceMessageId !== undefined) {
+      data['sourceMessageId'] = memory.sourceMessageId;
+    }
+    return data;
   },
   fromFirestore(snapshot: QueryDocumentSnapshot): LoungeRagMemoryDoc {
     const data = snapshot.data();
     const id = snapshot.id;
+    const sourceMessageId = toOptionalString(
+      data['sourceMessageId'],
+      COLLECTIONS.LOUNGE_RAG_MEMORIES,
+      id,
+      'sourceMessageId',
+    );
     return {
       id,
       uid: toRequiredString(data['uid'], COLLECTIONS.LOUNGE_RAG_MEMORIES, id, 'uid'),
       sessionId: toRequiredString(data['sessionId'], COLLECTIONS.LOUNGE_RAG_MEMORIES, id, 'sessionId'),
+      ...(sourceMessageId !== undefined ? { sourceMessageId } : {}),
       category: toRequiredEnum(data['category'], LOUNGE_MEMORY_CATEGORIES, COLLECTIONS.LOUNGE_RAG_MEMORIES, id, 'category'),
       summary: toRequiredString(data['summary'], COLLECTIONS.LOUNGE_RAG_MEMORIES, id, 'summary'),
       embedding: parseEmbeddingVector(data['embedding'], COLLECTIONS.LOUNGE_RAG_MEMORIES, id),

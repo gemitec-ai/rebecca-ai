@@ -754,6 +754,7 @@ describe('@rebecca/db Unit Tests', () => {
           {
             role: 'user',
             content: 'コーヒーが好き',
+            sourceMessageId: 'msg_src_001',
             timestamp: '2026-11-22T12:01:00.000Z',
           },
           {
@@ -1055,6 +1056,47 @@ describe('@rebecca/db Unit Tests', () => {
       expect(publicAttachedMsg.attachmentId).toBe('att_001');
       expect(publicAttachedMsg.attachmentMimeType).toBe('image/webp');
       expect('attachmentSummary' in publicAttachedMsg).toBe(false);
+
+      const deletedTombstoneMsg: LoungeMessageDoc = {
+        id: 'msg_005_del',
+        sessionId: 'sess_001',
+        uid: 'uid_lounge_001',
+        role: 'USER',
+        content: '',
+        emotion: 'NEUTRAL',
+        deletedAt: '2026-12-27T01:00:00.000Z',
+        createdAt: '2026-11-22T12:02:45.000Z',
+      };
+      const rawDeletedMsg = loungeMessageConverter.toFirestore(deletedTombstoneMsg);
+      expect(rawDeletedMsg['deletedAt']).toBeInstanceOf(Timestamp);
+      expect('attachmentId' in rawDeletedMsg).toBe(false);
+      const roundTripDeletedMsg = loungeMessageConverter.fromFirestore({
+        id: 'msg_005_del',
+        data: () => rawDeletedMsg,
+      } as unknown as QueryDocumentSnapshot);
+      expect(roundTripDeletedMsg).toEqual(deletedTombstoneMsg);
+      expect(toPublicLoungeMessage(roundTripDeletedMsg).deletedAt).toBe(
+        '2026-12-27T01:00:00.000Z',
+      );
+
+      const ragWithSource = loungeRagMemoryConverter.toFirestore({
+        id: 'mem_src_001',
+        uid: 'uid_lounge_001',
+        sessionId: 'sess_001',
+        sourceMessageId: 'msg_005_del',
+        category: 'EPISODE',
+        summary: 'User: hello\nAssistant: hi',
+        embedding: [0.1, 0.2],
+        createdAt: '2026-11-22T12:02:45.000Z',
+        updatedAt: '2026-11-22T12:02:45.000Z',
+      });
+      expect(ragWithSource['sourceMessageId']).toBe('msg_005_del');
+      expect(
+        loungeRagMemoryConverter.fromFirestore({
+          id: 'mem_src_001',
+          data: () => ragWithSource,
+        } as unknown as QueryDocumentSnapshot).sourceMessageId,
+      ).toBe('msg_005_del');
 
       const illustratedAssistantMsg: LoungeMessageDoc = {
         id: 'msg_004',
