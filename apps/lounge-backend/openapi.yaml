@@ -14,6 +14,60 @@ servers:
 security:
   - BearerAuth: []
 paths:
+  /announcements:
+    get:
+      summary: List paginated published Private Lounge announcements (allowed for SUSPENDED users)
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Paginated announcement history with per-user read status and bounded unreadCount
+        '403':
+          description: ACCOUNT_DELETING or Geo-IP restricted
+
+  /announcements/unread:
+    get:
+      summary: List unread announcements inside bounded 90-day / 50-item active window (allowed for SUSPENDED users)
+      responses:
+        '200':
+          description: Unread items sorted IMPORTANT first, then publishedAt DESC
+
+  /announcements/read:
+    post:
+      summary: Batch mark up to 50 published announcements as read (allowed for SUSPENDED users)
+      responses:
+        '200':
+          description: Read receipts recorded idempotently
+        '404':
+          description: Announcement missing or unpublished
+
+  /announcements/{id}/read:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      summary: Mark a single published announcement as read (allowed for SUSPENDED users)
+      responses:
+        '200':
+          description: Read receipt recorded idempotently
+        '404':
+          description: Announcement missing or unpublished
+
   /health:
     get:
       summary: Health check for Private Lounge BFF
@@ -906,6 +960,13 @@ components:
         status:
           type: string
           enum: [ACTIVE, SUSPENDED, DELETING]
+        suspensionCategory:
+          type: string
+          enum: [TOS_VIOLATION, DISPUTE_HOLD, COMPLIANCE_INVESTIGATION]
+        isDisputeSuspension:
+          type: boolean
+        deletionHeld:
+          type: boolean
         language:
           $ref: '#/components/schemas/LoungeLanguage'
         timezone:

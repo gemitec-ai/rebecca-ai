@@ -621,7 +621,7 @@ The **Rebecca Private Lounge** enforces a strict **1 X account = 1 Private Loung
   - *Independent Private Lounge Memory (`lounge_*`)*: Stores per-user Dreaming structured profiles (`lounge_users.coreProfile`), sliding episodic turns (`lounge_users.episodicBuffer`), vectorized episodic semantic memories (`lounge_rag_memories.embedding`), and raw turns (`lounge_messages`) completely separate from Public X.
   - *Read-Only Public X Bot Injection*: On reply generation, the Lounge BFF reads (never mutates) the user's Public X structured `coreProfile`, vectorized `rag_memories`, recent `conversation_logs`, and the AI persona's Layer 1 Global Evolution (`extended_prompt`), Layer 2 Self-Reflection (`timeline_summary`), and Layer 3 recent X posts (`timeline_history`) via `IPublicXMemoryReadPort`.
 - **Zero Card / Zero Billing-Ledger Delegation (`PCI DSS SAQ-A`)**: Credit card metadata and 7-year accounting invoices/charges are delegated 100% to Stripe. Firestore intentionally omits any `lounge_billing_orders` collection.
-- **Irreversible Account Withdrawal**: Deleting a user account cascades across `lounge_users`, `lounge_subscriptions`, `lounge_sessions`, `lounge_messages`, `lounge_rag_memories`, `lounge_gallery`, `lounge_credit_lots`, and `lounge_quota_ledger` without affecting Public X records. Non-PII HMAC abuse-prevention records (`lounge_trial_grants`) remain completely anonymized.
+- **Irreversible Account Withdrawal**: Deleting a user account cascades across `lounge_users`, `lounge_subscriptions`, `lounge_sessions`, `lounge_messages`, `lounge_rag_memories`, `lounge_gallery`, `lounge_announcement_reads`, `lounge_credit_lots`, and `lounge_quota_ledger` without affecting Public X records. Non-PII HMAC abuse-prevention records (`lounge_trial_grants`) remain completely anonymized. Self-deletion is temporarily held (`403 ACCOUNT_DELETION_HELD`) only for `DISPUTE_HOLD`, `COMPLIANCE_INVESTIGATION`, or `STRIPE_DISPUTE` suspensions; `TOS_VIOLATION` suspensions may withdraw while recording `riskStatus: 'SUSPENDED_BLOCKED'`.
 
 #### `lounge_users` (`COLLECTIONS.LOUNGE_USERS`)
 Document ID = Firebase Auth `uid`. Unique index invariant: `xUserId` is 1:1 (duplicate X account sign-up is rejected with HTTP 409).
@@ -634,6 +634,13 @@ Document ID = Firebase Auth `uid`. Unique index invariant: `xUserId` is 1:1 (dup
 | `displayName` | `string` | Display nickname shown in the Lounge UI. |
 | `avatarUrl` | `string` | Profile avatar path or HTTPS URL. |
 | `status` | `'ACTIVE' \| 'SUSPENDED' \| 'DELETING'` | Lounge account status (`DELETING` permits idempotent fail-closed withdrawal retries). |
+| `suspendedAt` | `Timestamp \| undefined` | Server-only ISO 8601 timestamp when transitioned to `SUSPENDED`. |
+| `suspendedBy` | `string \| undefined` | Server-only admin Firebase UID or `'SYSTEM'` that triggered the suspension. |
+| `suspensionCategory` | `'TOS_VIOLATION' \| 'DISPUTE_HOLD' \| 'COMPLIANCE_INVESTIGATION' \| undefined` | Suspension classification (stripped internal fields never expose notes or `suspendedBy`). |
+| `suspensionSource` | `'ADMIN' \| 'STRIPE_DISPUTE' \| undefined` | Server-only originator of the suspension. |
+| `suspensionReason` | `string \| undefined` | Server-only internal operational note (`<= 300 chars`, zero PII/chat excerpts). |
+| `deletionHoldUntil` | `Timestamp \| undefined` | Server-only optional bounded hold deadline (`+90 days` for dispute/compliance holds). |
+| `unlockedGalleryCount` | `number \| undefined` | Denormalized count of unlocked `lounge_gallery` items maintained atomically on unlock (with `.count()` fallback on legacy docs). |
 | `language` | `LoungeLanguage` | Selected UI & AI reply language (`ja \| en \| de \| pt \| es \| zh-HK \| vi \| th`). |
 | `timezone` | `string` | User's IANA timezone identifier (e.g. `Asia/Tokyo`) for day/night time-of-day awareness and local midnight quota resets. |
 | `onboardingCompleted` | `boolean` | `false` on X sign-up until the user confirms Language & Timezone on `ONBOARDING` (`true`). Resumes onboarding automatically on re-entry if incomplete. |
@@ -790,10 +797,36 @@ Document ID = `HMAC-SHA256(secret[keyVersion], xUserId)`. Non-PII anti-fraud reg
 | :--- | :--- | :--- |
 | `xUserIdHash` | `string` (Doc ID) | Versioned HMAC-SHA256 digest of `xUserId`. |
 | `keyVersion` | `number` | HMAC keyring secret version (`>= 1`). |
-| `riskStatus` | `'OK' \| 'DISPUTE_BLOCKED'` | Dispute fraud flag blocking re-registration abuse. |
+| `riskStatus` | `'OK' \| 'DISPUTE_BLOCKED' \| 'SUSPENDED_BLOCKED'` | Anti-abuse flag blocking re-registration or trial farming after chargebacks or ToS-violation withdrawal. |
 | `welcomeBonusGrantedAt` | `Timestamp \| undefined` | Set once upon initial `+20` welcome bonus grant. |
 | `trialTicketGrantedAt` | `Timestamp \| undefined` | Set once upon initial one-time `TRIAL_TICKET_50` grant. |
 | `retainUntil` | `Timestamp` (ISO 8601) | Anti-fraud retention deadline (`createdAt + 3 years`). |
+
+#### `lounge_announcements` (`COLLECTIONS.LOUNGE_ANNOUNCEMENTS`)
+Document ID = `ann_<uuid>`. Composite index: `(isPublished ASC, publishedAt DESC)`.
+
+| Field Name | Type | Description |
+| :--- | :--- | :--- |
+| `id` | `string` (Doc ID) | Unique announcement identifier. |
+| `title` | `string` | Plain-text title (`1..120 chars`, control chars stripped). |
+| `content` | `string` | Markdown body (`1..10,000 chars`, rendered strictly via DOMPurify allowlist). |
+| `severity` | `'INFO' \| 'IMPORTANT'` | Visual and semantic severity level (`IMPORTANT` sorts first in unread stepper). |
+| `contentLocale` | `LoungeLanguage \| 'bilingual'` | Content language tag driving HTML `[lang]` (WCAG 3.1.2). |
+| `isPublished` | `boolean` | Publication visibility flag. |
+| `publishedAt` | `Timestamp` (ISO 8601) | Publication timestamp used for history ordering and 90-day unread lookback. |
+| `createdAt` | `Timestamp` (ISO 8601) | Creation timestamp. |
+| `updatedAt` | `Timestamp` (ISO 8601) | Last edit timestamp (`PATCH` preserves read receipts). |
+| `createdBy` | `string \| undefined` | Server-only admin Firebase UID (stripped from Lounge public DTOs). |
+
+#### `lounge_announcement_reads` (`COLLECTIONS.LOUNGE_ANNOUNCEMENT_READS`)
+Document ID = `${uid}_${announcementId}` (deterministic for O(1) `firestore.getAll()` batch joins). Single-field indexes on `uid` (withdrawal cleanup) and `announcementId` (parent deletion cleanup).
+
+| Field Name | Type | Description |
+| :--- | :--- | :--- |
+| `id` | `string` (Doc ID) | Deterministic `${uid}_${announcementId}`. |
+| `uid` | `string` | Owning Private Lounge user UID. |
+| `announcementId` | `string` | Target `lounge_announcements` document ID. |
+| `readAt` | `Timestamp` (ISO 8601) | Timestamp when the user acknowledged the announcement. |
 
 #### `lounge_system_counters` (`COLLECTIONS.LOUNGE_SYSTEM_COUNTERS`)
 Document ID = Scoped UTC counter key (e.g., `daily_signups_YYYY-MM-DD`). Transactional cross-instance counter enforcing global daily registration capacity caps across Cloud Run instances without relying on in-memory process state.
