@@ -161,6 +161,8 @@ describe('Static Legal HTML Governance Disclosures (#625 & Legal Audit)', () => 
     expect(fullText).not.toContain('customers.del');
     expect(fullText).not.toContain('lounge_trial_grants');
     expect(fullText).not.toContain('個人情報保護法第35条');
+    expect(fullText).toContain('未払い残高');
+    expect(fullText).toContain('unpaid balances');
 
     const sections = Array.from(privacyDoc.querySelectorAll('section.legal-section'));
     const findSection = (num: string): Element | undefined =>
