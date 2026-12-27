@@ -16,6 +16,7 @@ import {
   type LoungeSuspensionSubscriptionAction,
 } from '@rebecca/types';
 import { LOUNGE_ADMIN_REPOSITORY } from '../../../core/ports/lounge-admin.repository';
+import { CopilotContextService } from '../../../core/services/copilot-context.service';
 import { TranslationService } from '../../../core/services/translation.service';
 import { DropdownComponent } from '../../../shared/components/molecules/dropdown/dropdown.component';
 import { PaginationComponent } from '../../../shared/components/molecules/pagination/pagination.component';
@@ -66,6 +67,7 @@ const PAGE_SIZE = 20;
 })
 export class LoungePageComponent implements OnInit {
   private readonly repo = inject(LOUNGE_ADMIN_REPOSITORY);
+  private readonly copilotContext = inject(CopilotContextService);
   private readonly toast = inject(ToastService);
   private readonly i18n = inject(TranslationService);
   private readonly destroyRef = inject(DestroyRef);
@@ -152,6 +154,7 @@ export class LoungePageComponent implements OnInit {
       if (this.searchDebounceTimer !== null) {
         clearTimeout(this.searchDebounceTimer);
       }
+      this.copilotContext.clearFocusedEntity();
     });
   }
 
@@ -236,12 +239,15 @@ export class LoungePageComponent implements OnInit {
     this.isDrawerOpen.set(true);
     this.isLoadingDetail.set(true);
     this.selectedUser.set(null);
+    this.copilotContext.clearFocusedEntity();
     try {
       const detail = await this.repo.getUserDetail(row.uid);
       this.selectedUser.set(detail);
+      this.syncFocusedUserContext(detail);
     } catch {
       this.toast.show(this.i18n.t('lounge.load_users_error'), 'error');
       this.isDrawerOpen.set(false);
+      this.copilotContext.clearFocusedEntity();
     } finally {
       this.isLoadingDetail.set(false);
     }
@@ -252,6 +258,7 @@ export class LoungePageComponent implements OnInit {
     this.isDrawerOpen.set(false);
     this.isSuspendModalOpen.set(false);
     this.isUnsuspendModalOpen.set(false);
+    this.copilotContext.clearFocusedEntity();
   }
 
   /** Opens the Suspend confirmation modal initialized with safe defaults. */
@@ -285,6 +292,7 @@ export class LoungePageComponent implements OnInit {
         ...(reason ? { reason } : {}),
       });
       this.selectedUser.set(updated);
+      this.syncFocusedUserContext(updated);
       this.isSuspendModalOpen.set(false);
       this.toast.show(this.i18n.t('lounge.toast_suspended'), 'success');
       await this.loadUsers(this.usersPage());
@@ -337,6 +345,7 @@ export class LoungePageComponent implements OnInit {
         confirmDisputeOverride: this.confirmDisputeOverride(),
       });
       this.selectedUser.set(updated);
+      this.syncFocusedUserContext(updated);
       this.isUnsuspendModalOpen.set(false);
       this.toast.show(this.i18n.t('lounge.toast_unsuspended'), 'success');
       await this.loadUsers(this.usersPage());
@@ -472,5 +481,36 @@ export class LoungePageComponent implements OnInit {
       return iso;
     }
     return parsed.toISOString().slice(0, 16).replace('T', ' ');
+  }
+
+  private syncFocusedUserContext(detail: LoungeAdminUserDetailDto): void {
+    const details: Record<string, unknown> = {
+      status: detail.status,
+      tier: detail.tier,
+      subscriptionStatus: detail.subscriptionStatus,
+      cancelAtPeriodEnd: detail.cancelAtPeriodEnd,
+      remainingChatTurns: detail.remainingChatTurns,
+      dailyRemainingTurns: detail.dailyRemainingTurns,
+      dailyTurnQuota: detail.dailyTurnQuota,
+      purchasedRemainingTurns: detail.purchasedRemainingTurns,
+      unlockedGalleryCount: detail.unlockedGalleryCount,
+      activeLotsCount: detail.activeLots.length,
+      historicalLotsCount: detail.historicalLots.length,
+    };
+    if (detail.suspensionCategory !== undefined) {
+      details['suspensionCategory'] = detail.suspensionCategory;
+    }
+    if (detail.suspensionSource !== undefined) {
+      details['suspensionSource'] = detail.suspensionSource;
+    }
+    if (detail.deletionHoldUntil !== undefined) {
+      details['deletionHoldUntil'] = detail.deletionHoldUntil;
+    }
+    this.copilotContext.setFocusedEntity({
+      type: 'lounge_user',
+      id: detail.uid,
+      label: detail.xHandle || detail.displayName,
+      details,
+    });
   }
 }

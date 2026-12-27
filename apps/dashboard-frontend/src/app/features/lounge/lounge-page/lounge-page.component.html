@@ -390,7 +390,18 @@
         <div class="detail-header">
           <strong>{{ detail.displayName }}</strong>
           <span class="muted">{{ detail.xHandle }} · {{ detail.uid }}</span>
-          <span class="status-badge" [attr.data-status]="detail.status">{{ detail.status }}</span>
+          <span class="status-badge" [attr.data-status]="detail.status">
+            <span class="material-icons">
+              {{
+                detail.status === 'ACTIVE'
+                  ? 'check_circle'
+                  : detail.status === 'SUSPENDED'
+                    ? 'block'
+                    : 'delete_outline'
+              }}
+            </span>
+            <span>{{ detail.status }}</span>
+          </span>
         </div>
 
         <div class="detail-section">

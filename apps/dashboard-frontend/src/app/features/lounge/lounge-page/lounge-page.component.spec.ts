@@ -9,6 +9,7 @@ import {
   LOUNGE_ADMIN_REPOSITORY,
   type LoungeAdminRepository,
 } from '../../../core/ports/lounge-admin.repository';
+import { CopilotContextService } from '../../../core/services/copilot-context.service';
 import { ToastService } from '../../../shared/services/toast.service';
 import { LoungePageComponent } from './lounge-page.component';
 
@@ -147,10 +148,27 @@ describe('LoungePageComponent', () => {
   it('handles drawer inspection, suspend modal, and dispute-override unsuspend guard', async () => {
     const fixture = TestBed.createComponent(LoungePageComponent);
     const comp = fixture.componentInstance;
+    const copilotContext = TestBed.inject(CopilotContextService);
+    const setFocusSpy = jest.spyOn(copilotContext, 'setFocusedEntity');
+    const clearFocusSpy = jest.spyOn(copilotContext, 'clearFocusedEntity');
 
     await comp.openUserDrawer(makeSummary());
     expect(comp.isDrawerOpen()).toBe(true);
     expect(comp.selectedUser()?.uid).toBe('user_001');
+    expect(setFocusSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'lounge_user',
+        id: 'user_001',
+        label: '@user_001',
+        details: expect.objectContaining({
+          status: 'ACTIVE',
+          tier: 'STANDARD',
+          remainingChatTurns: 65,
+          activeLotsCount: 0,
+          historicalLotsCount: 0,
+        }),
+      }),
+    );
 
     comp.openSuspendModal();
     comp.onSuspendCategoryChange('DISPUTE_HOLD');
@@ -163,6 +181,16 @@ describe('LoungePageComponent', () => {
       reason: 'Abuse note',
     });
     expect(comp.isSuspendModalOpen()).toBe(false);
+    expect(setFocusSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        type: 'lounge_user',
+        id: 'user_001',
+        details: expect.objectContaining({
+          status: 'SUSPENDED',
+          suspensionCategory: 'TOS_VIOLATION',
+        }),
+      }),
+    );
 
     // Dispute hold requires explicit confirmation checkbox before unsuspending.
     comp.selectedUser.set(
@@ -181,6 +209,13 @@ describe('LoungePageComponent', () => {
     expect(comp.canConfirmUnsuspend()).toBe(true);
     await comp.confirmUnsuspend();
     expect(repo.unsuspendUser).toHaveBeenCalledWith('user_001', { confirmDisputeOverride: true });
+    expect(setFocusSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        type: 'lounge_user',
+        id: 'user_001',
+        details: expect.objectContaining({ status: 'ACTIVE' }),
+      }),
+    );
 
     // Non-dispute suspension can unsuspend directly without override checkbox.
     comp.selectedUser.set(makeDetail({ status: 'SUSPENDED', suspensionCategory: 'TOS_VIOLATION' }));
@@ -198,6 +233,7 @@ describe('LoungePageComponent', () => {
     repo.getUserDetail.mockRejectedValueOnce(new Error('missing'));
     await comp.openUserDrawer(makeSummary());
     expect(comp.isDrawerOpen()).toBe(false);
+    expect(clearFocusSpy).toHaveBeenCalled();
 
     comp.requestDeleteAnnouncement(makeAnn());
     comp.onEscapeKey();
@@ -216,10 +252,16 @@ describe('LoungePageComponent', () => {
     comp.onEscapeKey();
     expect(comp.isUnsuspendModalOpen()).toBe(false);
 
+    clearFocusSpy.mockClear();
     comp.closeUserDrawer();
     expect(comp.isSuspendModalOpen()).toBe(false);
     expect(comp.isUnsuspendModalOpen()).toBe(false);
     expect(comp.canConfirmUnsuspend()).toBe(false);
+    expect(clearFocusSpy).toHaveBeenCalledTimes(1);
+
+    clearFocusSpy.mockClear();
+    fixture.destroy();
+    expect(clearFocusSpy).toHaveBeenCalledTimes(1);
   });
 
   it('manages announcements tab CRUD, edit/reset, delete confirmation modal, and date formatting', async () => {

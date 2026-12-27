@@ -4,7 +4,7 @@ import { filter } from 'rxjs/operators';
 import { TranslationService } from './translation.service';
 
 export interface FocusedEntity {
-  type: 'post' | 'user' | 'asset' | 'memory' | 'general' | 'supporter';
+  type: 'post' | 'user' | 'asset' | 'memory' | 'general' | 'supporter' | 'lounge_user';
   id: string;
   label: string;
   details?: Record<string, unknown>;
@@ -68,12 +68,14 @@ export class CopilotContextService {
       if (focused.type === 'user') return `User ${focused.label}`;
       if (focused.type === 'asset') return `Asset ${focused.label}`;
       if (focused.type === 'supporter') return `Supporter ${focused.label}`;
+      if (focused.type === 'lounge_user') return `Lounge ${focused.label}`;
       return `${focused.type}: ${focused.label}`;
     }
 
     const route = this.currentRoute();
     if (route.includes('/posts')) return this.translationService.t('nav.posts');
     if (route.includes('/supporters')) return this.translationService.t('nav.supporters');
+    if (route.includes('/lounge')) return this.translationService.t('nav.lounge');
     if (route.includes('/campaigns')) return this.translationService.t('nav.campaigns');
     if (route.includes('/assets')) return this.translationService.t('nav.assets');
     if (route.includes('/users')) return this.translationService.t('nav.users');
@@ -94,6 +96,7 @@ export class CopilotContextService {
     const route = this.currentRoute();
     if (route.includes('/posts')) return 'Page: Posts Management (Timeline Post History, search, bulk delete from X, manual post synchronization, and manual reply execution)';
     if (route.includes('/supporters')) return 'Page: Supporters & Tipping (Managing sponsor donations, Hall of Fame credits, digital reward distribution, and appreciation posts)';
+    if (route.includes('/lounge')) return 'Page: Private Lounge Management (Managing Private Lounge accounts, quotas, credit lots, suspensions, and in-app announcements)';
     if (route.includes('/campaigns')) return 'Page: Campaign Narrative (Managing multi-day event campaigns, itinerary slots, AI storytelling prompts, and scheduled posts)';
     if (route.includes('/assets')) return 'Page: Assets Library (Managing image assets, caption embeddings, and bulk retries)';
     if (route.includes('/users')) return 'Page: User Relations (Managing followers, interaction metrics, RAG memory status, and blocklist)';
@@ -120,10 +123,15 @@ export class CopilotContextService {
           ? ['Past interactions with user', 'Should we block them?', 'Check RAG memories']
           : ['このユーザーの過去の対話は？', 'ブロックすべき？', '重要記憶（RAG）を確認'];
       }
-            if (focused.type === 'supporter') {
+      if (focused.type === 'supporter') {
         return isEn 
           ? ['Check donation details', 'Why did appreciation post fail?', 'Review credit visibility']
           : ['支援詳細を確認', 'お礼ポスト失敗の原因は？', 'クレジット掲載設定を確認'];
+      }
+      if (focused.type === 'lounge_user') {
+        return isEn
+          ? ['Summarize account & quota status', 'Review suspension audit & lots', 'Check risk before taking action']
+          : ['アカウント・残回数状況を要約', '停止監査・チケットロットを確認', '措置前のリスクを確認'];
       }
       if (focused.type === 'asset') {
         return isEn 
@@ -138,10 +146,15 @@ export class CopilotContextService {
         ? ['Show top 5 viral posts', 'Trigger Post Sync', 'Execute Replies']
         : ['直近で伸びた投稿TOP5は？', 'ポスト同期を実行', 'リプライ処理を実行'];
     }
-        if (route.includes('/supporters')) {
+    if (route.includes('/supporters')) {
       return isEn 
         ? ['Supporter revenue overview', 'Check failed appreciation posts', 'Manage reward illustration pool']
         : ['サポーター支援の概要は？', '失敗したお礼ポストを確認', '特典イラストプール管理'];
+    }
+    if (route.includes('/lounge')) {
+      return isEn
+        ? ['Review Lounge management workflow', 'When should an account be suspended?', 'Announcement writing checklist']
+        : ['Lounge管理の運用ポイントを確認', 'アカウント停止の判断基準は？', 'お知らせ作成時のチェックポイント'];
     }
     if (route.includes('/campaigns')) {
       return isEn 
