@@ -262,6 +262,12 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Self-service withdrawal temporarily held during active dispute or compliance investigation (`ACCOUNT_DELETION_HELD`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
   /account/preferences:
     patch:
@@ -603,6 +609,12 @@ paths:
                 $ref: '#/components/schemas/LoungeCreatePortalResponseDto'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '403':
+          description: Only `subscription_cancel` portal flow is permitted while account is suspended (`ACCOUNT_SUSPENDED`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -1356,7 +1368,7 @@ components:
           type: boolean
         ineligibleReason:
           type: string
-          enum: [COMING_SOON, TRIAL_ALREADY_USED, SUBSCRIPTION_ALREADY_ACTIVE, GEO_BLOCKED, NEW_PURCHASES_PAUSED]
+          enum: [COMING_SOON, TRIAL_ALREADY_USED, SUBSCRIPTION_ALREADY_ACTIVE, GEO_BLOCKED, NEW_PURCHASES_PAUSED, ACCOUNT_SUSPENDED]
     LoungeBillingCatalogDto:
       type: object
       required: [currency, currencyLocked, countryCode, isEeaResident, phase2EeaEnabled, trialEligible, subscriptionStatus, products]
