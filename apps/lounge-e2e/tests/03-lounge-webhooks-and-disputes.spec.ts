@@ -142,7 +142,8 @@ test.describe('Private Lounge CUJ 03: Signed Stripe Webhooks & Dispute Isolation
     await expect(page.locator('#chat-composer-input')).toBeDisabled();
     await expect(page.locator('#btn-x-login')).toHaveCount(0);
 
-    await page.locator('#btn-suspended-manage-sub').click();
+    await page.locator('#btn-topbar-suspended').click();
+    await page.locator('#billing-tab-plans').click();
     await expect(page.locator('#billing-dispute-blocked-banner')).toBeVisible({ timeout: 15000 });
 
     const grantDocs = await queryEmulatorCollection('lounge_trial_grants');
