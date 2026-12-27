@@ -154,6 +154,14 @@ export const COLLECTIONS = {
    * Isolated Private Lounge distributed UTC daily counters (e.g., `daily_signups_YYYY-MM-DD`, 30-day TTL).
    */
   LOUNGE_SYSTEM_COUNTERS: 'lounge_system_counters',
+  /**
+   * Admin-authored in-app Private Lounge announcements (Markdown body, severity, locale).
+   */
+  LOUNGE_ANNOUNCEMENTS: 'lounge_announcements',
+  /**
+   * Per-user read receipts for Private Lounge announcements (`${uid}_${announcementId}`).
+   */
+  LOUNGE_ANNOUNCEMENT_READS: 'lounge_announcement_reads',
 } as const;
 
 /** Union type of all canonical Firestore collection names managed by `@rebecca/db`. */
@@ -281,7 +289,23 @@ export type {
   ConversationLogEntry,
   UserCoreProfile,
   LoungeAccountStatus,
+  LoungeAdminAnnouncementItemDto,
+  LoungeAdminAnnouncementListResponseDto,
+  LoungeAdminSuspendRequestDto,
+  LoungeAdminUnsuspendRequestDto,
+  LoungeAdminUserDetailDto,
+  LoungeAdminUserListResponseDto,
+  LoungeAdminUserStatusFilter,
+  LoungeAdminUserSummaryDto,
+  LoungeAdminUserTierFilter,
+  LoungeAnnouncementContentLocale,
+  LoungeAnnouncementDoc,
+  LoungeAnnouncementItemDto,
+  LoungeAnnouncementListResponseDto,
+  LoungeAnnouncementReadDoc,
+  LoungeAnnouncementSeverity,
   LoungeAttachmentDoc,
+  LoungeCreateAnnouncementRequestDto,
   LoungeCreditCurrency,
   LoungeCreditLot,
   LoungeCreditLotDoc,
@@ -290,7 +314,12 @@ export type {
   LoungeDeleteAccountRequestDto,
   LoungeEmotionState,
   LoungeGalleryItemDoc,
+  LoungeInternalSuspendRequestDto,
+  LoungeInternalSuspensionActionResponseDto,
+  LoungeInternalUnsuspendRequestDto,
   LoungeLanguage,
+  LoungeMarkAnnouncementsReadRequestDto,
+  LoungeMarkAnnouncementsReadResponseDto,
   LoungeMemoryCategory,
   LoungeMessageDoc,
   LoungeOrderStatus,
@@ -308,12 +337,21 @@ export type {
   LoungeSubscriptionDoc,
   LoungeSubscriptionStatus,
   LoungeSubscriptionTier,
+  LoungeSuspensionCategory,
+  LoungeSuspensionSource,
+  LoungeSuspensionSubscriptionAction,
   LoungeSystemCounterDoc,
   LoungeTokenUsage,
   LoungeTrialGrantDoc,
+  LoungeUnreadAnnouncementsResponseDto,
+  LoungeUpdateAnnouncementRequestDto,
   LoungeUser,
   LoungeUserDisclaimerConsent,
   LoungeUserDoc,
 } from '@rebecca/types';
-export { toPublicLoungeCreditLot, toPublicLoungeSubscription } from '@rebecca/types';
+export {
+  toPublicLoungeAnnouncement,
+  toPublicLoungeCreditLot,
+  toPublicLoungeSubscription,
+} from '@rebecca/types';
 
