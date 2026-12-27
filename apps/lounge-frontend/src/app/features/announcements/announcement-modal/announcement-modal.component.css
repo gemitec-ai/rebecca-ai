@@ -124,54 +124,6 @@
   font-size: 16px;
 }
 
-.announcement-markdown-body {
-  font-size: 0.95rem;
-  line-height: 1.7;
-  color: #e2e8f0;
-  overflow-wrap: anywhere;
-}
-
-.announcement-markdown-body :is(h3, h4) {
-  margin: 1em 0 0.4em;
-  color: #f8fafc;
-}
-
-.announcement-markdown-body a {
-  color: #c4b5fd;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.announcement-markdown-body pre {
-  padding: 12px;
-  border-radius: 10px;
-  background: rgba(2, 6, 23, 0.75);
-  overflow-x: auto;
-}
-
-.announcement-markdown-body code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.88em;
-}
-
-.announcement-markdown-body .announcement-table-wrap {
-  max-width: 100%;
-  overflow-x: auto;
-  margin: 12px 0;
-}
-
-.announcement-markdown-body table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 0.88rem;
-}
-
-.announcement-markdown-body :is(th, td) {
-  padding: 8px 10px;
-  border: 1px solid rgba(148, 163, 184, 0.28);
-  text-align: left;
-}
-
 .announcement-error-banner {
   display: flex;
   align-items: center;

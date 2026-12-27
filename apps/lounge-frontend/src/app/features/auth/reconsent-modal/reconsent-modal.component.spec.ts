@@ -4,6 +4,7 @@ import { LOUNGE_LANGUAGE_OPTIONS } from '../../../core/i18n';
 import { LoungeFacadeService } from '../../../core/services/lounge-facade.service';
 import {
   InMemoryLoungeBffFake,
+  createSyntheticAccountSummary,
   flushMicrotasks,
   provideInMemoryLoungeBff,
   queryRequired,
@@ -133,5 +134,33 @@ describe('ReconsentModalComponent (native <dialog> gate)', () => {
     expect(logoutSpy).toHaveBeenCalledTimes(1);
     expect(facade.activeView()).toBe('AUTH');
     expect(facade.isReconsentRequired()).toBe(false);
+  });
+
+  it('disables #btn-reconsent-delete and shows deletion-held notice when account deletion is held', async () => {
+    const summary = createSyntheticAccountSummary();
+    facade.accountSummary.set({
+      ...summary,
+      user: {
+        ...summary.user,
+        status: 'SUSPENDED',
+        suspensionCategory: 'DISPUTE_HOLD',
+        isDisputeSuspension: true,
+        deletionHeld: true,
+      },
+    });
+    facade.contactEmail.set('support@example.com');
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const deleteBtn = queryRequired<HTMLButtonElement>(fixture, '#btn-reconsent-delete');
+    expect(deleteBtn.disabled).toBe(true);
+    const notice = queryRequired<HTMLElement>(fixture, '#reconsent-deletion-held-notice');
+    expect(notice.textContent).toContain('support@example.com');
+
+    facade.contactEmail.set(null);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const fallbackLink = notice.querySelector<HTMLAnchorElement>('a');
+    expect(fallbackLink?.getAttribute('href')).toBe('https://portal.example.com/legal');
   });
 });
