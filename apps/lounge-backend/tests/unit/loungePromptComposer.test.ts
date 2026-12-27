@@ -9,6 +9,7 @@ import {
   buildLoungeSynthesisReminder,
 } from '../../src/features/sessions/domain/loungeLanguagePolicy.constants';
 import {
+  DELETED_USER_MESSAGE_PLACEHOLDER,
   buildLoungeChannelGuidelines,
   composeLoungeDialoguePrompt,
 } from '../../src/features/sessions/domain/loungePrompt.composer';
@@ -101,6 +102,16 @@ describe('Private Lounge Prompt Composer & Language Policies', () => {
         'システムが付与するメタ情報行やイラストのキャプション原文は "reply" に転記せず',
       );
       expect(ja).toContain('虚偽の開示や際限のない焦らし・空手形を絶対に繰り返さず');
+    });
+
+    it('instructs the persona not to claim deleted messages remain in logs', () => {
+      const en = buildLoungeChannelGuidelines(persona, 'en', 'en', true);
+      const ja = buildLoungeChannelGuidelines(persona, 'ja', 'ja', true);
+
+      expect(en).toContain(DELETED_USER_MESSAGE_PLACEHOLDER);
+      expect(en).toContain('never claim it is still saved in your logs');
+      expect(ja).toContain(DELETED_USER_MESSAGE_PLACEHOLDER);
+      expect(ja).toContain('ログに残っている');
     });
   });
 

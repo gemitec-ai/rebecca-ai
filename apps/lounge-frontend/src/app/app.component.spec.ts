@@ -260,6 +260,25 @@ describe('AppComponent (Root Shell)', () => {
     expect(facade.optionsSavedNotice()).toBeNull();
   });
 
+  it('renders #message-deleted-banner as a floating success toast with delete icon and dismisses cleanly', async () => {
+    await facade.submitLoginWithX();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    jest.useFakeTimers();
+    facade.messageDeletedNotice.set('Message deleted.');
+    fixture.detectChanges();
+
+    const toastEl = queryRequired<HTMLDivElement>(fixture, '#message-deleted-banner');
+    const iconEl = queryRequired<HTMLElement>(fixture, '#message-deleted-banner .lounge-toast-icon');
+    expect(toastEl.classList.contains('tone-success')).toBe(true);
+    expect(toastEl.classList.contains('tone-info')).toBe(false);
+    expect(iconEl.textContent?.trim()).toBe('delete_outline');
+
+    jest.advanceTimersByTime(LOUNGE_OPTIONS_TOAST_DURATION_MS + LOUNGE_OPTIONS_TOAST_EXIT_MS);
+    expect(facade.messageDeletedNotice()).toBeNull();
+  });
+
   it('traps Tab focus inside #lounge-sidebar-drawer, toggles inert/aria-modal, and closes on Escape', async () => {
     fakeBff.subscription = createSyntheticSubscription({
       dailyTurnQuota: 5,
