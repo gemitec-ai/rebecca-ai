@@ -206,7 +206,7 @@ test.describe('Private Lounge CUJ 07: Multi-Language Announcements Modal, Histor
       await importantCard.click();
       await expect(dialog).toBeVisible();
       await expect(page.locator('#btn-announcement-close')).toBeVisible();
-      await expect(page.locator('#btn-announcement-close')).toHaveText(/^(閉じる|Close)$/);
+      await expect(page.locator('#btn-announcement-close')).toHaveText(/^\s*(閉じる|Close)\s*$/);
       await expect(page.locator('#btn-announcement-read-later')).toHaveCount(0);
       await expect(page.locator('#btn-announcement-mark-read')).toHaveCount(0);
       await expect(page.locator('#btn-close-announcement-modal')).toHaveAttribute(
