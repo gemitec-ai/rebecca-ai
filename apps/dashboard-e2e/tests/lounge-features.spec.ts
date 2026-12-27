@@ -420,7 +420,7 @@ test.describe('Dashboard Private Lounge Admin & Multi-Language Announcements E2E
         body: JSON.stringify({
           sourceLocale: 'ja',
           translations: {
-            en: { title: 'E2E Maintenance', content: '# Notice\n**Scheduled** [Details](https://example.com/status)' },
+            en: { title: `E2E Maintenance ${runId}`, content: '# Notice\n**Scheduled** [Details](https://example.com/status)' },
             de: { title: 'E2E Wartung', content: '# Hinweis' },
             pt: { title: 'E2E Manutenção', content: '# Aviso' },
             es: { title: 'E2E Mantenimiento', content: '# Aviso' },
@@ -463,7 +463,7 @@ test.describe('Dashboard Private Lounge Admin & Multi-Language Announcements E2E
     // Human edit on EN clears its AI draft badge
     await page.locator('#ann-lang-tab-en').click();
     await expect(page.locator('#ann-lang-tab-en .lang-chip.ai')).toBeVisible();
-    await page.locator('#ann-title-input').fill('E2E Maintenance Edited');
+    await page.locator('#ann-title-input').fill(`E2E Maintenance Edited ${runId}`);
     await expect(page.locator('#ann-lang-tab-en .lang-chip.ai')).toHaveCount(0);
 
     // Re-translate All triggers overwrite confirmation modal
@@ -485,13 +485,15 @@ test.describe('Dashboard Private Lounge Admin & Multi-Language Announcements E2E
     const createdDoc = (await createRes.json()) as { id: string };
     createdAnnouncementIds.push(createdDoc.id);
 
-    const createdRow = page.locator('.lounge-table tbody tr', { hasText: titleJa });
+    const createdRow = page.locator('.lounge-table tbody tr', { hasText: String(runId) });
     await expect(createdRow).toBeVisible({ timeout: 10000 });
     await expect(createdRow).toContainText('8/8');
 
-    // Edit & PATCH via real Dashboard BFF + Firestore Emulator
+    // Edit & PATCH both JA and EN titles so assertions work under any browser locale
     await createdRow.getByRole('button', { name: /Edit|編集/i }).click();
     await page.locator('#ann-title-input').fill(updatedTitleJa);
+    await page.locator('#ann-lang-tab-en').click();
+    await page.locator('#ann-title-input').fill(`E2E Maintenance Updated ${runId}`);
     const patchResPromise = page.waitForResponse(
       (res) =>
         res.request().method() === 'PATCH' &&
@@ -500,15 +502,13 @@ test.describe('Dashboard Private Lounge Admin & Multi-Language Announcements E2E
     );
     await page.locator('#btn-save-announcement').click();
     await patchResPromise;
-    await expect(page.locator('.lounge-table tbody tr', { hasText: updatedTitleJa })).toBeVisible({
-      timeout: 10000,
+    const updatedRow = page.locator('.lounge-table tbody tr', {
+      hasText: new RegExp(`E2E (更新済み通知|Maintenance Updated) ${runId}`),
     });
+    await expect(updatedRow).toBeVisible({ timeout: 10000 });
 
     // Delete via confirmation modal and verify removal
-    await page
-      .locator('.lounge-table tbody tr', { hasText: updatedTitleJa })
-      .getByRole('button', { name: /Delete|削除/i })
-      .click();
+    await updatedRow.getByRole('button', { name: /Delete|削除/i }).click();
     await expect(page.locator('#delete-ann-modal-heading')).toBeVisible();
     const deleteResPromise = page.waitForResponse(
       (res) =>
@@ -518,6 +518,6 @@ test.describe('Dashboard Private Lounge Admin & Multi-Language Announcements E2E
     );
     await page.locator('#btn-confirm-delete-announcement').click();
     await deleteResPromise;
-    await expect(page.locator('.lounge-table tbody tr', { hasText: updatedTitleJa })).toHaveCount(0);
+    await expect(updatedRow).toHaveCount(0);
   });
 });
