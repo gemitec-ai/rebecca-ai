@@ -1,3 +1,5 @@
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { loadLegalContactEmail } from '../src/scripts/legal';
 
 describe('Client Script - Legal Contact Email', () => {
@@ -97,5 +99,66 @@ describe('Client Script - Legal Contact Email', () => {
     expect(document.getElementById('contact-email-text')?.style.display).toBe('none');
     expect(document.getElementById('contact-email-fallback')?.style.display).toBe('inline');
     warnSpy.mockRestore();
+  });
+});
+
+describe('Static Legal HTML Governance Disclosures (#625)', () => {
+  const parser = new DOMParser();
+  const legalDoc = parser.parseFromString(
+    fs.readFileSync(path.resolve(__dirname, '../legal.html'), 'utf8'),
+    'text/html',
+  );
+  const privacyDoc = parser.parseFromString(
+    fs.readFileSync(path.resolve(__dirname, '../privacy.html'), 'utf8'),
+    'text/html',
+  );
+
+  it('includes Tokushoho Art. 11 disclosure-on-request proviso in the Seller / Operator row (JA & EN)', () => {
+    const rows = Array.from(legalDoc.querySelectorAll('.tokushoho-table tbody tr'));
+    const sellerRow = rows.find((row) =>
+      row.querySelector('th')?.textContent?.includes('販売業者（運営者）'),
+    );
+    expect(sellerRow).toBeDefined();
+
+    const sellerCellText = sellerRow?.querySelector('td')?.textContent ?? '';
+    expect(sellerCellText).toContain('特定商取引法第11条ただし書');
+    expect(sellerCellText).toContain('遅滞なく電子メール等で開示');
+    expect(sellerCellText).toContain('proviso to Article 11');
+    expect(sellerCellText).toContain(
+      'disclosed without delay by email or equivalent electronic means upon request',
+    );
+  });
+
+  it('removes erroneous FIPA reference and discloses X Corp., U.S. framework, and styled PPC links in privacy.html', () => {
+    expect(privacyDoc.documentElement.textContent ?? '').not.toMatch(/\bFIPA\b/i);
+
+    const sections = Array.from(privacyDoc.querySelectorAll('section.legal-section'));
+    const section4 = sections.find(
+      (section) => section.querySelector('.section-num')?.textContent?.trim() === '04',
+    );
+    expect(section4).toBeDefined();
+
+    const jaBlock = section4?.querySelector('.block-ja');
+    const enBlock = section4?.querySelector('.block-en');
+    expect(jaBlock).not.toBeNull();
+    expect(enBlock).not.toBeNull();
+
+    const ppcUrl = 'https://www.ppc.go.jp/personalinfo/legal/kaiseihogohou/#gaikoku';
+    for (const block of [jaBlock, enBlock]) {
+      const text = block?.textContent ?? '';
+      expect(text).toContain('X Corp.');
+      expect(text).toContain('Google LLC / Firebase');
+      expect(text).toContain('Stripe, Inc.');
+      expect(text).toContain('CCPA/CPRA');
+      expect(text).toContain('APEC CBPR / Global CBPR');
+
+      const ppcAnchor = block?.querySelector<HTMLAnchorElement>(`a[href="${ppcUrl}"]`);
+      expect(ppcAnchor).not.toBeNull();
+      expect(ppcAnchor?.classList.contains('legal-link')).toBe(true);
+      expect(ppcAnchor?.getAttribute('target')).toBe('_blank');
+      expect(ppcAnchor?.getAttribute('rel')).toBe('noopener noreferrer');
+    }
+
+    expect(jaBlock?.textContent ?? '').toContain('各事業者に該当するものに限る');
   });
 });
