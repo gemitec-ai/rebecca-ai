@@ -4,7 +4,10 @@ import 'dotenv/config';
 const projectId = process.env.GCP_PROJECT_ID;
 const region = process.env.GCP_LOCATION || 'asia-northeast1';
 const functionsUrl = process.env.FUNCTIONS_URL || (projectId ? `https://${region}-${projectId}.cloudfunctions.net/batchTimelineSync` : undefined);
-const serviceAccount = process.env.SERVICE_ACCOUNT_EMAIL;
+const serviceAccount = process.env.SERVICE_ACCOUNT_EMAIL
+    ?.split(',')
+    .map((entry) => entry.trim())
+    .find((entry) => entry.length > 0);
 const batchSecret = process.env.BATCH_SECRET_KEY;
 const schedule = process.env.TIMELINE_SYNC_SCHEDULE || '0 4 * * *'; // Default: Daily at 4:00 AM JST
 const timeZone = 'Asia/Tokyo';
