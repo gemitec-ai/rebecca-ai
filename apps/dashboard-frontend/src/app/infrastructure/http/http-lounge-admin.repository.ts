@@ -1,6 +1,6 @@
 import { Injectable, inject } from '@angular/core';
-import { HttpClient, HttpParams } from '@angular/common/http';
-import { firstValueFrom } from 'rxjs';
+import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
+import { firstValueFrom, type Observable } from 'rxjs';
 import type {
   LoungeAdminAnnouncementItemDto,
   LoungeAdminAnnouncementListResponseDto,
@@ -14,10 +14,25 @@ import type {
   LoungeUpdateAnnouncementRequestDto,
 } from '@rebecca/types';
 import { environment } from '../../../environments/environment';
-import type {
-  LoungeAdminRepository,
-  LoungeAdminUserQuery,
+import {
+  LoungeAdminError,
+  type LoungeAdminErrorCode,
+  type LoungeAdminRepository,
+  type LoungeAdminUserQuery,
 } from '../../core/ports/lounge-admin.repository';
+
+function mapHttpStatusToErrorCode(status: number): LoungeAdminErrorCode {
+  if (status === 429) {
+    return 'RATE_LIMITED';
+  }
+  if (status === 503) {
+    return 'SERVICE_UNAVAILABLE';
+  }
+  if (status === 504) {
+    return 'TIMEOUT';
+  }
+  return 'UNKNOWN';
+}
 
 /**
  * HTTP adapter implementing `LoungeAdminRepository` against `/api/v1/lounge/*`.
@@ -26,6 +41,23 @@ import type {
 export class HttpLoungeAdminRepository implements LoungeAdminRepository {
   private readonly http = inject(HttpClient);
   private readonly baseUrl = `${environment.apiUrl}/lounge`;
+
+  private async executeRequest<T>(obs$: Observable<T>): Promise<T> {
+    try {
+      return await firstValueFrom(obs$);
+    } catch (err) {
+      if (err instanceof HttpErrorResponse) {
+        const code = mapHttpStatusToErrorCode(err.status);
+        throw new LoungeAdminError(
+          `Lounge admin request failed with status ${err.status}`,
+          err.status,
+          code,
+          { cause: err },
+        );
+      }
+      throw err;
+    }
+  }
 
   /** @inheritdoc */
   public listUsers(query: LoungeAdminUserQuery): Promise<LoungeAdminUserListResponseDto> {
@@ -37,14 +69,14 @@ export class HttpLoungeAdminRepository implements LoungeAdminRepository {
     if (query.search?.trim()) {
       params = params.set('search', query.search.trim());
     }
-    return firstValueFrom(
+    return this.executeRequest(
       this.http.get<LoungeAdminUserListResponseDto>(`${this.baseUrl}/users`, { params }),
     );
   }
 
   /** @inheritdoc */
   public getUserDetail(uid: string): Promise<LoungeAdminUserDetailDto> {
-    return firstValueFrom(
+    return this.executeRequest(
       this.http.get<LoungeAdminUserDetailDto>(`${this.baseUrl}/users/${encodeURIComponent(uid)}`),
     );
   }
@@ -54,7 +86,7 @@ export class HttpLoungeAdminRepository implements LoungeAdminRepository {
     uid: string,
     payload: LoungeAdminSuspendRequestDto,
   ): Promise<LoungeAdminUserDetailDto> {
-    return firstValueFrom(
+    return this.executeRequest(
       this.http.post<LoungeAdminUserDetailDto>(
         `${this.baseUrl}/users/${encodeURIComponent(uid)}/suspend`,
         payload,
@@ -67,7 +99,7 @@ export class HttpLoungeAdminRepository implements LoungeAdminRepository {
     uid: string,
     payload: LoungeAdminUnsuspendRequestDto,
   ): Promise<LoungeAdminUserDetailDto> {
-    return firstValueFrom(
+    return this.executeRequest(
       this.http.post<LoungeAdminUserDetailDto>(
         `${this.baseUrl}/users/${encodeURIComponent(uid)}/unsuspend`,
         payload,
@@ -81,7 +113,7 @@ export class HttpLoungeAdminRepository implements LoungeAdminRepository {
     limit: number,
   ): Promise<LoungeAdminAnnouncementListResponseDto> {
     const params = new HttpParams().set('page', String(page)).set('limit', String(limit));
-    return firstValueFrom(
+    return this.executeRequest(
       this.http.get<LoungeAdminAnnouncementListResponseDto>(`${this.baseUrl}/announcements`, {
         params,
       }),
@@ -92,7 +124,7 @@ export class HttpLoungeAdminRepository implements LoungeAdminRepository {
   public createAnnouncement(
     payload: LoungeCreateAnnouncementRequestDto,
   ): Promise<LoungeAdminAnnouncementItemDto> {
-    return firstValueFrom(
+    return this.executeRequest(
       this.http.post<LoungeAdminAnnouncementItemDto>(`${this.baseUrl}/announcements`, payload),
     );
   }
@@ -101,7 +133,7 @@ export class HttpLoungeAdminRepository implements LoungeAdminRepository {
   public translateAnnouncement(
     payload: LoungeTranslateAnnouncementRequestDto,
   ): Promise<LoungeTranslateAnnouncementResponseDto> {
-    return firstValueFrom(
+    return this.executeRequest(
       this.http.post<LoungeTranslateAnnouncementResponseDto>(
         `${this.baseUrl}/announcements/translate`,
         payload,
@@ -114,7 +146,7 @@ export class HttpLoungeAdminRepository implements LoungeAdminRepository {
     id: string,
     payload: LoungeUpdateAnnouncementRequestDto,
   ): Promise<LoungeAdminAnnouncementItemDto> {
-    return firstValueFrom(
+    return this.executeRequest(
       this.http.patch<LoungeAdminAnnouncementItemDto>(
         `${this.baseUrl}/announcements/${encodeURIComponent(id)}`,
         payload,
@@ -124,7 +156,7 @@ export class HttpLoungeAdminRepository implements LoungeAdminRepository {
 
   /** @inheritdoc */
   public async deleteAnnouncement(id: string): Promise<void> {
-    await firstValueFrom(
+    await this.executeRequest(
       this.http.delete(`${this.baseUrl}/announcements/${encodeURIComponent(id)}`),
     );
   }

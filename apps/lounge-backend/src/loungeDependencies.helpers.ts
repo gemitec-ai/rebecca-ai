@@ -107,6 +107,7 @@ import {
   type ILoungeAnnouncementUseCase,
 } from './features/announcements/usecases/loungeAnnouncement.usecase';
 import { LoungeInternalAdminController } from './features/internalAdmin/controllers/loungeInternalAdmin.controller';
+import { LoungeInternalAdminRepository } from './features/internalAdmin/repositories/loungeInternalAdmin.repository';
 import { createLoungeInternalAdminRouter } from './features/internalAdmin/routers/loungeInternalAdmin.router';
 import { LoungeInternalAdminUseCase } from './features/internalAdmin/usecases/loungeInternalAdmin.usecase';
 import type { TrustedGeoHeaderName } from './utils/clientGeo';
@@ -334,9 +335,9 @@ export function createProductionLoungeDependencies(
     authRepository,
     geoPolicy,
   );
+  const internalAdminRepository = new LoungeInternalAdminRepository(firestore, collections);
   const internalAdminUseCase = new LoungeInternalAdminUseCase(
-    firestore,
-    collections,
+    internalAdminRepository,
     stripeGateway,
   );
   const internalAdminController = new LoungeInternalAdminController(internalAdminUseCase);

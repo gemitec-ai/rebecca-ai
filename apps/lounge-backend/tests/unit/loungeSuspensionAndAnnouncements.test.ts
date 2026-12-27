@@ -24,13 +24,20 @@ import {
 import { LoungeAccountUseCase } from '../../src/features/account/usecases/loungeAccount.usecase';
 import { LoungeAnnouncementRepository } from '../../src/features/announcements/repositories/loungeAnnouncement.repository';
 import { LoungeAnnouncementUseCase } from '../../src/features/announcements/usecases/loungeAnnouncement.usecase';
+import { LoungeInternalAdminRepository } from '../../src/features/internalAdmin/repositories/loungeInternalAdmin.repository';
 import { LoungeInternalAdminUseCase } from '../../src/features/internalAdmin/usecases/loungeInternalAdmin.usecase';
 import {
   parseAndValidateInternalSuspendRequest,
   parseAndValidateInternalUnsuspendRequest,
   parseAndValidateTargetUid,
 } from '../../src/features/internalAdmin/validators/loungeInternalAdmin.validator';
-import { LoungeAuthError, LoungeConflictError, LoungeHttpError, LoungeValidationError } from '../../src/utils/errors';
+import {
+  LoungeAuthError,
+  LoungeConflictError,
+  LoungeHttpError,
+  LoungeNotFoundError,
+  LoungeValidationError,
+} from '../../src/utils/errors';
 
 function makeUser(overrides: Partial<LoungeUserDoc> = {}): LoungeUserDoc {
   return {
@@ -430,13 +437,30 @@ describe('loungeInternalAdmin validators and fail-closed usecase', () => {
     };
   }
 
-  it('fails closed with 502 and leaves user ACTIVE if Stripe cancellation fails', async () => {
-    const store = createFakeFirestore(makeUser(), makeSub());
+  function makeUseCase(
+    initialUser: LoungeUserDoc | null,
+    initialSub: LoungeSubscriptionDoc | null,
+    stripeOverrides: {
+      cancelSubscriptionAtPeriodEnd?: jest.Mock;
+      cancelSubscriptionImmediately?: jest.Mock;
+    } = {},
+  ) {
+    const store = createFakeFirestore(initialUser, initialSub);
+    const repo = new LoungeInternalAdminRepository(store.fakeFirestore, store.collections);
     const stripe = {
-      cancelSubscriptionAtPeriodEnd: jest.fn().mockRejectedValue(new Error('stripe down')),
-      cancelSubscriptionImmediately: jest.fn(),
+      cancelSubscriptionAtPeriodEnd:
+        stripeOverrides.cancelSubscriptionAtPeriodEnd ?? jest.fn().mockResolvedValue(undefined),
+      cancelSubscriptionImmediately:
+        stripeOverrides.cancelSubscriptionImmediately ?? jest.fn().mockResolvedValue(undefined),
     };
-    const uc = new LoungeInternalAdminUseCase(store.fakeFirestore, store.collections, stripe);
+    const uc = new LoungeInternalAdminUseCase(repo, stripe);
+    return { ...store, repo, stripe, uc };
+  }
+
+  it('fails closed with 502 and leaves user ACTIVE if Stripe cancellation fails', async () => {
+    const { uc, getUser } = makeUseCase(makeUser(), makeSub(), {
+      cancelSubscriptionAtPeriodEnd: jest.fn().mockRejectedValue(new Error('stripe down')),
+    });
     await expect(
       uc.suspendUser('user_001', {
         adminUid: 'admin_1',
@@ -444,16 +468,11 @@ describe('loungeInternalAdmin validators and fail-closed usecase', () => {
         subscriptionAction: 'cancel_at_period_end',
       }),
     ).rejects.toMatchObject({ statusCode: 502, code: 'STRIPE_CANCELLATION_FAILED' });
-    expect(store.getUser()?.status).toBe('ACTIVE');
+    expect(getUser()?.status).toBe('ACTIVE');
   });
 
   it('stops Stripe auto-renewal before suspending and omits deletionHoldUntil for TOS_VIOLATION', async () => {
-    const store = createFakeFirestore(makeUser(), makeSub());
-    const stripe = {
-      cancelSubscriptionAtPeriodEnd: jest.fn().mockResolvedValue(undefined),
-      cancelSubscriptionImmediately: jest.fn(),
-    };
-    const uc = new LoungeInternalAdminUseCase(store.fakeFirestore, store.collections, stripe);
+    const { uc, stripe, getSub } = makeUseCase(makeUser(), makeSub());
     const res = await uc.suspendUser('user_001', {
       adminUid: 'admin_1',
       suspensionCategory: 'TOS_VIOLATION',
@@ -462,13 +481,70 @@ describe('loungeInternalAdmin validators and fail-closed usecase', () => {
     });
     expect(stripe.cancelSubscriptionAtPeriodEnd).toHaveBeenCalledWith('sub_test_001');
     expect(res.status).toBe('SUSPENDED');
+    expect(res.alreadyApplied).toBe(false);
     expect(res.deletionHoldUntil).toBeUndefined();
-    expect(store.getSub()?.cancelAtPeriodEnd).toBe(true);
-    expect(store.getSub()?.status).toBe('CANCELING');
+    expect(getSub()?.cancelAtPeriodEnd).toBe(true);
+    expect(getSub()?.status).toBe('CANCELING');
+
+    // Re-suspending an already-suspended account without Stripe action is idempotent.
+    const idempotentRes = await uc.suspendUser('user_001', {
+      adminUid: 'admin_2',
+      suspensionCategory: 'TOS_VIOLATION',
+      subscriptionAction: 'cancel_at_period_end',
+    });
+    expect(idempotentRes.alreadyApplied).toBe(true);
   });
 
-  it('requires confirmDisputeOverride when unsuspending STRIPE_DISPUTE account', async () => {
-    const store = createFakeFirestore(
+  it('cancels subscription immediately, downgrades to FREE daily quota, and sets 90-day hold for DISPUTE_HOLD', async () => {
+    const { uc, stripe, getSub, getUser } = makeUseCase(
+      makeUser(),
+      makeSub({ status: 'CANCELING', cancelAtPeriodEnd: true, todaysConsumedDailyTurns: 1 }),
+    );
+    const res = await uc.suspendUser('user_001', {
+      adminUid: 'admin_1',
+      suspensionCategory: 'DISPUTE_HOLD',
+      subscriptionAction: 'cancel_immediately',
+      reason: 'Chargeback review',
+    });
+    expect(stripe.cancelSubscriptionImmediately).toHaveBeenCalledWith('sub_test_001');
+    expect(res.deletionHoldUntil).toBeDefined();
+    expect(getUser()?.deletionHoldUntil).toBe(res.deletionHoldUntil);
+    expect(getSub()?.tier).toBe('FREE');
+    expect(getSub()?.status).toBe('CANCELED');
+    expect(getSub()?.cancelAtPeriodEnd).toBe(false);
+    expect(getSub()?.dailyTurnQuota).toBe(3);
+    expect(getSub()?.dailyRemainingTurns).toBe(2);
+    expect(getSub()?.remainingChatTurns).toBe(102);
+  });
+
+  it('rejects missing users with 404 and DELETING users with 409', async () => {
+    const missing = makeUseCase(null, null);
+    await expect(
+      missing.uc.suspendUser('user_missing', {
+        adminUid: 'admin_1',
+        suspensionCategory: 'TOS_VIOLATION',
+        subscriptionAction: 'cancel_at_period_end',
+      }),
+    ).rejects.toThrow(LoungeNotFoundError);
+    await expect(missing.uc.unsuspendUser('user_missing', { adminUid: 'admin_1' })).rejects.toThrow(
+      LoungeNotFoundError,
+    );
+
+    const deleting = makeUseCase(makeUser({ status: 'DELETING' }), makeSub());
+    await expect(
+      deleting.uc.suspendUser('user_001', {
+        adminUid: 'admin_1',
+        suspensionCategory: 'TOS_VIOLATION',
+        subscriptionAction: 'cancel_at_period_end',
+      }),
+    ).rejects.toThrow(LoungeConflictError);
+    await expect(deleting.uc.unsuspendUser('user_001', { adminUid: 'admin_1' })).rejects.toThrow(
+      LoungeConflictError,
+    );
+  });
+
+  it('requires confirmDisputeOverride when unsuspending STRIPE_DISPUTE account and is idempotent once ACTIVE', async () => {
+    const { uc, getUser } = makeUseCase(
       makeUser({
         status: 'SUSPENDED',
         suspensionSource: 'STRIPE_DISPUTE',
@@ -477,11 +553,6 @@ describe('loungeInternalAdmin validators and fail-closed usecase', () => {
       }),
       makeSub(),
     );
-    const stripe = {
-      cancelSubscriptionAtPeriodEnd: jest.fn(),
-      cancelSubscriptionImmediately: jest.fn(),
-    };
-    const uc = new LoungeInternalAdminUseCase(store.fakeFirestore, store.collections, stripe);
     await expect(uc.unsuspendUser('user_001', { adminUid: 'admin_1' })).rejects.toThrow(
       LoungeConflictError,
     );
@@ -490,8 +561,12 @@ describe('loungeInternalAdmin validators and fail-closed usecase', () => {
       confirmDisputeOverride: true,
     });
     expect(restored.status).toBe('ACTIVE');
-    expect(store.getUser()?.suspensionSource).toBeUndefined();
-    expect(store.getUser()?.deletionHoldUntil).toBeUndefined();
+    expect(restored.alreadyApplied).toBe(false);
+    expect(getUser()?.suspensionSource).toBeUndefined();
+    expect(getUser()?.deletionHoldUntil).toBeUndefined();
+
+    const idempotent = await uc.unsuspendUser('user_001', { adminUid: 'admin_1' });
+    expect(idempotent.alreadyApplied).toBe(true);
   });
 });
 

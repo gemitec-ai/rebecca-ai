@@ -14,6 +14,25 @@ import type {
   LoungeUpdateAnnouncementRequestDto,
 } from '@rebecca/types';
 
+/** Transport-agnostic error categories returned by `LoungeAdminRepository` adapters. */
+export type LoungeAdminErrorCode = 'RATE_LIMITED' | 'SERVICE_UNAVAILABLE' | 'TIMEOUT' | 'UNKNOWN';
+
+/**
+ * Typed port error thrown by `LoungeAdminRepository` adapters so UI components
+ * never depend on `@angular/common/http` (`HttpErrorResponse`).
+ */
+export class LoungeAdminError extends Error {
+  constructor(
+    message: string,
+    public readonly statusCode: number,
+    public readonly code: LoungeAdminErrorCode,
+    options?: { readonly cause?: unknown },
+  ) {
+    super(message, options);
+    this.name = 'LoungeAdminError';
+  }
+}
+
 /** Query parameters accepted by `LoungeAdminRepository.listUsers`. */
 export interface LoungeAdminUserQuery {
   readonly page: number;

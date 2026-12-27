@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { environment } from '../../../environments/environment';
+import { LoungeAdminError } from '../../core/ports/lounge-admin.repository';
 import { HttpLoungeAdminRepository } from './http-lounge-admin.repository';
 
 describe('HttpLoungeAdminRepository', () => {
@@ -123,5 +124,29 @@ describe('HttpLoungeAdminRepository', () => {
     expect(dReq.request.method).toBe('DELETE');
     dReq.flush(null);
     await deleteP;
+  });
+
+  it('maps HTTP error statuses into typed LoungeAdminError instances', async () => {
+    const cases: readonly (readonly [number, string])[] = [
+      [429, 'RATE_LIMITED'],
+      [503, 'SERVICE_UNAVAILABLE'],
+      [504, 'TIMEOUT'],
+      [500, 'UNKNOWN'],
+    ];
+    for (const [status, expectedCode] of cases) {
+      const promise = repo.translateAnnouncement({
+        sourceLocale: 'en',
+        title: 'Title',
+        content: 'Body',
+        targetLocales: ['ja'],
+      });
+      const req = httpMock.expectOne(`${baseUrl}/announcements/translate`);
+      req.flush({ error: 'failure' }, { status, statusText: 'Error' });
+      await expect(promise).rejects.toMatchObject({
+        name: LoungeAdminError.name,
+        statusCode: status,
+        code: expectedCode,
+      });
+    }
   });
 });
