@@ -113,20 +113,29 @@ describe('Static Legal HTML Governance Disclosures (#625)', () => {
     'text/html',
   );
 
-  it('includes Tokushoho Art. 11 disclosure-on-request proviso in the Seller / Operator row (JA & EN)', () => {
+  it('uses understated, uniform Tokushoho Art. 11 disclosure-on-request wording across operator name, address, and phone rows (JA & EN)', () => {
     const rows = Array.from(legalDoc.querySelectorAll('.tokushoho-table tbody tr'));
     const sellerRow = rows.find((row) =>
-      row.querySelector('th')?.textContent?.includes('販売業者（運営者）'),
+      row.querySelector('th')?.textContent?.includes('販売業者（屋号・運営）'),
     );
     expect(sellerRow).toBeDefined();
+    const sellerText = sellerRow?.querySelector('td')?.textContent ?? '';
+    expect(sellerText).toContain('{{LEGAL_OPERATOR_NAME}}');
+    expect(sellerText).not.toContain('本名');
+    expect(sellerText).not.toContain('第11条ただし書');
 
-    const sellerCellText = sellerRow?.querySelector('td')?.textContent ?? '';
-    expect(sellerCellText).toContain('特定商取引法第11条ただし書');
-    expect(sellerCellText).toContain('遅滞なく電子メール等で開示');
-    expect(sellerCellText).toContain('proviso to Article 11');
-    expect(sellerCellText).toContain(
-      'disclosed without delay by email or equivalent electronic means upon request',
-    );
+    const expectedDisclosureRows = ['事業者氏名・代表責任者', '所在地', '電話番号'];
+    for (const label of expectedDisclosureRows) {
+      const targetRow = rows.find((row) => row.querySelector('th')?.textContent?.includes(label));
+      expect(targetRow).toBeDefined();
+      const cellText = targetRow?.querySelector('td')?.textContent ?? '';
+      expect(cellText).toContain(
+        'お取引・ご利用に際し下記お問い合わせ窓口宛にご請求があった場合、遅滞なく電子メール等で開示します',
+      );
+      expect(cellText).toContain(
+        'Disclosed without delay by email or equivalent electronic means upon request via the contact channel below in connection with using or purchasing the Services',
+      );
+    }
   });
 
   it('removes erroneous FIPA reference and discloses X Corp., U.S. framework, and styled PPC links in privacy.html', () => {
