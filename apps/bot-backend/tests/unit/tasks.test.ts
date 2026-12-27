@@ -1,5 +1,9 @@
 import type { CloudTasksClient } from '@google-cloud/tasks';
-import { CloudTasksService, type CloudTasksConfig } from '../../src/services/tasks';
+import {
+  CloudTasksService,
+  resolvePrimaryServiceAccountEmail,
+  type CloudTasksConfig,
+} from '../../src/services/tasks';
 
 describe('CloudTasksService', () => {
   const mockCreateTask = jest.fn();
@@ -47,7 +51,35 @@ describe('CloudTasksService', () => {
     const service = new CloudTasksService({ ...baseConfig, serviceAccountEmail: undefined }, mockClient);
     await service.enqueueReplyTask({ test: 'payload' });
     const callArgs = mockCreateTask.mock.calls[0][0];
-    expect(callArgs.task.httpRequest.oidcToken.serviceAccountEmail).toBeUndefined();
+    expect(callArgs.task.httpRequest.oidcToken).not.toHaveProperty('serviceAccountEmail');
+  });
+
+  it('should attach only the first trimmed email from a comma-separated allowlist for reply tasks', async () => {
+    mockCreateTask.mockResolvedValue([{ name: 'allowlist_task_id' }]);
+    const service = new CloudTasksService(
+      {
+        ...baseConfig,
+        serviceAccountEmail:
+          ' rebecca-bot-sa@example.iam.gserviceaccount.com , rebecca-dashboard-sa@example.iam.gserviceaccount.com , scheduler@example.iam.gserviceaccount.com ',
+      },
+      mockClient,
+    );
+    await service.enqueueReplyTask({ test: 'payload' });
+    const callArgs = mockCreateTask.mock.calls[0][0];
+    expect(callArgs.task.httpRequest.oidcToken.serviceAccountEmail).toBe(
+      'rebecca-bot-sa@example.iam.gserviceaccount.com',
+    );
+  });
+
+  it('should omit serviceAccountEmail when allowlist contains only whitespace or commas', async () => {
+    mockCreateTask.mockResolvedValue([{ name: 'empty_allowlist_task_id' }]);
+    const service = new CloudTasksService(
+      { ...baseConfig, serviceAccountEmail: ' , ,   , ' },
+      mockClient,
+    );
+    await service.enqueueReplyTask({ test: 'payload' });
+    const callArgs = mockCreateTask.mock.calls[0][0];
+    expect(callArgs.task.httpRequest.oidcToken).not.toHaveProperty('serviceAccountEmail');
   });
 
   it('should create reply task with delay', async () => {
@@ -92,6 +124,23 @@ describe('CloudTasksService', () => {
       expect(mockCreateTask.mock.calls[0][0].task.scheduleTime).toBeDefined();
     });
 
+    it('should attach only the first trimmed email from a comma-separated allowlist for support tasks', async () => {
+      mockCreateTask.mockResolvedValue([{ name: 'support_allowlist_task_id' }]);
+      const service = new CloudTasksService(
+        {
+          ...baseConfig,
+          serviceAccountEmail:
+            ' , primary@example.iam.gserviceaccount.com , secondary@example.iam.gserviceaccount.com',
+        },
+        mockClient,
+      );
+      await service.enqueueSupportTask({ transactionId: 'tx_123' });
+      const callArgs = mockCreateTask.mock.calls[0][0];
+      expect(callArgs.task.httpRequest.oidcToken.serviceAccountEmail).toBe(
+        'primary@example.iam.gserviceaccount.com',
+      );
+    });
+
     it('should propagate errors if createTask fails for support task', async () => {
       mockCreateTask.mockRejectedValue(new Error('Cloud Tasks Failed'));
       const service = new CloudTasksService(baseConfig, mockClient);
@@ -99,5 +148,34 @@ describe('CloudTasksService', () => {
         'Cloud Tasks Failed',
       );
     });
+  });
+});
+
+describe('resolvePrimaryServiceAccountEmail', () => {
+  it('returns undefined for undefined, empty, whitespace-only, or comma-only inputs', () => {
+    expect(resolvePrimaryServiceAccountEmail(undefined)).toBeUndefined();
+    expect(resolvePrimaryServiceAccountEmail('')).toBeUndefined();
+    expect(resolvePrimaryServiceAccountEmail('   ')).toBeUndefined();
+    expect(resolvePrimaryServiceAccountEmail(' , , ')).toBeUndefined();
+  });
+
+  it('returns trimmed email for single input', () => {
+    expect(resolvePrimaryServiceAccountEmail('  bot@example.iam.gserviceaccount.com  ')).toBe(
+      'bot@example.iam.gserviceaccount.com',
+    );
+  });
+
+  it('returns first non-empty trimmed email skipping leading empties', () => {
+    expect(
+      resolvePrimaryServiceAccountEmail(
+        ' , , first@example.iam.gserviceaccount.com , second@example.iam.gserviceaccount.com ',
+      ),
+    ).toBe('first@example.iam.gserviceaccount.com');
+  });
+
+  it('trims tab and newline characters around comma-delimited entries', () => {
+    expect(resolvePrimaryServiceAccountEmail(',\tbot@example.iam.gserviceaccount.com\n,')).toBe(
+      'bot@example.iam.gserviceaccount.com',
+    );
   });
 });

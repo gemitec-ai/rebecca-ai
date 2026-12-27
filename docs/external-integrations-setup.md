@@ -51,29 +51,39 @@ Security rule: **Never check in credentials or service account keys to version c
     --project=<GCP_PROJECT_ID>
   ```
   Bind only the target repository to impersonate the deploy service account (`roles/iam.workloadIdentityUser`).
-- **Runtime Service Account & Least-Privilege IAM**:
-  Create a dedicated runtime service account and grant strictly the minimum required permissions (never assign `Owner` or `Editor`):
+- **Dedicated Runtime Service Accounts & Least-Privilege IAM**:
+  Provision three isolated runtime service accounts (one per Cloud Run service; never assign `Owner`, `Editor`, or CI/deploy roles such as `roles/run.admin` / `roles/cloudfunctions.admin` / `roles/artifactregistry.writer` to runtime workloads):
   ```bash
-  gcloud iam service-accounts create rebecca-backend-sa \
-    --description="Rebecca AI Bot Backend Service Account" \
-    --display-name="rebecca-backend-sa" \
+  gcloud iam service-accounts create rebecca-bot-sa \
+    --display-name="Rebecca Bot Backend Runtime SA" \
+    --project=<GCP_PROJECT_ID>
+  gcloud iam service-accounts create rebecca-dashboard-sa \
+    --display-name="Rebecca Dashboard BFF Runtime SA" \
+    --project=<GCP_PROJECT_ID>
+  gcloud iam service-accounts create rebecca-lounge-sa \
+    --display-name="Rebecca Private Lounge BFF Runtime SA" \
     --project=<GCP_PROJECT_ID>
   ```
-  - **Firestore**: `roles/datastore.user`
-  - **Cloud Tasks**: `roles/cloudtasks.enqueuer`
+  - **Custom Role for Private Lounge Auth (`rebeccaLoungeAuthOperator`)**:
+    Replace project-wide `roles/identityplatform.admin` / `roles/firebase.admin` on `rebecca-lounge-sa` with a custom role granting strictly:
+    `firebaseauth.users.get`, `firebaseauth.users.update`, `firebaseauth.users.delete`, `identitytoolkit.tenants.get`.
+  - **Project-Level Roles (Minimal per Service)**:
+    - `rebecca-bot-sa`: `roles/datastore.user`, `roles/cloudtasks.enqueuer`, `roles/logging.logWriter`
+    - `rebecca-dashboard-sa`: `roles/datastore.user`, `roles/firebaseauth.viewer`, `roles/logging.logWriter`
+    - `rebecca-lounge-sa`: `roles/datastore.user`, `projects/<GCP_PROJECT_ID>/roles/rebeccaLoungeAuthOperator`, `roles/logging.logWriter`
+  - **Self-Service-Account Resource Bindings (Never Project-Wide)**:
+    - `rebecca-bot-sa` on `rebecca-bot-sa`: `roles/iam.serviceAccountTokenCreator` (GCS v4 Signed URLs) and `roles/iam.serviceAccountUser` (Cloud Tasks OIDC `actAs`).
+    - `rebecca-lounge-sa` on `rebecca-lounge-sa`: `roles/iam.serviceAccountTokenCreator` (Firebase Admin `createCustomToken` `signBlob`). Set `FIREBASE_SERVICE_ACCOUNT_ID=rebecca-lounge-sa@<GCP_PROJECT_ID>.iam.gserviceaccount.com` on `rebecca-lounge-bff`.
   - **Cloud Storage (Bucket-Scoped — avoid project-wide Storage Admin)**:
-    ```bash
-    gcloud storage buckets add-iam-policy-binding gs://<IMAGE_BUCKET_NAME> \
-      --member="serviceAccount:rebecca-backend-sa@<GCP_PROJECT_ID>.iam.gserviceaccount.com" \
-      --role="roles/storage.objectAdmin"
-    ```
+    - `gs://<IMAGE_BUCKET_NAME>`: `roles/storage.objectUser` for `rebecca-bot-sa` and `rebecca-dashboard-sa`; `roles/storage.objectViewer` for `rebecca-lounge-sa`.
+    - `gs://<LOUNGE_ATTACHMENT_BUCKET>`: `roles/storage.objectUser` for `rebecca-lounge-sa`.
   - **Secret Manager (Per-Secret Scoped)**: Grant `roles/secretmanager.secretAccessor` only on the individual secrets required by each service (`gcloud secrets add-iam-policy-binding <SECRET_NAME> ...`).
-  - **Cloud Scheduler / Cloud Tasks OIDC Invocation**: Grant `roles/run.invoker` on the `bot-backend` Cloud Run service and configure `SERVICE_ACCOUNT_EMAIL` so OIDC verification succeeds on `/batch/*` and `/worker/*`.
+  - **Cloud Scheduler / Cloud Tasks / Inter-Service OIDC**: Configure `SERVICE_ACCOUNT_EMAIL` as a comma-separated allowlist (with the service's primary signer listed first) so inbound OIDC verification succeeds on `/batch/*`, `/worker/*`, and `batchTimelineSync`. Cloud Build and `scripts/deploy-monorepo.*` pass explicit `--service-account` flags for each Cloud Run service.
 - **Headless Agents Fallback (JSON Key — Avoid Whenever Possible)**:
   Only generate a Service Account JSON key when WIF or interactive ADC is impossible. Store it **outside** the workspace root (never inside the repository) and rotate it regularly:
   ```bash
   gcloud iam service-accounts keys create ~/keys/rebecca-sa-key.json \
-    --iam-account=rebecca-backend-sa@<GCP_PROJECT_ID>.iam.gserviceaccount.com
+    --iam-account=<SERVICE_ACCOUNT_NAME>@<GCP_PROJECT_ID>.iam.gserviceaccount.com
   export GOOGLE_APPLICATION_CREDENTIALS="$HOME/keys/rebecca-sa-key.json"
   ```
 - **Production (Cloud Run & Secret Manager)**:

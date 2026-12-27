@@ -1,10 +1,11 @@
 import { execFileSync } from 'child_process';
 import 'dotenv/config';
+import { resolvePrimaryServiceAccountEmail } from '../src/services/tasks';
 
 const projectId = process.env.GCP_PROJECT_ID;
 const region = process.env.GCP_LOCATION || 'asia-northeast1';
 const serviceUrl = process.env.WORKER_URL;
-const serviceAccount = process.env.SERVICE_ACCOUNT_EMAIL;
+const serviceAccount = resolvePrimaryServiceAccountEmail(process.env.SERVICE_ACCOUNT_EMAIL);
 const batchSecret = process.env.BATCH_SECRET_KEY;
 
 if (!projectId || !serviceUrl) {
