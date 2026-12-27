@@ -301,7 +301,7 @@ export const LOUNGE_COPY_EN: LoungeLocaleCopy = {
   chatSuspendedTosLink: 'Terms of Service (Art. 8)',
   chatSuspendedContactLabel: 'Inquiries / Appeals:',
   chatSuspendedBillingCta: 'Manage Subscription',
-  optionsDeletionHeldNotice: 'Self-service account deletion is temporarily held during an active payment dispute or compliance investigation to preserve required records. Please contact support for inquiries.',
+  optionsDeletionHeldNotice: 'Self-service account deletion is temporarily held during an active payment dispute, unpaid balance, or compliance investigation to preserve required records. Please contact support for inquiries.',
   errorAccountDeletionHeld: 'Account deletion is temporarily held for dispute or compliance review.',
   navAnnouncements: 'Announcements',
   announcementsTitle: 'Announcements',
