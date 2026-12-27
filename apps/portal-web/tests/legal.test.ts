@@ -138,10 +138,24 @@ describe('Static Legal HTML Governance Disclosures (#625)', () => {
     }
   });
 
-  it('removes erroneous FIPA reference and discloses X Corp., U.S. framework, and styled PPC links in privacy.html', () => {
-    expect(privacyDoc.documentElement.textContent ?? '').not.toMatch(/\bFIPA\b/i);
+  it('removes erroneous FIPA/statute clutter, fixes section headings, and discloses X Corp., OECD safeguards, and styled PPC links in privacy.html', () => {
+    const fullText = privacyDoc.documentElement.textContent ?? '';
+    expect(fullText).not.toMatch(/\bFIPA\b/i);
+    expect(fullText).not.toContain('GLBA');
+    expect(fullText).not.toContain('HIPAA');
 
     const sections = Array.from(privacyDoc.querySelectorAll('section.legal-section'));
+    const section1 = sections.find(
+      (section) => section.querySelector('.section-num')?.textContent?.trim() === '01',
+    );
+    expect(section1?.querySelector('.t-ja')?.textContent?.trim()).toBe('取得する情報');
+    expect(section1?.querySelector('.t-en')?.textContent?.trim()).toBe('Information Collected');
+
+    const section2 = sections.find(
+      (section) => section.querySelector('.section-num')?.textContent?.trim() === '02',
+    );
+    expect(section2?.querySelector('.t-ja')?.textContent?.trim()).toBe('利用目的');
+
     const section4 = sections.find(
       (section) => section.querySelector('.section-num')?.textContent?.trim() === '04',
     );
@@ -158,8 +172,7 @@ describe('Static Legal HTML Governance Disclosures (#625)', () => {
       expect(text).toContain('X Corp.');
       expect(text).toContain('Google LLC / Firebase');
       expect(text).toContain('Stripe, Inc.');
-      expect(text).toContain('CCPA/CPRA');
-      expect(text).toContain('APEC CBPR / Global CBPR');
+      expect(text).toContain('OECD');
 
       const ppcAnchor = block?.querySelector<HTMLAnchorElement>(`a[href="${ppcUrl}"]`);
       expect(ppcAnchor).not.toBeNull();
@@ -168,6 +181,6 @@ describe('Static Legal HTML Governance Disclosures (#625)', () => {
       expect(ppcAnchor?.getAttribute('rel')).toBe('noopener noreferrer');
     }
 
-    expect(jaBlock?.textContent ?? '').toContain('各事業者に該当するものに限る');
+    expect(jaBlock?.textContent ?? '').toContain('各事業者に該当するセキュリティ認証への準拠等');
   });
 });

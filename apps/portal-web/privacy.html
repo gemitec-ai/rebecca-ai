@@ -62,8 +62,8 @@
         <div class="section-title-wrap">
           <span class="section-num">01</span>
           <h2 class="section-title">
-            <span class="t-ja">取得する情報（個人情報保護法第17条・第21条）</span>
-            <span class="t-en">Information Collected (APPI Arts. 17 &amp; 21)</span>
+            <span class="t-ja">取得する情報</span>
+            <span class="t-en">Information Collected</span>
           </h2>
         </div>
         <div class="block-ja">
@@ -97,7 +97,7 @@
         <div class="section-title-wrap">
           <span class="section-num">02</span>
           <h2 class="section-title">
-            <span class="t-ja">利用目的（個人情報保護法第18条）</span>
+            <span class="t-ja">利用目的</span>
             <span class="t-en">Purpose of Use</span>
           </h2>
         </div>
@@ -155,13 +155,13 @@
         </div>
         <div class="block-ja">
           <ul class="legal-list">
-            <li><strong>外国事業者への移転（日本・個人情報保護法第28条に基づく情報提供）</strong>：AI推論・認証・データベース（Google LLC / Firebase）、決済処理（Stripe, Inc.）、および X OAuth 2.0 認証・X API 連携（X Corp.）の利用に伴い、利用者データおよび取引識別子は <strong>アメリカ合衆国</strong> に所在するサーバーで処理される場合があります。日本法上、米国全土に対する包括的十分性認定や単一の包括的連邦プライバシー法は存在しませんが、米国には分野別の連邦法（ECPA・GLBA・HIPAA 等）、カリフォルニア州 CCPA/CPRA 等の州プライバシー法制、および APEC CBPR / Global CBPR 参加等の枠組みが存在します（制度詳細は個人情報保護委員会の<a class="legal-link" href="https://www.ppc.go.jp/personalinfo/legal/kaiseihogohou/#gaikoku" target="_blank" rel="noopener noreferrer">外国における個人情報の保護に関する制度等の調査</a>をご参照ください）。当方は各事業者（Google / Stripe / X Corp.）による暗号化・厳格アクセス制御（IAM）・ISO/SOC 2/PCI-DSS 準拠（各事業者に該当するものに限る）等の保護措置を確認のうえ、契約・利用同意に基づき移転しています。Phase 2（EEA/UK対象時）においては EU-US Data Privacy Framework（DPF）および標準契約条項（SCC）に準拠します。</li>
+            <li><strong>外国事業者への移転（日本・個人情報保護法第28条に基づく情報提供）</strong>：AI推論・認証・データベース（Google LLC / Firebase）、決済処理（Stripe, Inc.）、および X OAuth 2.0 認証・X API 連携（X Corp.）の利用に伴い、利用者データおよび取引識別子は <strong>アメリカ合衆国</strong> に所在するサーバーで処理される場合があります。同国における個人情報の保護に関する制度については、個人情報保護委員会が公表する「<a class="legal-link" href="https://www.ppc.go.jp/personalinfo/legal/kaiseihogohou/#gaikoku" target="_blank" rel="noopener noreferrer">外国における個人情報の保護に関する制度等の調査</a>」をご参照ください。また、各移転先事業者は、OECD プライバシーガイドライン8原則に対応する措置を含む安全管理措置（暗号化、アクセス制御、各事業者に該当するセキュリティ認証への準拠等）を講じています。Phase 2（EEA/UK対象時）においては EU-US Data Privacy Framework（DPF）および標準契約条項（SCC）に準拠します。</li>
             <li><strong>カード情報および長期注文台帳の当方非保持（PCI DSS SAQ-A）</strong>：クレジットカード番号・セキュリティコード・カード下4桁は運営者のDB・UI・ログに一切保存・表示せず、Stripe, Inc. へ完全委譲します。また購入履歴照会も Stripe API を直接参照し、当方管理の Firestore に長期注文台帳を保持しません。</li>
           </ul>
         </div>
         <div class="block-en">
           <ul class="legal-list">
-            <li><strong>Cross-Border Processing in the United States (APPI Art. 28 Disclosure)</strong>: AI processing/hosting (Google LLC / Firebase), payment processing (Stripe, Inc.), and X OAuth 2.0 authentication / X API integration (X Corp.) involve transfers to servers in the <strong>United States</strong>. While Japan has not issued an EU-style adequacy decision for the United States and the U.S. has no single comprehensive federal omnibus privacy law, data handling operates under sector-specific federal statutes (e.g., ECPA, GLBA, HIPAA), state privacy laws (such as California's CCPA/CPRA), and APEC CBPR / Global CBPR participation (for official summaries, see the Personal Information Protection Commission of Japan's <a class="legal-link" href="https://www.ppc.go.jp/personalinfo/legal/kaiseihogohou/#gaikoku" target="_blank" rel="noopener noreferrer">foreign privacy regime investigation reports</a>). Transfers rely on explicit user consent and verified vendor safeguards (encryption, strict IAM/access control, and SOC 2 / ISO / PCI-DSS certifications as applicable to each vendor). For future Phase 2 EEA/UK scope, transfers rely on EU-US Data Privacy Framework (DPF) / Standard Contractual Clauses (SCCs).</li>
+            <li><strong>Cross-Border Processing in the United States (APPI Art. 28 Disclosure)</strong>: AI processing/hosting (Google LLC / Firebase), payment processing (Stripe, Inc.), and X OAuth 2.0 authentication / X API integration (X Corp.) involve transfers to servers in the <strong>United States</strong>. For information on the personal data protection framework of the United States, please refer to the <a class="legal-link" href="https://www.ppc.go.jp/personalinfo/legal/kaiseihogohou/#gaikoku" target="_blank" rel="noopener noreferrer">Personal Information Protection Commission of Japan's survey of foreign data protection regimes</a>. Each recipient implements safeguards aligned with the OECD Privacy Guidelines' eight principles, including encryption, strict access controls, and applicable security certifications. For future Phase 2 EEA/UK scope, transfers rely on the EU-US Data Privacy Framework (DPF) and Standard Contractual Clauses (SCCs).</li>
             <li><strong>Zero Card &amp; Order-Ledger Retention (PCI DSS SAQ-A)</strong>: Card numbers, CVCs, and even card last-4 digits are never stored or displayed by our servers. Purchase history queries Stripe directly rather than storing long-term payment ledgers inside application Firestore.</li>
           </ul>
         </div>
