@@ -1,0 +1,107 @@
+<section id="announcements-view" class="subview-container announcements-view">
+  <header class="view-header">
+    <div class="view-title-group">
+      <span class="material-icons view-title-icon" aria-hidden="true">campaign</span>
+      <div>
+        <h1 class="view-title">{{ facade.t('announcementsTitle') }}</h1>
+        <p class="view-subtitle">{{ facade.t('announcementsSubtitle') }}</p>
+      </div>
+    </div>
+
+    <button
+      id="btn-announcements-back-to-chat"
+      type="button"
+      class="back-btn"
+      (click)="facade.navigateTo('CHAT')"
+    >
+      <span class="material-icons" aria-hidden="true">arrow_back</span>
+      <span>{{ facade.t('backToChat') }}</span>
+    </button>
+  </header>
+
+  @if (facade.isLoadingAnnouncements()) {
+    <div id="announcements-loading" class="lounge-deferred-loading" role="status" aria-live="polite">
+      <span class="material-icons spin-icon" aria-hidden="true">autorenew</span>
+    </div>
+  } @else if (facade.announcementsLoadError()) {
+    <div id="announcements-error-state" class="lounge-empty-state" role="alert">
+      <span class="material-icons lounge-empty-icon" aria-hidden="true">error_outline</span>
+      <p class="lounge-empty-body">{{ facade.t('announcementsLoadError') }}</p>
+      <button
+        id="btn-announcements-retry"
+        type="button"
+        class="back-btn"
+        (click)="pageChange.emit(facade.announcementsCurrentPage())"
+      >
+        <span class="material-icons" aria-hidden="true">refresh</span>
+        <span>{{ facade.t('configRetryBtn') }}</span>
+      </button>
+    </div>
+  } @else if (facade.announcementsItems().length === 0) {
+    <div id="announcements-empty-state" class="lounge-empty-state">
+      <span class="material-icons lounge-empty-icon" aria-hidden="true">notifications_none</span>
+      <h2 class="lounge-empty-title">{{ facade.t('announcementsEmptyTitle') }}</h2>
+      <p class="lounge-empty-body">{{ facade.t('announcementsEmptyBody') }}</p>
+    </div>
+  } @else {
+    <div class="announcements-list">
+      @for (item of facade.announcementsItems(); track item.id) {
+        <button
+          [id]="'announcement-card-' + item.id"
+          type="button"
+          class="announcement-card"
+          [class.is-unread]="!item.isRead"
+          (click)="openItem(item)"
+        >
+          <div class="announcement-card-meta">
+            <span
+              class="announcement-severity-pill"
+              [class.is-important]="item.severity === 'IMPORTANT'"
+              [class.is-info]="item.severity === 'INFO'"
+            >
+              <span class="material-icons" aria-hidden="true">
+                {{ item.severity === 'IMPORTANT' ? 'campaign' : 'info_outline' }}
+              </span>
+              <span>
+                {{
+                  item.severity === 'IMPORTANT'
+                    ? facade.t('announcementSeverityImportant')
+                    : facade.t('announcementSeverityInfo')
+                }}
+              </span>
+            </span>
+
+            <span class="announcement-read-pill" [class.is-unread]="!item.isRead">
+              {{
+                item.isRead
+                  ? facade.t('announcementStatusRead')
+                  : facade.t('announcementStatusUnread')
+              }}
+            </span>
+
+            <time class="announcement-card-date" [attr.datetime]="item.publishedAt">
+              {{ formatPublishedAt(item.publishedAt) }}
+            </time>
+          </div>
+
+          <h2 class="announcement-card-title">{{ item.title }}</h2>
+          <p class="announcement-card-excerpt">{{ getExcerpt(item.content) }}</p>
+        </button>
+      }
+    </div>
+
+    <app-lounge-pagination
+      [currentPage]="facade.announcementsCurrentPage()"
+      [totalPages]="facade.announcementsTotalPages()"
+      [totalItems]="facade.announcementsTotalItems()"
+      [pageSize]="pageSize"
+      [loading]="facade.isLoadingAnnouncements()"
+      [showingLabel]="facade.t('paginationShowingLabel')"
+      [pageLabel]="facade.t('paginationPageLabel')"
+      [itemsUnit]="facade.t('paginationItemsUnit')"
+      [prevAriaLabel]="facade.t('paginationPrevAria')"
+      [nextAriaLabel]="facade.t('paginationNextAria')"
+      (pageChange)="pageChange.emit($event)"
+    />
+  }
+</section>

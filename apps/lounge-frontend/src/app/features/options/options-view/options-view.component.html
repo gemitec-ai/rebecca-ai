@@ -49,6 +49,7 @@
           [leadingIcon]="'schedule'"
           [options]="timezoneOptions()"
           [selectedValue]="facade.timezone()"
+          [disabled]="facade.isSuspended()"
           [ariaLabel]="facade.t('optionsTimezoneLabel')"
           (valueChange)="timezoneChange.emit($event)"
         />
@@ -66,12 +67,28 @@
         </div>
       </div>
 
+      @if (facade.isDeletionHeld()) {
+        <div id="options-deletion-held-notice" class="deletion-held-notice" role="alert">
+          <span class="material-icons" aria-hidden="true">lock</span>
+          <div>
+            <p>{{ facade.t('optionsDeletionHeldNotice') }}</p>
+            @if (facade.contactEmail(); as email) {
+              <p>{{ facade.t('chatSuspendedContactLabel') }} {{ email }}</p>
+            } @else if (facade.legalUrls()?.legalUrl; as legalUrl) {
+              <a [href]="legalUrl" target="_blank" rel="noopener noreferrer">
+                {{ facade.t('legalCommerceLink') }}
+              </a>
+            }
+          </div>
+        </div>
+      }
+
       <button
         #openDeleteAccountButton
         id="btn-open-delete-account"
         type="button"
         class="danger-open-btn"
-        [disabled]="facade.isLoading()"
+        [disabled]="facade.isLoading() || facade.isDeletionHeld()"
         (click)="facade.openDeleteAccountModal()"
       >
         <span class="material-icons" aria-hidden="true">delete_forever</span>

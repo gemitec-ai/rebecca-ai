@@ -138,9 +138,41 @@ describe('BillingHubComponent', () => {
     );
   });
 
-  it('renders dispute-blocked banner when account status is SUSPENDED', () => {
+  it('renders general suspension banner when SUSPENDED without dispute and dispute-blocked banner when isDisputeSuspension is true', () => {
     facade.accountSummary.update((prev) =>
-      prev ? { ...prev, user: { ...prev.user, status: 'SUSPENDED' } } : prev,
+      prev
+        ? {
+            ...prev,
+            user: {
+              ...prev.user,
+              status: 'SUSPENDED',
+              suspensionCategory: 'TOS_VIOLATION',
+              isDisputeSuspension: false,
+            },
+          }
+        : prev,
+    );
+    fixture.detectChanges();
+
+    expect(
+      queryRequired<HTMLElement>(fixture, '#billing-general-suspended-banner').getAttribute('role'),
+    ).toBe('alert');
+    expect(
+      (fixture.nativeElement as HTMLElement).querySelector('#billing-dispute-blocked-banner'),
+    ).toBeNull();
+
+    facade.accountSummary.update((prev) =>
+      prev
+        ? {
+            ...prev,
+            user: {
+              ...prev.user,
+              status: 'SUSPENDED',
+              suspensionCategory: 'DISPUTE_HOLD',
+              isDisputeSuspension: true,
+            },
+          }
+        : prev,
     );
     fixture.detectChanges();
 

@@ -81,8 +81,24 @@ export class LoungeAccountOptionsStore {
     return Math.min(100, Math.max(0, Math.round((sub.dailyRemainingTurns / sub.dailyTurnQuota) * 100)));
   });
 
+  public readonly isSuspended = computed(
+    () => this.accountSummary()?.user.status === 'SUSPENDED',
+  );
+
+  public readonly isDisputeSuspension = computed(
+    () =>
+      this.isSuspended() &&
+      this.accountSummary()?.user.isDisputeSuspension === true,
+  );
+
+  public readonly isDeletionHeld = computed(
+    () =>
+      this.isSuspended() &&
+      this.accountSummary()?.user.deletionHeld === true,
+  );
+
   public readonly isPastDue = computed(
-    () => this.accountSummary()?.subscription.status === 'PAST_DUE',
+    () => !this.isSuspended() && this.accountSummary()?.subscription.status === 'PAST_DUE',
   );
 
   public readonly hasActiveOrCancelingSubscription = computed(() => {
@@ -91,7 +107,7 @@ export class LoungeAccountOptionsStore {
   });
 
   public readonly isLowQuotaNudge = computed(() => {
-    if (this.lowQuotaNudgeDismissed() || this.shell.newPurchasesPaused()) {
+    if (this.isSuspended() || this.lowQuotaNudgeDismissed() || this.shell.newPurchasesPaused()) {
       return false;
     }
     const sub = this.accountSummary()?.subscription;
@@ -99,7 +115,7 @@ export class LoungeAccountOptionsStore {
   });
 
   public readonly isQuotaExhausted = computed(
-    () => (this.accountSummary()?.subscription.remainingChatTurns ?? 0) <= 0,
+    () => !this.isSuspended() && (this.accountSummary()?.subscription.remainingChatTurns ?? 0) <= 0,
   );
 
   /** Applies an authoritative account summary loaded during Lounge session hydration. */

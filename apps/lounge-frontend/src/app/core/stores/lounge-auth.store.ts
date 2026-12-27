@@ -158,6 +158,9 @@ export class LoungeAuthStore {
           return null;
         }
         if (err.statusCode === 403) {
+          if (err.code === 'ACCOUNT_SUSPENDED') {
+            throw err;
+          }
           await this.authService.signOutFirebase().catch(() => undefined);
           throw err;
         }
@@ -252,6 +255,9 @@ export class LoungeAuthStore {
           ...(creds.xOAuthCode ? { xOAuthCode: creds.xOAuthCode } : {}),
         });
       } catch (err) {
+        if (err instanceof LoungeClientApiError && err.code === 'ACCOUNT_SUSPENDED') {
+          throw err;
+        }
         await this.authService.signOutFirebase().catch(() => undefined);
         throw mapExplicitLoginFailure(err);
       }

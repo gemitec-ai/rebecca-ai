@@ -677,3 +677,60 @@
   line-height: 1.35;
   color: #94a3b8;
 }
+
+.suspended-notice-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.75rem;
+  margin: 0.75rem 1rem 0;
+  padding: 0.9rem 1rem;
+  border-radius: 0.9rem;
+  background: rgba(244, 63, 94, 0.14);
+  border: 1px solid rgba(251, 113, 133, 0.45);
+  color: #ffe4e6;
+}
+
+.suspended-notice-icon {
+  color: #fb7185;
+  flex-shrink: 0;
+}
+
+.suspended-notice-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  flex: 1;
+  min-width: 220px;
+}
+
+.suspended-notice-title {
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.suspended-notice-text {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.45;
+  color: #fecdd3;
+}
+
+.suspended-notice-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.25rem;
+  font-size: 0.8rem;
+}
+
+.suspended-notice-link {
+  color: #e9d5ff;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.suspended-notice-contact {
+  color: #f1f5f9;
+}
