@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.55.0](https://github.com/gemitec-ai/rebecca-ai/compare/v1.54.0...v1.55.0) (2026-12-27)
+
+
+### Features
+
+* **lounge,dashboard:** add account management, suspension controls, and announcements ([#624](https://github.com/gemitec-ai/rebecca-ai/issues/624)) ([70094aa](https://github.com/gemitec-ai/rebecca-ai/commit/70094aa79e601843873039865b5e1c2014063318))
+* **lounge:** add user-sent message deletion with tombstone placeholder ([#623](https://github.com/gemitec-ai/rebecca-ai/issues/623)) ([f7c064f](https://github.com/gemitec-ai/rebecca-ai/commit/f7c064fbb234c4af29dc3595f0ff46f426bde816))
+
 ## [1.54.0](https://github.com/gemitec-ai/rebecca-ai/compare/v1.53.1...v1.54.0) (2026-12-27)
 
 
