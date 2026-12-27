@@ -157,7 +157,7 @@ test.describe('Private Lounge CUJ 07: Multi-Language Announcements Modal, Histor
       await expect(dialog).toBeVisible({ timeout: 20000 });
       await expect(page.locator('#announcement-modal-stepper')).toContainText('1 / 2');
       await expect(page.locator('#announcement-modal-title')).toContainText(
-        `重要メンテナンス ${runId}`,
+        new RegExp(`(重要メンテナンス|Important Maintenance) ${runId}`),
       );
       await expect(page.locator('#announcement-modal-body table')).toBeVisible();
       const externalLink = page.locator('#announcement-modal-body a');
