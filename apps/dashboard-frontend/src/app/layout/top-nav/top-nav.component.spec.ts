@@ -144,4 +144,9 @@ describe('TopNavComponent', () => {
     settingsService.setLanguage('en');
     expect(component.personaName).toBe('Rebecca');
   });
+
+  it('should render semantic header.topbar landmark', () => {
+    const header = (fixture.nativeElement as HTMLElement).querySelector('header.topbar');
+    expect(header).toBeTruthy();
+  });
 });
