@@ -41,6 +41,12 @@ export class BillingHubComponent {
     () => this.facade.accountSummary()?.user.status === 'SUSPENDED',
   );
 
+  public readonly isDisputeSuspension = computed(
+    () =>
+      this.isAccountSuspended() &&
+      this.facade.accountSummary()?.user.isDisputeSuspension === true,
+  );
+
   public readonly isGeoBlocked = computed(() => {
     const catalog = this.facade.billingCatalog();
     return Boolean(catalog && catalog.isEeaResident && !catalog.phase2EeaEnabled);

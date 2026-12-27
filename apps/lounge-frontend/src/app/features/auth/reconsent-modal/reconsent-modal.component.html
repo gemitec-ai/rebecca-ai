@@ -179,6 +179,22 @@
       <span>{{ facade.t('reconsentCta') }}</span>
     </button>
 
+    @if (facade.isDeletionHeld()) {
+      <div id="reconsent-deletion-held-notice" class="reconsent-deletion-held-notice" role="alert">
+        <span class="material-icons" aria-hidden="true">lock</span>
+        <div>
+          <p>{{ facade.t('optionsDeletionHeldNotice') }}</p>
+          @if (facade.contactEmail(); as email) {
+            <p>{{ facade.t('chatSuspendedContactLabel') }} {{ email }}</p>
+          } @else if (facade.legalUrls()?.legalUrl; as legalUrl) {
+            <a [href]="legalUrl" target="_blank" rel="noopener noreferrer">
+              {{ facade.t('legalCommerceLink') }}
+            </a>
+          }
+        </div>
+      </div>
+    }
+
     <div class="reconsent-exit-row">
       <button
         id="btn-reconsent-logout"
@@ -197,7 +213,7 @@
         id="btn-reconsent-delete"
         type="button"
         class="reconsent-link-btn reconsent-delete-link"
-        [disabled]="facade.isLoading()"
+        [disabled]="facade.isLoading() || facade.isDeletionHeld()"
         (click)="requestDeleteAccount.emit()"
       >
         {{ facade.t('reconsentDeleteBtn') }}

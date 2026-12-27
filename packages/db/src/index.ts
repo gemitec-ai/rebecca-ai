@@ -33,6 +33,8 @@ import {
   userConverter,
 } from './converters/bot.converters';
 import {
+  loungeAnnouncementConverter,
+  loungeAnnouncementReadConverter,
   loungeAttachmentConverter,
   loungeCreditLotConverter,
   loungeGalleryConverter,
@@ -231,6 +233,14 @@ export function getCollections(db: Firestore) {
     loungeSystemCounters: db
       .collection(COLLECTIONS.LOUNGE_SYSTEM_COUNTERS)
       .withConverter(loungeSystemCounterConverter),
+    /** Typed admin-authored Private Lounge announcements (`lounge_announcements`). */
+    loungeAnnouncements: db
+      .collection(COLLECTIONS.LOUNGE_ANNOUNCEMENTS)
+      .withConverter(loungeAnnouncementConverter),
+    /** Typed per-user announcement read receipts (`lounge_announcement_reads`). */
+    loungeAnnouncementReads: db
+      .collection(COLLECTIONS.LOUNGE_ANNOUNCEMENT_READS)
+      .withConverter(loungeAnnouncementReadConverter),
   } as const;
 }
 

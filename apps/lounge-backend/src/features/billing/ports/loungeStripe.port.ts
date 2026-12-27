@@ -154,6 +154,8 @@ export interface ILoungeStripeGatewayPort extends IStripeCustomerWithdrawalClean
     readonly reason?: 'duplicate' | 'requested_by_customer' | 'fraudulent';
     readonly amountMinor?: number;
   }): Promise<{ readonly refundId: string }>;
+  /** Cancels a Stripe Subscription at period end; ignores 404/resource_missing or already-canceled states idempotently. */
+  cancelSubscriptionAtPeriodEnd(subscriptionId: string): Promise<void>;
   /** Cancels a Stripe Subscription immediately; ignores 404/resource_missing idempotently. */
   cancelSubscriptionImmediately(subscriptionId: string): Promise<void>;
   /**

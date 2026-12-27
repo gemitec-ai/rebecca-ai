@@ -3,7 +3,7 @@ import {
   LOUNGE_ERROR_CODE_ATTACHMENT_NOT_FOUND,
   type LoungeAttachmentDoc,
 } from '@rebecca/types';
-import { requireActiveGeoEligibleUser } from '../../../domain/loungeAccessPolicy';
+import { requireRegisteredNonDeletingGeoEligibleUser } from '../../../domain/loungeAccessPolicy';
 import type {
   LoungeGeoCompliancePolicy,
   ResolvedClientGeo,
@@ -81,7 +81,12 @@ export class LoungeAttachmentUseCase implements ILoungeAttachmentUseCase {
     attachmentId: string,
     clientGeo?: ResolvedClientGeo,
   ): Promise<{ readonly buffer: Buffer; readonly mimeType: 'image/webp' }> {
-    await requireActiveGeoEligibleUser(this.authRepository, uid, clientGeo, this.geoPolicy);
+    await requireRegisteredNonDeletingGeoEligibleUser(
+      this.authRepository,
+      uid,
+      clientGeo,
+      this.geoPolicy,
+    );
 
     const cleanUid = normalizeSafeAttachmentUid(uid);
     const trimmedId = attachmentId.trim();

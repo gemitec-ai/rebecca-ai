@@ -13,6 +13,9 @@ import type { LoungeLocaleCopy } from '../i18n';
 import { LoungeAccountPort } from '../ports/lounge-account.port';
 import { LoungeGalleryPort } from '../ports/lounge-gallery.port';
 import { LoungeSessionPort } from '../ports/lounge-session.port';
+import {
+  LoungeAnnouncementStore,
+} from '../stores/lounge-announcement.store';
 import { LoungeAccountOptionsStore } from '../stores/lounge-account-options.store';
 import { LoungeAuthStore, type LoungeAuthMode } from '../stores/lounge-auth.store';
 import {
@@ -40,6 +43,7 @@ export class LoungeFacadeService {
   private readonly shell = inject(LoungeShellStore);
   private readonly authStore = inject(LoungeAuthStore);
   private readonly accountStore = inject(LoungeAccountOptionsStore);
+  private readonly announcementStore = inject(LoungeAnnouncementStore);
   private readonly chatStore = inject(LoungeChatStore);
   private readonly galleryStore = inject(LoungeGalleryStore);
   private readonly billingStore = inject(LoungeBillingStore);
@@ -87,10 +91,31 @@ export class LoungeFacadeService {
   public readonly canConfirmDeleteAccount = this.accountStore.canConfirmDeleteAccount;
   public readonly remainingTurnsPercent = this.accountStore.remainingTurnsPercent;
   public readonly isPastDue = this.accountStore.isPastDue;
+  public readonly isSuspended = this.accountStore.isSuspended;
+  public readonly isDisputeSuspension = this.accountStore.isDisputeSuspension;
+  public readonly isDeletionHeld = this.accountStore.isDeletionHeld;
   public readonly hasActiveOrCancelingSubscription =
     this.accountStore.hasActiveOrCancelingSubscription;
   public readonly isLowQuotaNudge = this.accountStore.isLowQuotaNudge;
   public readonly isQuotaExhausted = this.accountStore.isQuotaExhausted;
+
+  // Announcement signals
+  public readonly announcementsItems = this.announcementStore.items;
+  public readonly announcementsCurrentPage = this.announcementStore.currentPage;
+  public readonly announcementsTotalPages = this.announcementStore.totalPages;
+  public readonly announcementsTotalItems = this.announcementStore.totalItems;
+  public readonly isLoadingAnnouncements = this.announcementStore.isLoadingList;
+  public readonly announcementsLoadError = this.announcementStore.listLoadError;
+  public readonly announcementUnreadCount = this.announcementStore.unreadCount;
+  public readonly formattedAnnouncementUnreadBadge =
+    this.announcementStore.formattedUnreadBadge;
+  public readonly announcementPopupQueue = this.announcementStore.popupQueue;
+  public readonly announcementPopupIndex = this.announcementStore.popupIndex;
+  public readonly isAnnouncementPopupOpen = this.announcementStore.isPopupOpen;
+  public readonly activeAnnouncementModalItem = this.announcementStore.activeModalItem;
+  public readonly hasMoreAnnouncementPopupItems = this.announcementStore.hasMoreInPopup;
+  public readonly isMarkingAnnouncementRead = this.announcementStore.isMarkingRead;
+  public readonly announcementMarkReadError = this.announcementStore.markReadError;
 
   // Chat signals
   public readonly activeSession = this.chatStore.activeSession;
@@ -292,7 +317,7 @@ export class LoungeFacadeService {
   }
 
   /** Navigates across authenticated Lounge views and closes the Sidebar drawer automatically. */
-  public navigateTo(view: 'CHAT' | 'GALLERY' | 'BILLING' | 'OPTIONS'): void {
+  public navigateTo(view: 'CHAT' | 'GALLERY' | 'BILLING' | 'ANNOUNCEMENTS' | 'OPTIONS'): void {
     if (view === 'BILLING') {
       void this.openBilling('PLANS');
       return;
@@ -302,8 +327,38 @@ export class LoungeFacadeService {
     if (view === 'GALLERY') {
       this.galleryStore.onEnterGallery(Boolean(this.chatStore.activeSession()));
     }
+    if (view === 'ANNOUNCEMENTS') {
+      void this.announcementStore.loadPage(1);
+    }
     this.shell.activeView.set(view);
     this.shell.isSidebarOpen.set(false);
+  }
+
+  /** Loads a 1-based page of published Private Lounge announcements. */
+  public loadAnnouncementsPage(page: number): Promise<void> {
+    return this.announcementStore.loadPage(page);
+  }
+
+  /** Opens an announcement card inside the shared detail modal. */
+  public openAnnouncementDetail(
+    item: Parameters<LoungeAnnouncementStore['openDetail']>[0],
+  ): void {
+    this.announcementStore.openDetail(item);
+  }
+
+  /** Closes the announcement modal or popup stepper safely without marking read. */
+  public closeAnnouncementModal(): void {
+    this.announcementStore.closeModalSafely();
+  }
+
+  /** Marks the currently displayed announcement as read and advances/closes cleanly. */
+  public markActiveAnnouncementRead(): Promise<void> {
+    return this.announcementStore.markActiveAsRead();
+  }
+
+  /** Triggers the startup unread announcements popup stepper once when priority gates allow. */
+  public maybeOpenStartupAnnouncementPopup(): void {
+    this.announcementStore.maybeOpenStartupPopup();
   }
 
   /** Navigates into the 3-Tab Billing & Usage Hub view and fetches the requested tab payload. */
@@ -534,6 +589,10 @@ export class LoungeFacadeService {
     this.accountStore.applyHydratedSummary(summary, catalogTotal);
     this.galleryStore.hydrateInitialGallery(galleryPage, catalogTotal);
     this.chatStore.hydrateInitialChat(session, messagesPage);
+    if (summary.user.status === 'SUSPENDED') {
+      this.chatStore.clearPendingAttachment(true);
+    }
+    void this.announcementStore.loadUnreadForSessionBootstrap();
     return this.accountStore.accountSummary()?.user ?? fallbackUser;
   }
 
@@ -541,6 +600,7 @@ export class LoungeFacadeService {
     this.attachmentBlobCache.revokeAll();
     this.galleryBlobCache.revokeAll();
     this.accountStore.reset();
+    this.announcementStore.reset();
     this.chatStore.reset();
     this.galleryStore.reset();
     this.billingStore.reset();

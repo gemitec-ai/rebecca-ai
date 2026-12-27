@@ -3,7 +3,7 @@ import type {
   LoungeGalleryListResponseDto,
   LoungePaginationQueryDto,
 } from '@rebecca/types';
-import { requireActiveGeoEligibleUser } from '../../../domain/loungeAccessPolicy';
+import { requireRegisteredNonDeletingGeoEligibleUser } from '../../../domain/loungeAccessPolicy';
 import type {
   LoungeGeoCompliancePolicy,
   ResolvedClientGeo,
@@ -106,7 +106,12 @@ export class LoungeGalleryUseCase implements ILoungeGalleryUseCase {
     query?: LoungePaginationQueryDto,
     clientGeo?: ResolvedClientGeo,
   ): Promise<LoungeGalleryListResponseDto> {
-    await requireActiveGeoEligibleUser(this.authRepository, uid, clientGeo, this.geoPolicy);
+    await requireRegisteredNonDeletingGeoEligibleUser(
+      this.authRepository,
+      uid,
+      clientGeo,
+      this.geoPolicy,
+    );
     const safeQuery = normalizePaginationQuery(query, DEFAULT_LOUNGE_GALLERY_LIMIT);
     const page = await this.galleryRepository.listGalleryByUid(uid, safeQuery);
 
@@ -137,7 +142,12 @@ export class LoungeGalleryUseCase implements ILoungeGalleryUseCase {
     size: LoungeGalleryImageSize,
     clientGeo?: ResolvedClientGeo,
   ): Promise<LoungeGalleryBinaryImage> {
-    await requireActiveGeoEligibleUser(this.authRepository, uid, clientGeo, this.geoPolicy);
+    await requireRegisteredNonDeletingGeoEligibleUser(
+      this.authRepository,
+      uid,
+      clientGeo,
+      this.geoPolicy,
+    );
 
     const cleanId = assetId.trim();
     if (!LOUNGE_GALLERY_ASSET_ID_PATTERN.test(cleanId)) {

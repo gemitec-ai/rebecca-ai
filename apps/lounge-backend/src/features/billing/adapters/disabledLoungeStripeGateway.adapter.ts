@@ -68,6 +68,10 @@ export class DisabledLoungeStripeGatewayAdapter implements ILoungeStripeGatewayP
     return this.throwComingSoon();
   }
 
+  public async cancelSubscriptionAtPeriodEnd(): Promise<void> {
+    return undefined;
+  }
+
   public async cancelSubscriptionImmediately(): Promise<void> {
     return undefined;
   }

@@ -21,6 +21,8 @@ import { LoungeGalleryController } from './features/gallery/controllers/loungeGa
 import { createLoungeGalleryRouter } from './features/gallery/routers/loungeGallery.router';
 import { LoungeAttachmentController } from './features/attachments/controllers/loungeAttachment.controller';
 import { createLoungeAttachmentRouter } from './features/attachments/routers/loungeAttachment.router';
+import { LoungeAnnouncementController } from './features/announcements/controllers/loungeAnnouncement.controller';
+import { createLoungeAnnouncementRouter } from './features/announcements/routers/loungeAnnouncement.router';
 import { LoungeBillingController } from './features/billing/controllers/loungeBilling.controller';
 import { createLoungeBillingRouter } from './features/billing/routers/loungeBilling.router';
 import { extractTraceHeader } from './utils/errors';
@@ -71,9 +73,9 @@ export function createLoungeApp(deps: LoungeAppDependencies): Express {
       credentials: true,
     }),
   );
-  // Prevent browser or proxy caching on all /api/v1/lounge/* responses including early parser/rate-limit rejections.
+  // Prevent browser or proxy caching on all /api/v1/lounge/* and /internal/lounge/* responses.
   app.use(
-    '/api/v1/lounge',
+    ['/api/v1/lounge', '/internal/lounge'],
     function loungeNoStoreMiddleware(_req: Request, res: Response, next: NextFunction): void {
       res.setHeader('Cache-Control', 'no-store');
       next();
@@ -236,6 +238,20 @@ export function createLoungeApp(deps: LoungeAppDependencies): Express {
     );
   }
 
+  if (deps.announcementUseCase) {
+    const announcementController = new LoungeAnnouncementController(
+      deps.announcementUseCase,
+      deps.defaultGeoCountryCode,
+      trustedGeoHeader,
+    );
+    mountAuthenticatedLoungeZone(
+      app,
+      '/api/v1/lounge/announcements',
+      requireAuth,
+      createLoungeAnnouncementRouter(announcementController),
+    );
+  }
+
   if (billingController) {
     mountAuthenticatedLoungeZone(
       app,
@@ -246,6 +262,9 @@ export function createLoungeApp(deps: LoungeAppDependencies): Express {
   }
   if (deps.batchRouter) {
     app.use('/api/v1/lounge/batch', deps.batchRouter);
+  }
+  if (deps.internalAdminRouter) {
+    app.use('/internal/lounge', deps.internalAdminRouter);
   }
 
   // Express error boundary catching malformed JSON / oversized payloads and unexpected middleware failures

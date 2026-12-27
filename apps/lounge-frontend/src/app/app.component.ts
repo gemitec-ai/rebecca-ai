@@ -26,6 +26,8 @@ import { GalleryLightboxModalComponent } from './features/gallery/gallery-lightb
 import { GalleryViewComponent } from './features/gallery/gallery-view/gallery-view.component';
 import { DeleteAccountModalComponent } from './features/options/delete-account-modal/delete-account-modal.component';
 import { OptionsViewComponent } from './features/options/options-view/options-view.component';
+import { AnnouncementModalComponent } from './features/announcements/announcement-modal/announcement-modal.component';
+import { AnnouncementsViewComponent } from './features/announcements/announcements-view/announcements-view.component';
 import { LoungeGalleryImagePipe } from './shared/pipes/lounge-gallery-image.pipe';
 
 /** Auto-dismiss delay for global API/validation error toasts. */
@@ -66,6 +68,8 @@ const MAX_SET_TIMEOUT_DELAY_MS = 2_147_483_647;
     BillingHubComponent,
     DeleteAccountModalComponent,
     GalleryLightboxModalComponent,
+    AnnouncementModalComponent,
+    AnnouncementsViewComponent,
     LoungeGalleryImagePipe,
   ],
   templateUrl: './app.component.html',
@@ -196,6 +200,34 @@ export class AppComponent {
       }
     });
 
+    // Strict modal priority gate: startup unread announcements popup only opens once per
+    // authenticated session when re-consent and account-deletion modals are inactive.
+    effect(() => {
+      const canShowPopup =
+        this.isAuthenticatedShell() &&
+        !this.facade.isReconsentRequired() &&
+        this.facade.deleteAccountStep() === 0 &&
+        this.facade.selectedCheckoutProduct() === null &&
+        this.selectedImageUrl() === null &&
+        !this.facade.isSidebarOpen() &&
+        this.facade.announcementUnreadCount() > 0;
+      if (canShowPopup) {
+        queueMicrotask(() => {
+          if (
+            this.isAuthenticatedShell() &&
+            !this.facade.isReconsentRequired() &&
+            this.facade.deleteAccountStep() === 0 &&
+            this.facade.selectedCheckoutProduct() === null &&
+            this.selectedImageUrl() === null &&
+            !this.facade.isSidebarOpen() &&
+            this.facade.announcementUnreadCount() > 0
+          ) {
+            this.facade.maybeOpenStartupAnnouncementPopup();
+          }
+        });
+      }
+    });
+
     effect((onCleanup) => {
       const isAuth = this.isAuthenticatedShell();
       const nextResetIso = this.facade.accountSummary()?.subscription.nextDailyResetAt ?? null;
@@ -301,6 +333,7 @@ export class AppComponent {
       this.facade.deleteAccountStep() > 0 ||
       this.facade.isReconsentRequired() ||
       this.facade.selectedCheckoutProduct() !== null ||
+      this.facade.activeAnnouncementModalItem() !== null ||
       this.selectedImageUrl() !== null
     ) {
       return;
@@ -326,6 +359,15 @@ export class AppComponent {
       workspaceEl.scrollTop = 0;
     }
     void this.facade.loadGalleryPage(page);
+  }
+
+  /** Changes the active Announcements history page and scrolls the workspace back to top. */
+  public onAnnouncementsPageChange(page: number): void {
+    const workspaceEl = this.loungeWorkspaceRef()?.nativeElement;
+    if (workspaceEl) {
+      workspaceEl.scrollTop = 0;
+    }
+    void this.facade.loadAnnouncementsPage(page);
   }
 
   /** Switches active UI and conversational response language via allowlisted options. */

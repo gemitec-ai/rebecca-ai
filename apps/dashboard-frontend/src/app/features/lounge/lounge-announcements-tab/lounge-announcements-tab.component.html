@@ -1,0 +1,373 @@
+<section class="glass-panel section-card">
+  <h2 class="section-title">
+    {{
+      (editingAnnId() ? 'lounge.ann_edit_title' : 'lounge.ann_new_title') | translate
+    }}
+  </h2>
+
+  <div class="notice-banner info">
+    <span class="material-icons">gavel</span>
+    <span>{{ 'lounge.ann_guidance' | translate }}</span>
+  </div>
+
+  <div class="ann-form-grid">
+    <div class="form-field">
+      <span class="field-label">{{ 'lounge.ann_severity_label' | translate }}</span>
+      <app-dropdown
+        [options]="severityOptions"
+        [selectedOption]="annSeverity()"
+        icon="campaign"
+        (selectionChange)="onSeverityChange($event)"
+      />
+    </div>
+
+    <div class="form-field">
+      <span class="field-label">{{ 'lounge.ann_locale_label' | translate }}</span>
+      <app-dropdown
+        [options]="sourceLocaleOptions"
+        [selectedOption]="annSourceLocale()"
+        icon="language"
+        (selectionChange)="onSourceLocaleChange($event)"
+      />
+    </div>
+
+    <div class="ai-translate-actions span-2">
+      <button
+        id="btn-translate-missing"
+        type="button"
+        class="btn-ai"
+        [disabled]="!canTranslateMissing()"
+        (click)="translateMissingLanguages()"
+      >
+        <span class="material-icons" [class.spin-icon]="isTranslatingAnn()">
+          {{ isTranslatingAnn() ? 'autorenew' : 'auto_awesome' }}
+        </span>
+        <span>
+          {{
+            (isTranslatingAnn() ? 'lounge.ann_translating' : 'lounge.ann_translate_missing_btn')
+              | translate
+          }}
+          @if (!isTranslatingAnn() && missingTargetLocales().length > 0) {
+            ({{ missingTargetLocales().length }})
+          }
+        </span>
+      </button>
+
+      <button
+        id="btn-translate-all"
+        type="button"
+        class="btn-secondary small"
+        [disabled]="!canTranslateAll()"
+        (click)="requestTranslateAllLanguages()"
+      >
+        <span class="material-icons">translate</span>
+        <span>{{ 'lounge.ann_translate_all_btn' | translate }}</span>
+      </button>
+    </div>
+  </div>
+
+  <div
+    class="lang-tab-bar"
+    role="tablist"
+    [attr.aria-label]="'lounge.ann_lang_tablist_label' | translate"
+  >
+    @for (lang of supportedLanguages; track lang) {
+      <button
+        [id]="'ann-lang-tab-' + lang"
+        type="button"
+        role="tab"
+        class="lang-tab-btn"
+        [class.active]="activeAnnLang() === lang"
+        [attr.aria-selected]="activeAnnLang() === lang"
+        aria-controls="ann-lang-tabpanel"
+        [attr.tabindex]="activeAnnLang() === lang ? 0 : -1"
+        (click)="selectAnnLang(lang)"
+        (keydown)="onAnnLangTabKeydown($event, lang)"
+      >
+        <span class="lang-status-dot" [attr.data-state]="getLocaleStatus(lang)" aria-hidden="true"></span>
+        <span class="lang-code">{{ lang.toUpperCase() }}</span>
+        @if (lang === annSourceLocale()) {
+          <span class="lang-chip source">{{ 'lounge.ann_lang_badge_source' | translate }}</span>
+        } @else if (isAiDrafted(lang)) {
+          <span class="lang-chip ai">{{ 'lounge.ann_lang_badge_ai' | translate }}</span>
+        }
+      </button>
+    }
+  </div>
+
+  <div
+    id="ann-lang-tabpanel"
+    class="lang-tabpanel"
+    role="tabpanel"
+    [attr.aria-labelledby]="'ann-lang-tab-' + activeAnnLang()"
+  >
+    @if (activeAnnLang() !== annSourceLocale() && getLocaleStatus(activeAnnLang()) === 'EMPTY') {
+      <div class="notice-banner muted-note" role="status">
+        <span class="material-icons">info_outline</span>
+        <span>{{ 'lounge.ann_empty_fallback_note' | translate }}</span>
+      </div>
+    }
+
+    @if (hasIncompleteLocale()) {
+      <div class="notice-banner warning" role="alert">
+        <span class="material-icons">warning_amber</span>
+        <span>{{ 'lounge.ann_incomplete_locale_hint' | translate }}</span>
+      </div>
+    }
+
+    <div class="form-field">
+      <label for="ann-title-input">
+        {{ 'lounge.ann_title_label' | translate }} ({{ activeAnnLang().toUpperCase() }})
+        <span class="muted">({{ activeTranslation().title.length }}/{{ maxAnnTitleLength }})</span>
+      </label>
+      <input
+        id="ann-title-input"
+        type="text"
+        class="text-input"
+        [disabled]="isTranslatingAnn()"
+        [attr.lang]="activeAnnLang()"
+        [attr.maxlength]="maxAnnTitleLength"
+        [ngModel]="activeTranslation().title"
+        (ngModelChange)="updateActiveTitle($event)"
+      />
+    </div>
+
+    <div class="editor-mode-toggle">
+      <button
+        type="button"
+        class="filter-pill"
+        [class.active]="editorMode() === 'EDIT'"
+        (click)="editorMode.set('EDIT')"
+      >
+        {{ 'lounge.ann_tab_edit' | translate }}
+      </button>
+      <button
+        type="button"
+        class="filter-pill"
+        [class.active]="editorMode() === 'PREVIEW'"
+        (click)="editorMode.set('PREVIEW')"
+      >
+        {{ 'lounge.ann_tab_preview' | translate }}
+      </button>
+    </div>
+
+    <div class="markdown-split" [attr.data-mode]="editorMode()">
+      <div class="editor-pane">
+        <label for="ann-body-input" class="field-label">
+          {{ 'lounge.ann_body_label' | translate }} ({{ activeAnnLang().toUpperCase() }})
+          <span class="muted">({{ activeTranslation().content.length }}/{{ maxAnnContentLength }})</span>
+        </label>
+        <textarea
+          id="ann-body-input"
+          rows="10"
+          class="textarea-input"
+          [disabled]="isTranslatingAnn()"
+          [attr.lang]="activeAnnLang()"
+          [attr.maxlength]="maxAnnContentLength"
+          [ngModel]="activeTranslation().content"
+          (ngModelChange)="updateActiveContent($event)"
+        ></textarea>
+      </div>
+
+      <div class="preview-pane">
+        <span class="field-label">{{ 'lounge.ann_tab_preview' | translate }}</span>
+        <div
+          id="ann-live-preview"
+          class="markdown-preview announcement-markdown-body"
+          [attr.lang]="activeAnnLang()"
+          [innerHTML]="activeTranslation().content | announcementMarkdown"
+        ></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="form-actions">
+    @if (editingAnnId()) {
+      <button
+        type="button"
+        class="btn-secondary"
+        [disabled]="isTranslatingAnn() || isSavingAnn()"
+        (click)="resetAnnouncementForm()"
+      >
+        {{ 'lounge.ann_cancel_edit' | translate }}
+      </button>
+    }
+    <button
+      id="btn-save-announcement"
+      type="button"
+      class="btn-primary"
+      [disabled]="!canSaveAnnouncement()"
+      (click)="saveAnnouncement()"
+    >
+      @if (isSavingAnn()) {
+        <span class="material-icons spin-icon">autorenew</span>
+      }
+      <span>
+        {{
+          (editingAnnId() ? 'lounge.ann_update_btn' : 'lounge.ann_save_btn') | translate
+        }}
+      </span>
+    </button>
+  </div>
+</section>
+
+<section class="glass-panel section-card">
+  @if (annLoading()) {
+    <div class="state-box" role="status">
+      <span class="material-icons spin-icon">autorenew</span>
+    </div>
+  } @else if (annError()) {
+    <div class="state-box error" role="alert">
+      {{ 'lounge.ann_load_error' | translate }}
+    </div>
+  } @else if (announcements().length === 0) {
+    <div class="state-box">{{ 'lounge.ann_empty' | translate }}</div>
+  } @else {
+    <div class="table-wrap">
+      <table class="lounge-table">
+        <thead>
+          <tr>
+            <th>{{ 'lounge.ann_title_label' | translate }}</th>
+            <th>{{ 'lounge.ann_severity_label' | translate }}</th>
+            <th>{{ 'lounge.ann_col_languages' | translate }}</th>
+            <th>{{ 'lounge.ann_col_published' | translate }}</th>
+            <th>{{ 'lounge.ann_col_actions' | translate }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (item of announcements(); track item.id) {
+            <tr>
+              <td [attr.data-label]="'lounge.ann_title_label' | translate">
+                <strong>{{ getAnnouncementDisplayTitle(item) }}</strong>
+              </td>
+              <td [attr.data-label]="'lounge.ann_severity_label' | translate">
+                <span class="status-badge" [attr.data-severity]="item.severity">
+                  {{ item.severity }}
+                </span>
+              </td>
+              <td [attr.data-label]="'lounge.ann_col_languages' | translate">
+                <div class="locale-pills">
+                  <span class="locale-count">
+                    {{ getAnnouncementLocales(item).length }}/{{ supportedLanguages.length }}
+                  </span>
+                  @for (loc of getAnnouncementLocales(item); track loc) {
+                    <span class="locale-pill" [class.source]="loc === item.sourceLocale">
+                      {{ loc.toUpperCase() }}
+                    </span>
+                  }
+                </div>
+              </td>
+              <td [attr.data-label]="'lounge.ann_col_published' | translate">
+                {{ formatDate(item.publishedAt) }}
+              </td>
+              <td [attr.data-label]="'lounge.ann_col_actions' | translate">
+                <div class="row-actions">
+                  <button
+                    type="button"
+                    class="btn-secondary small"
+                    [disabled]="isTranslatingAnn()"
+                    (click)="startEditAnnouncement(item)"
+                  >
+                    {{ 'lounge.ann_edit_btn' | translate }}
+                  </button>
+                  <button
+                    type="button"
+                    class="btn-danger small"
+                    [disabled]="isTranslatingAnn()"
+                    (click)="requestDeleteAnnouncement(item)"
+                  >
+                    {{ 'lounge.ann_delete_btn' | translate }}
+                  </button>
+                </div>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+
+    <app-pagination
+      [currentPage]="annPage()"
+      [totalPages]="annTotalPages()"
+      [totalItems]="annTotalItems()"
+      [itemsLabel]="'lounge.pagination_announcements' | translate"
+      [isLoading]="annLoading()"
+      (pageChange)="loadAnnouncements($event)"
+    />
+  }
+</section>
+
+@if (isOverwriteTranslateModalOpen()) {
+  <div class="modal-backdrop" (click)="!isTranslatingAnn() && isOverwriteTranslateModalOpen.set(false)">
+    <div
+      class="modal-card glass-panel"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="overwrite-translate-modal-heading"
+      (click)="$event.stopPropagation()"
+    >
+      <h2 id="overwrite-translate-modal-heading">
+        {{ 'lounge.ann_overwrite_modal_title' | translate }}
+      </h2>
+      <p class="muted">{{ 'lounge.ann_overwrite_modal_body' | translate }}</p>
+      <div class="modal-actions">
+        <button
+          type="button"
+          class="btn-secondary"
+          [disabled]="isTranslatingAnn()"
+          (click)="isOverwriteTranslateModalOpen.set(false)"
+        >
+          {{ 'lounge.btn_cancel' | translate }}
+        </button>
+        <button
+          id="btn-confirm-overwrite-translate"
+          type="button"
+          class="btn-primary"
+          [disabled]="isTranslatingAnn()"
+          (click)="confirmTranslateAllLanguages()"
+        >
+          <span class="material-icons">auto_awesome</span>
+          <span>{{ 'lounge.ann_overwrite_confirm_btn' | translate }}</span>
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+@if (pendingDeleteAnn(); as target) {
+  <div class="modal-backdrop" (click)="!isDeletingAnn() && cancelDeleteAnnouncement()">
+    <div
+      class="modal-card glass-panel"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="delete-ann-modal-heading"
+      (click)="$event.stopPropagation()"
+    >
+      <h2 id="delete-ann-modal-heading">{{ 'lounge.ann_delete_modal_title' | translate }}</h2>
+      <p><strong>{{ getAnnouncementDisplayTitle(target) }}</strong></p>
+      <p class="muted">{{ 'lounge.ann_delete_modal_body' | translate }}</p>
+      <div class="modal-actions">
+        <button
+          type="button"
+          class="btn-secondary"
+          [disabled]="isDeletingAnn()"
+          (click)="cancelDeleteAnnouncement()"
+        >
+          {{ 'lounge.btn_cancel' | translate }}
+        </button>
+        <button
+          id="btn-confirm-delete-announcement"
+          type="button"
+          class="btn-danger"
+          [disabled]="isDeletingAnn()"
+          (click)="confirmDeleteAnnouncement()"
+        >
+          @if (isDeletingAnn()) {
+            <span class="material-icons spin-icon">autorenew</span>
+          }
+          <span>{{ 'lounge.ann_delete_btn' | translate }}</span>
+        </button>
+      </div>
+    </div>
+  </div>
+}

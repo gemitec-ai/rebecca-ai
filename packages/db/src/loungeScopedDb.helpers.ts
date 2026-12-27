@@ -3,7 +3,10 @@
  */
 
 import type { CollectionReference } from '@google-cloud/firestore';
+import { buildLoungeAnnouncementReadDocId } from './converters/lounge/loungeAnnouncement.converters';
 import type {
+  LoungeAnnouncementDoc,
+  LoungeAnnouncementReadDoc,
   LoungeAttachmentDoc,
   LoungeCreditLotDoc,
   LoungeGalleryItemDoc,
@@ -26,6 +29,8 @@ export interface LoungeDbCollections {
   readonly loungeCreditLots: CollectionReference<LoungeCreditLotDoc>;
   readonly loungeQuotaLedger: CollectionReference<LoungeQuotaLedgerDoc>;
   readonly loungeAttachments: CollectionReference<LoungeAttachmentDoc>;
+  readonly loungeAnnouncements?: CollectionReference<LoungeAnnouncementDoc>;
+  readonly loungeAnnouncementReads?: CollectionReference<LoungeAnnouncementReadDoc>;
 }
 
 /**
@@ -142,6 +147,30 @@ export function createUserScopedLoungeAttachmentDb(
     userDoc: () => collections.loungeUsers.doc(scopedUid),
     attachmentDoc: (attachmentId: string) => collections.loungeAttachments.doc(attachmentId),
     attachmentsQuery: () => collections.loungeAttachments.where('uid', '==', scopedUid),
+    assertOwned: <T extends { uid: string }>(record: T, collectionName: string): T =>
+      assertLoungeRecordOwnedByUid(record, scopedUid, collectionName),
+  };
+}
+
+/**
+ * Creates a strictly tenant-scoped accessor for Private Lounge announcement read receipts.
+ *
+ * @throws Error When `uid` is empty or whitespace.
+ */
+export function createUserScopedLoungeAnnouncementReadDb(
+  collections: {
+    readonly loungeAnnouncementReads: CollectionReference<LoungeAnnouncementReadDoc>;
+  },
+  uid: string,
+) {
+  const scopedUid = normalizeScopedLoungeUid(uid);
+  return {
+    uid: scopedUid,
+    readDoc: (announcementId: string) =>
+      collections.loungeAnnouncementReads.doc(
+        buildLoungeAnnouncementReadDocId(scopedUid, announcementId),
+      ),
+    readsQuery: () => collections.loungeAnnouncementReads.where('uid', '==', scopedUid),
     assertOwned: <T extends { uid: string }>(record: T, collectionName: string): T =>
       assertLoungeRecordOwnedByUid(record, scopedUid, collectionName),
   };

@@ -594,3 +594,42 @@ button.turns-pill.turns-pill-warning {
     opacity: 1;
   }
 }
+
+.hamburger-btn {
+  position: relative;
+}
+
+.hamburger-unread-dot {
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #f43f5e;
+  box-shadow: 0 0 0 2px rgba(15, 16, 28, 0.92);
+}
+
+.account-suspended-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(244, 63, 94, 0.2);
+  border: 1px solid rgba(251, 113, 133, 0.55);
+  color: #fecdd3;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.account-suspended-badge .material-icons {
+  font-size: 13px;
+}
+
+.nav-unread-badge {
+  background: rgba(244, 63, 94, 0.25);
+  border: 1px solid rgba(251, 113, 133, 0.55);
+  color: #fecdd3;
+}

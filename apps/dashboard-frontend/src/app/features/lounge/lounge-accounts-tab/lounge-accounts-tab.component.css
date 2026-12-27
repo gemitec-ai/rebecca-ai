@@ -1,0 +1,206 @@
+.filters-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.status-pills {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.search-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 240px;
+}
+
+.search-icon {
+  position: absolute;
+  left: 0.7rem;
+  color: var(--text-muted);
+  font-size: 18px;
+}
+
+.search-input {
+  padding-left: 2.2rem;
+}
+
+.clear-btn {
+  margin-left: 0.5rem;
+  min-height: 36px;
+  padding: 0 0.75rem;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.clear-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: var(--border-highlight);
+  color: var(--text-main);
+}
+
+.clear-btn:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.clickable-row {
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.clickable-row td {
+  transition: background-color 0.15s ease;
+}
+
+.clickable-row td:first-child {
+  position: relative;
+}
+
+.clickable-row td:first-child::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 100%;
+  width: 3px;
+  background: var(--color-primary);
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  box-shadow: 0 0 8px var(--color-primary-glow);
+}
+
+.clickable-row:hover td {
+  background: rgba(168, 85, 247, 0.08);
+}
+
+.clickable-row:hover td:first-child::before {
+  opacity: 1;
+}
+
+.clickable-row:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+
+.account-cell,
+.stack-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.last-login-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.last-login-cell .material-icons {
+  transition: transform 0.15s ease, color 0.15s ease;
+}
+
+.clickable-row:hover .last-login-cell .material-icons {
+  transform: translateX(2px);
+  color: var(--text-main);
+}
+
+.ticket-badge {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  background: rgba(168, 85, 247, 0.2);
+  border: 1px solid rgba(192, 132, 252, 0.35);
+  color: var(--text-main);
+}
+
+.drawer-content {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 0 0 1.5rem 0;
+}
+
+.detail-header,
+.detail-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.9rem 1rem;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid var(--border-color);
+}
+
+.detail-header .status-badge {
+  align-self: flex-start;
+}
+
+.detail-section h3 {
+  margin: 0;
+  font-size: 0.92rem;
+  color: var(--text-main);
+}
+
+.audit-box {
+  background: rgba(239, 68, 68, 0.08);
+  border: 1px solid rgba(239, 68, 68, 0.3);
+}
+
+.lot-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.45rem 0;
+  border-bottom: 1px solid var(--border-color);
+  font-size: 0.84rem;
+}
+
+.radio-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.radio-option,
+.checkbox-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  font-size: 0.88rem;
+  color: var(--text-main);
+}
+
+.warning-hint {
+  font-size: 0.78rem;
+  color: var(--danger);
+}
+
+@media (max-width: 1024px) {
+  .clickable-row td:first-child::before {
+    display: none;
+  }
+
+  .account-cell,
+  .stack-cell {
+    align-items: flex-end;
+    text-align: right;
+  }
+
+  .last-login-cell {
+    justify-content: flex-end;
+  }
+}

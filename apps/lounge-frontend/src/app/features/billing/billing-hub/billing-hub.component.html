@@ -61,10 +61,17 @@
   >
     <div class="tabpanel-surface">
       @if (isAccountSuspended()) {
-        <div id="billing-dispute-blocked-banner" class="billing-alert-card danger" role="alert">
-          <span class="material-icons" aria-hidden="true">gpp_maybe</span>
-          <span>{{ facade.t('billingDisputeBlockedNotice') }}</span>
-        </div>
+        @if (isDisputeSuspension()) {
+          <div id="billing-dispute-blocked-banner" class="billing-alert-card danger" role="alert">
+            <span class="material-icons" aria-hidden="true">gpp_maybe</span>
+            <span>{{ facade.t('billingDisputeBlockedNotice') }}</span>
+          </div>
+        } @else {
+          <div id="billing-general-suspended-banner" class="billing-alert-card danger" role="alert">
+            <span class="material-icons" aria-hidden="true">block</span>
+            <span>{{ facade.t('billingGeneralSuspendedNotice') }}</span>
+          </div>
+        }
       } @else if (isGeoBlocked()) {
         <div id="billing-geo-blocked-banner" class="billing-alert-card warning" role="status">
           <span class="material-icons" aria-hidden="true">public_off</span>
@@ -264,11 +271,13 @@
                   } @else if (!product.eligible) {
                     <span>
                       {{
-                        product.ineligibleReason === 'TRIAL_ALREADY_USED'
-                          ? facade.t('billingPlanUsedBadge')
-                          : product.ineligibleReason === 'SUBSCRIPTION_ALREADY_ACTIVE'
-                            ? facade.t('billingPlanActiveBadge')
-                            : facade.t('billingUnavailableBtn')
+                        product.ineligibleReason === 'ACCOUNT_SUSPENDED' || isAccountSuspended()
+                          ? facade.t('billingSuspendedBtn')
+                          : product.ineligibleReason === 'TRIAL_ALREADY_USED'
+                            ? facade.t('billingPlanUsedBadge')
+                            : product.ineligibleReason === 'SUBSCRIPTION_ALREADY_ACTIVE'
+                              ? facade.t('billingPlanActiveBadge')
+                              : facade.t('billingUnavailableBtn')
                       }}
                     </span>
                   } @else {
@@ -404,7 +413,7 @@
       }
 
       @if (facade.subscriptionDetail(); as detail) {
-        @if (detail.expiringSoonWarning; as expWarn) {
+        @if (!isAccountSuspended() && detail.expiringSoonWarning; as expWarn) {
           <div id="billing-expiring-lot-warning" class="billing-alert-card warning" role="status">
             <span class="material-icons" aria-hidden="true">hourglass_bottom</span>
             <div class="billing-alert-body">

@@ -10,7 +10,10 @@ import {
   type LoungeSession,
   type LoungeTokenUsage,
 } from '@rebecca/types';
-import { requireActiveGeoEligibleUser } from '../../../domain/loungeAccessPolicy';
+import {
+  requireActiveGeoEligibleUser,
+  requireRegisteredNonDeletingGeoEligibleUser,
+} from '../../../domain/loungeAccessPolicy';
 import {
   type LoungeGeoCompliancePolicy,
   type ResolvedClientGeo,
@@ -199,7 +202,7 @@ export class LoungeSessionUseCase implements ILoungeSessionUseCase {
     clientGeo?: ResolvedClientGeo,
     traceHeader?: string,
   ): Promise<LoungeSession> {
-    const user = await requireActiveGeoEligibleUser(
+    const user = await requireRegisteredNonDeletingGeoEligibleUser(
       this.authRepository,
       uid,
       clientGeo,
@@ -211,6 +214,19 @@ export class LoungeSessionUseCase implements ILoungeSessionUseCase {
     const existing = await this.sessionRepository.findSessionByUid(uid);
     if (existing) {
       return existing;
+    }
+    if (user.status === 'SUSPENDED') {
+      return {
+        id: uid,
+        uid,
+        title: '',
+        messageCount: 0,
+        currentEmotion: 'NEUTRAL',
+        publicXMemorySyncedAt: '',
+        lastMessagePreview: '',
+        createdAt: user.createdAt,
+        updatedAt: user.updatedAt,
+      };
     }
     const snapshot = await this.publicXMemoryPort.readPublicXMemorySnapshot(
       user.xUserId,
@@ -236,7 +252,12 @@ export class LoungeSessionUseCase implements ILoungeSessionUseCase {
     query?: LoungePaginationQueryDto,
     clientGeo?: ResolvedClientGeo,
   ): Promise<LoungeMessageListResponseDto> {
-    await requireActiveGeoEligibleUser(this.authRepository, uid, clientGeo, this.geoPolicy);
+    await requireRegisteredNonDeletingGeoEligibleUser(
+      this.authRepository,
+      uid,
+      clientGeo,
+      this.geoPolicy,
+    );
     const safeQuery = normalizePaginationQuery(query);
     const page = await this.sessionRepository.listMessages(uid, safeQuery);
     const resolvedData = page.data.map((msg) =>
