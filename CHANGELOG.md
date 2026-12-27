@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.53.1](https://github.com/gemitec-ai/rebecca-ai/compare/v1.53.0...v1.53.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* **dashboard-frontend:** keep top header fixed across all routes via dedicated scroll viewport ([eb3ddd2](https://github.com/gemitec-ai/rebecca-ai/commit/eb3ddd2c8d09212b68fb63e6f1e8d2e43e0f62c9))
+* **dashboard-frontend:** separate scroll viewport to keep top header fixed across all routes ([2cf4272](https://github.com/gemitec-ai/rebecca-ai/commit/2cf42729b2932fc7730d541d8b84a8a55af25668))
+
 ## [1.53.0](https://github.com/gemitec-ai/rebecca-ai/compare/v1.52.1...v1.53.0) (2026-12-26)
 
 
