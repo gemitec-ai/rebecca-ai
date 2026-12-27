@@ -22,6 +22,7 @@ import { initializeSettingsModule } from './features/settings';
 import { initializeConfigModule } from './features/config';
 import { initializeCampaignsModule } from './features/campaign';
 import { initializeSupportersModule } from './features/supporters';
+import { initializeLoungeAdminModule } from './features/lounge';
 
 /**
  * Creates and configures the Express application instance with dependency injection.
@@ -98,6 +99,7 @@ export function createApp(
   const configRouter = initializeConfigModule();
   const { campaignsRouter } = initializeCampaignsModule(firestore, storage);
   const { supportersRouter } = initializeSupportersModule(firestore, storage);
+  const loungeAdminRouter = initializeLoungeAdminModule(firestore);
 
   // Mount Public Zone (explicitly unauthenticated endpoints only)
   app.use('/api/v1/config', configRouter);
@@ -120,6 +122,7 @@ export function createApp(
   protectedApi.use('/settings', settingsRouter);
   protectedApi.use('/campaigns', campaignsRouter);
   protectedApi.use('/supporters', supportersRouter);
+  protectedApi.use('/lounge', loungeAdminRouter);
   protectedApi.use('/', timelineRouter);
   app.use('/api/v1', protectedApi);
 

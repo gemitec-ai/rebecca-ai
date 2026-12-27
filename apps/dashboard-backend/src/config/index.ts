@@ -87,6 +87,7 @@ export const config = {
   /** Services Configuration */
   services: {
     botBackendUrl: process.env.BOT_BACKEND_URL || '',
+    loungeBackendUrl: process.env.LOUNGE_BACKEND_URL ?? '',
     functionsUrl:
       process.env.FUNCTIONS_URL ||
       (!process.env.FIRESTORE_EMULATOR_HOST &&
