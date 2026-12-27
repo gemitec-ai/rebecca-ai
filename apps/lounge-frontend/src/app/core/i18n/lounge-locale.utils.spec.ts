@@ -106,6 +106,21 @@ describe('lounge-locale.utils', () => {
       if (locale === 'ja') {
         expect(dict.deleteModalCheckNoRefund).not.toContain('理由の如何を問わず');
         expect(dict.deleteModalCheckNoRefund).toContain('法令上の義務がある場合を除く');
+        expect(dict.preCheckoutCheckAutoRenewOneTime).not.toContain('法令で認められる場合を除き');
+        expect(dict.clause4Body).not.toContain('非PII');
+        expect(dict.clause5Body).toContain('60日間');
+        expect(dict.clause2Body).toContain('担当者による確認');
+      }
+      if (locale === 'pt') {
+        expect(dict.preCheckoutCancelOneTime).toContain('salvo exigência legal');
+      }
+      if (locale === 'zh-HK') {
+        expect(dict.preCheckoutCancelOneTime).toContain('強制性法例');
+        expect(dict.deleteModalStep1Body).not.toContain('你嘅');
+      }
+      if (locale === 'de') {
+        expect(dict.preCheckoutSubtitle).not.toContain('prüfen Sie');
+        expect(dict.deleteModalStep1ManageSubHint).not.toContain('Möchten Sie');
       }
       if (locale !== 'en') {
         expect(dict.newGalleryBadge).not.toBe('NEW GALLERY');
