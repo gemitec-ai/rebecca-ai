@@ -34,8 +34,8 @@
     <h2><span class="material-icons">query_stats</span> {{ 'dashboard.overview' | translate }}</h2>
     <!-- Date Picker Scoped ONLY to the KPIs -->
     <app-dropdown
-      [options]="kpiFilterOptions"
-      [selectedOption]="'dashboard.filter_30d' | translate"
+      [options]="kpiFilterOptions()"
+      [selectedValue]="kpiFilterMode()"
       (selectionChange)="setKpiFilter($event)">
     </app-dropdown>
   </div>

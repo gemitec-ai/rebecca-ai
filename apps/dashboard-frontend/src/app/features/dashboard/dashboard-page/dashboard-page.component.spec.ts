@@ -159,15 +159,25 @@ describe('DashboardPageComponent', () => {
     expect(component.getIsoDate('Unknown Month 2026')).toBe('Unknown Month 2026');
   });
 
-  it('should set KPI filter for 7d, 30d, and ytd', () => {
-    component.setKpiFilter('Last 7 Days');
+  it('should set KPI filter for weekly, monthly, and yearly and ignore invalid values', () => {
+    expect(component.kpiFilterOptions().map((o) => o.value)).toEqual(['weekly', 'monthly', 'yearly']);
+
+    component.setKpiFilter('weekly');
+    expect(component.kpiFilterMode()).toBe('weekly');
     expect(dashboardRepoSpy.getKpiMetrics).toHaveBeenCalledWith('weekly');
 
-    component.setKpiFilter('Last 30 Days');
+    component.setKpiFilter('monthly');
+    expect(component.kpiFilterMode()).toBe('monthly');
     expect(dashboardRepoSpy.getKpiMetrics).toHaveBeenCalledWith('monthly');
 
-    component.setKpiFilter('Year to Date');
+    component.setKpiFilter('yearly');
+    expect(component.kpiFilterMode()).toBe('yearly');
     expect(dashboardRepoSpy.getKpiMetrics).toHaveBeenCalledWith('yearly');
+
+    dashboardRepoSpy.getKpiMetrics.mockClear();
+    component.setKpiFilter('invalid');
+    expect(component.kpiFilterMode()).toBe('yearly');
+    expect(dashboardRepoSpy.getKpiMetrics).not.toHaveBeenCalled();
   });
 
   it('should handle date picking and alerts', () => {
@@ -255,7 +265,7 @@ describe('DashboardPageComponent', () => {
       apiCallsTrend: null,
       apiCallsHistory: [100, 58]
     }));
-    component.setKpiFilter('Last 30 Days');
+    component.setKpiFilter('monthly');
     fixture.detectChanges();
 
     const text = fixture.nativeElement.textContent;

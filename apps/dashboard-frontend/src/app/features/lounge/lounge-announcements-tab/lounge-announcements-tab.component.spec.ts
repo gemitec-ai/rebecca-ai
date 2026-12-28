@@ -127,7 +127,11 @@ describe('LoungeAnnouncementsTabComponent', () => {
     // Re-translate All prompts overwrite confirmation when target tabs already have text.
     comp.requestTranslateAllLanguages();
     expect(comp.isOverwriteTranslateModalOpen()).toBe(true);
-    comp.onEscapeKey();
+    const consumedEsc = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
+    consumedEsc.preventDefault();
+    comp.onEscapeKey(consumedEsc);
+    expect(comp.isOverwriteTranslateModalOpen()).toBe(true);
+    comp.onEscapeKey(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
     expect(comp.isOverwriteTranslateModalOpen()).toBe(false);
     comp.requestTranslateAllLanguages();
     await comp.confirmTranslateAllLanguages();
@@ -244,7 +248,7 @@ describe('LoungeAnnouncementsTabComponent', () => {
 
     comp.startEditAnnouncement(existing);
     comp.requestDeleteAnnouncement(makeAnn());
-    comp.onEscapeKey();
+    comp.onEscapeKey(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
     expect(comp.pendingDeleteAnn()).toBeNull();
 
     comp.requestDeleteAnnouncement(makeAnn());
@@ -312,5 +316,8 @@ describe('LoungeAnnouncementsTabComponent', () => {
     for (const td of annCells) {
       expect((td.getAttribute('data-label') ?? '').trim().length).toBeGreaterThan(0);
     }
+    expect(comp.severityOptions().map((opt) => opt.value)).toEqual(['INFO', 'IMPORTANT']);
+    expect(comp.sourceLocaleOptions().map((opt) => opt.value)).toEqual(['ja', 'en']);
+    expect(annCells[1].textContent?.trim()).toBe(comp.getSeverityLabel('INFO'));
   });
 });

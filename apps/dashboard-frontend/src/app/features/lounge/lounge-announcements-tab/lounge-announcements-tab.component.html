@@ -14,8 +14,9 @@
     <div class="form-field">
       <span class="field-label">{{ 'lounge.ann_severity_label' | translate }}</span>
       <app-dropdown
-        [options]="severityOptions"
-        [selectedOption]="annSeverity()"
+        [options]="severityOptions()"
+        [selectedValue]="annSeverity()"
+        [ariaLabel]="'lounge.ann_severity_label' | translate"
         icon="campaign"
         (selectionChange)="onSeverityChange($event)"
       />
@@ -24,8 +25,9 @@
     <div class="form-field">
       <span class="field-label">{{ 'lounge.ann_locale_label' | translate }}</span>
       <app-dropdown
-        [options]="sourceLocaleOptions"
-        [selectedOption]="annSourceLocale()"
+        [options]="sourceLocaleOptions()"
+        [selectedValue]="annSourceLocale()"
+        [ariaLabel]="'lounge.ann_locale_label' | translate"
         icon="language"
         (selectionChange)="onSourceLocaleChange($event)"
       />
@@ -242,7 +244,7 @@
               </td>
               <td [attr.data-label]="'lounge.ann_severity_label' | translate">
                 <span class="status-badge" [attr.data-severity]="item.severity">
-                  {{ item.severity }}
+                  {{ getSeverityLabel(item.severity) }}
                 </span>
               </td>
               <td [attr.data-label]="'lounge.ann_col_languages' | translate">

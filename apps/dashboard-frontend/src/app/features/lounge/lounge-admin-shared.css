@@ -198,6 +198,11 @@
   gap: 0.35rem;
 }
 
+.form-field app-dropdown {
+  display: block;
+  width: 100%;
+}
+
 .field-label {
   font-size: 0.85rem;
   color: var(--text-muted);

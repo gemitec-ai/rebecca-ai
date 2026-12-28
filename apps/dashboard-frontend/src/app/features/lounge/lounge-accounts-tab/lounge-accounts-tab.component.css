@@ -162,11 +162,77 @@
 
 .lot-item {
   display: flex;
-  justify-content: space-between;
-  gap: 0.5rem;
-  padding: 0.45rem 0;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.65rem 0;
   border-bottom: 1px solid var(--border-color);
-  font-size: 0.84rem;
+  font-size: 0.85rem;
+}
+
+.lot-item:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.lot-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.lot-title-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.lot-product {
+  font-weight: 500;
+  color: var(--text-main);
+}
+
+.lot-status-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  white-space: nowrap;
+  background: rgba(148, 163, 184, 0.16);
+  color: var(--text-muted);
+}
+
+.lot-status-badge[data-lot-status='ACTIVE'] {
+  background: rgba(16, 185, 129, 0.18);
+  color: var(--success);
+}
+
+.lot-status-badge[data-lot-status='EXPIRED'] {
+  background: rgba(245, 158, 11, 0.18);
+  color: var(--warning);
+}
+
+.lot-status-badge[data-lot-status='REVOKED'] {
+  background: rgba(239, 68, 68, 0.18);
+  color: var(--danger);
+}
+
+.lot-turns {
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.lot-expiry {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .radio-group {

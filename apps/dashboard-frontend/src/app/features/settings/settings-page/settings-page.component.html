@@ -4,13 +4,13 @@
         <div class="form-group">
             <label class="form-label"><span class="material-icons">language</span> {{ 'settings.app_language' | translate }}</label>
             <div style="width: 100%; max-width: 350px;">
-                <app-dropdown [options]="langOptions" [selectedOption]="selectedLang" (selectionChange)="selectedLang = $event"></app-dropdown>
+                <app-dropdown [options]="langOptions" [selectedValue]="selectedLang()" [ariaLabel]="'settings.app_language' | translate" (selectionChange)="onLanguageChange($event)"></app-dropdown>
             </div>
         </div>
         <div class="form-group" style="margin-bottom: 0;">
             <label class="form-label"><span class="material-icons">schedule</span> {{ 'settings.timezone' | translate }}</label>
             <div style="width: 100%; max-width: 350px;">
-                <app-dropdown [options]="tzOptions" [selectedOption]="selectedTz" (selectionChange)="selectedTz = $event"></app-dropdown>
+                <app-dropdown [options]="tzOptions" [selectedValue]="selectedTz()" [ariaLabel]="'settings.timezone' | translate" (selectionChange)="onTimezoneChange($event)"></app-dropdown>
             </div>
         </div>
     </div>
