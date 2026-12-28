@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.56.1](https://github.com/gemitec-ai/rebecca-ai/compare/v1.56.0...v1.56.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **lounge:** add 3-stage Dreaming policy fallback (full -&gt; no-thought -&gt; model-only) ([77ff818](https://github.com/gemitec-ai/rebecca-ai/commit/77ff8189a6c0bbeae3286d476780e3f0ce0d7feb))
+* **lounge:** extend Dreaming policy fallback to 3 stages (add model-content-only stage) ([6b18a30](https://github.com/gemitec-ai/rebecca-ai/commit/6b18a30e1500989469946715cf3fe4116c15587c))
+* **lounge:** retry Dreaming once without assistant thoughts on policy block ([f3db695](https://github.com/gemitec-ai/rebecca-ai/commit/f3db695df5c6ae29d7bbee5d781847f7f52f7eeb))
+
 ## [1.56.0](https://github.com/gemitec-ai/rebecca-ai/compare/v1.55.2...v1.56.0) (2026-12-28)
 
 
