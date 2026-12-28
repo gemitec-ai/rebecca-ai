@@ -1,6 +1,6 @@
 {
   "name": "@rebecca/memory",
-  "version": "1.55.1",
+  "version": "1.55.2",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "scripts": {

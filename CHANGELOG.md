@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.55.2](https://github.com/gemitec-ai/rebecca-ai/compare/v1.55.1...v1.55.2) (2026-12-28)
+
+
+### Bug Fixes
+
+* **dashboard:** polish dropdown, drawer header, Lounge labels, and credit lots ([#632](https://github.com/gemitec-ai/rebecca-ai/issues/632)) ([15f6a97](https://github.com/gemitec-ai/rebecca-ai/commit/15f6a97c259ee8bbd6ca0297bc34209eac6d4068))
+
 ## [1.55.1](https://github.com/gemitec-ai/rebecca-ai/compare/v1.55.0...v1.55.1) (2026-12-27)
 
 
