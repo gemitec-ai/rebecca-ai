@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.56.0](https://github.com/gemitec-ai/rebecca-ai/compare/v1.55.2...v1.56.0) (2026-12-28)
+
+
+### Features
+
+* **lounge:** add Cloud Scheduler setup script for nightly dreaming batch ([0bbdf87](https://github.com/gemitec-ai/rebecca-ai/commit/0bbdf871a70c6a10c42c158a45bfa0652b2e5c46))
+
+
+### Bug Fixes
+
+* **lounge:** add safetySettings, raise maxOutputTokens, and log Dreaming diagnostics ([1b3bdf1](https://github.com/gemitec-ai/rebecca-ai/commit/1b3bdf16b29e32467a96f4e9447026bdf0a86242))
+* **lounge:** address audit findings in scheduler script, Dreaming tests, and docs ([886e938](https://github.com/gemitec-ai/rebecca-ai/commit/886e9384b97a1d74fc3e802bcb05beea8f14b1b4))
+* **lounge:** fix Dreaming safety config and add Cloud Scheduler setup script ([8f1047b](https://github.com/gemitec-ai/rebecca-ai/commit/8f1047b5f59c0f7f891ed7b3f4ab771beb42a8f9))
+
 ## [1.55.2](https://github.com/gemitec-ai/rebecca-ai/compare/v1.55.1...v1.55.2) (2026-12-28)
 
 
