@@ -393,7 +393,6 @@ describe('GeminiLoungeAiAdapter ReAct Loops & Client Config', () => {
 
     it('configures Dreaming safetySettings/token budget and logs non-PII diagnostics on failure', async () => {
       const warnSpy = jest.spyOn(loungeLogger, 'warn').mockImplementation(() => undefined);
-      const infoSpy = jest.spyOn(loungeLogger, 'info').mockImplementation(() => undefined);
       try {
         const generateContent = jest
           .fn()
@@ -723,6 +722,15 @@ describe('GeminiLoungeAiAdapter ReAct Loops & Client Config', () => {
           'Gemini Dreaming synthesis blocked by policy; retrying with reduced input stage',
           expect.objectContaining({ stage: 'full', nextStage: 'model_content_only' }),
         );
+        expect(infoSpy).toHaveBeenCalledWith(
+          'Gemini Dreaming synthesis recovered on reduced input stage',
+          {
+            operation: 'generateDreaming',
+            model: 'gemini-3.1-flash-lite',
+            stage: 'model_content_only',
+            attemptsUsed: 2,
+          },
+        );
 
         await expect(
           adapter.generateDreaming('Prompt', [{ role: 'user', content: 'hi' }], {}),
@@ -783,6 +791,7 @@ describe('GeminiLoungeAiAdapter ReAct Loops & Client Config', () => {
         );
       } finally {
         warnSpy.mockRestore();
+        infoSpy.mockRestore();
       }
     });
   });
