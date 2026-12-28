@@ -152,6 +152,8 @@ function throwIfMaxTokensTruncated(
   }
 }
 
+const DREAMING_MAX_OUTPUT_TOKENS = 2048;
+
 const DREAMING_PROFILE_SCHEMA: Schema = {
   type: Type.OBJECT,
   properties: {
@@ -799,9 +801,10 @@ export class GeminiLoungeAiAdapter
           contents: prompt,
           config: {
             systemInstruction: systemPrompt,
-            maxOutputTokens: 800,
+            maxOutputTokens: DREAMING_MAX_OUTPUT_TOKENS,
             responseMimeType: 'application/json',
             responseSchema: DREAMING_PROFILE_SCHEMA,
+            safetySettings: [],
             thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
           },
         }),
@@ -809,11 +812,27 @@ export class GeminiLoungeAiAdapter
       sleep: this.options.sleep,
     });
     throwIfMaxTokensTruncated(response, 'generateDreaming');
-    if (!response.text) {
+    const finishReason = response.candidates?.[0]?.finishReason;
+    const promptBlockReason = response.promptFeedback?.blockReason;
+    const rawText = response.text?.trim();
+    if (!rawText) {
+      loungeLogger.warn('Gemini Dreaming synthesis returned empty output', {
+        operation: 'generateDreaming',
+        model: this.options.dreamingModel,
+        finishReason,
+        promptBlockReason,
+      });
       throw new Error('Gemini Dreaming synthesis returned empty or malformed JSON');
     }
-    const parsed = parsePersonaJsonObject(response.text);
+    const parsed = parsePersonaJsonObject(rawText);
     if (!parsed) {
+      loungeLogger.warn('Gemini Dreaming synthesis returned malformed JSON', {
+        operation: 'generateDreaming',
+        model: this.options.dreamingModel,
+        finishReason,
+        promptBlockReason,
+        textLength: rawText.length,
+      });
       throw new Error('Gemini Dreaming synthesis returned empty or malformed JSON');
     }
     return parseAndNormalizeCoreProfile(parsed);

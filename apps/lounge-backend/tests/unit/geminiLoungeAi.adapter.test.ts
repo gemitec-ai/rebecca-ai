@@ -371,14 +371,38 @@ describe('GeminiLoungeAiAdapter ReAct Loops & Client Config', () => {
       );
     });
 
-    it('handles blank embedQuery, blank/failing executeWebSearch, and malformed dreaming JSON', async () => {
+    it('handles blank embedQuery, blank/failing executeWebSearch, and empty or malformed dreaming JSON', async () => {
       const generateContent = jest
         .fn()
-        .mockResolvedValueOnce({ text: 'invalid-dreaming-json' })
+        .mockResolvedValueOnce({
+          text: '',
+          candidates: [{ finishReason: FinishReason.SAFETY }],
+        })
+        .mockResolvedValueOnce({
+          text: 'invalid-dreaming-json',
+          candidates: [{ finishReason: FinishReason.STOP }],
+        })
         .mockRejectedValueOnce(new Error('search down'));
       const adapter = createAdapter(generateContent);
 
       expect(await adapter.embedQuery('   ')).toEqual([]);
+      await expect(adapter.generateDreaming('Prompt', [], { preserved: true })).rejects.toThrow(
+        /empty or malformed JSON/,
+      );
+      expect(generateContent).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({
+          config: expect.objectContaining({
+            maxOutputTokens: 2048,
+            responseMimeType: 'application/json',
+            safetySettings: [],
+            thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+            responseSchema: expect.objectContaining({
+              required: ['attributes', 'preferences', 'concerns', 'important_memories'],
+            }),
+          }),
+        }),
+      );
       await expect(adapter.generateDreaming('Prompt', [], { preserved: true })).rejects.toThrow(
         /empty or malformed JSON/,
       );
