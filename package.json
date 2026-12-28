@@ -32,6 +32,7 @@
     "test:hooks": "node --test scripts/secret-guard.test.mjs",
     "register-admin": "npm run register-admin --workspace=dashboard-backend --",
     "setup:scheduler": "npm --prefix apps/bot-backend run setup:scheduler",
+    "setup:lounge-scheduler": "npm --prefix apps/lounge-backend run setup:scheduler",
     "sync:functions-lock": "npm --prefix apps/functions install --package-lock-only",
     "audit:fix": "npm audit fix"
   },

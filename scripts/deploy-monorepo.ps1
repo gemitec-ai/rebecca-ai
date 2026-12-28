@@ -116,5 +116,5 @@ if ($LASTEXITCODE -ne 0) { throw "Firebase deploy failed" }
 
 Write-Host "`n==========================================================" -ForegroundColor Green
 Write-Host "Monorepo manual deployment completed successfully." -ForegroundColor Green
-Write-Host "Reminder: run 'npm run setup:scheduler' if scheduler definitions changed." -ForegroundColor Yellow
+Write-Host "Reminder: run 'npm run setup:scheduler' / 'npm run setup:lounge-scheduler' if scheduler definitions changed." -ForegroundColor Yellow
 Write-Host "==========================================================" -ForegroundColor Green
