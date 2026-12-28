@@ -1,11 +1,11 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink, ActivatedRoute } from '@angular/router';
 import { DASHBOARD_REPOSITORY } from '../../../core/ports/dashboard.repository';
 import { KpiMetrics, PostLeaderboard, UserLeaderboard, SystemAlert } from '@rebecca/types';
 import { ToastService } from '../../../shared/services/toast.service';
-import { DropdownComponent } from '../../../shared/components/molecules/dropdown/dropdown.component';
+import { DropdownComponent, type DropdownOption } from '../../../shared/components/molecules/dropdown/dropdown.component';
 import { DatePickerPopoverComponent } from '../../../shared/components/molecules/date-picker-popover/date-picker-popover.component';
 import { RightDrawerComponent } from '../../../shared/components/organisms/right-drawer/right-drawer.component';
 import { PostDrawerComponent } from '../../../shared/components/organisms/post-drawer/post-drawer.component';
@@ -27,6 +27,12 @@ import { TranslationService } from '../../../core/services/translation.service';
 export class DashboardPageComponent implements OnInit {
   translationService = inject(TranslationService);
   readonly kpiMetrics = signal<KpiMetrics | undefined>(undefined);
+  readonly kpiFilterMode = signal<'weekly' | 'monthly' | 'yearly'>('monthly');
+  readonly kpiFilterOptions = computed<readonly DropdownOption<'weekly' | 'monthly' | 'yearly'>[]>(() => [
+    { value: 'weekly', label: this.translationService.t('dashboard.filter_7d') },
+    { value: 'monthly', label: this.translationService.t('dashboard.filter_30d') },
+    { value: 'yearly', label: this.translationService.t('dashboard.filter_ytd') },
+  ]);
   readonly topPosts = signal<PostLeaderboard[]>([]);
   readonly topUsers = signal<UserLeaderboard[]>([]);
   readonly systemAlerts = signal<SystemAlert[]>([]);
@@ -135,21 +141,14 @@ export class DashboardPageComponent implements OnInit {
     return dateStr; // just year or as-is
   }
 
-  get kpiFilterOptions(): string[] {
-    return [
-      this.translationService.t('dashboard.filter_7d'),
-      this.translationService.t('dashboard.filter_30d'),
-      this.translationService.t('dashboard.filter_ytd')
-    ];
-  }
-
-  setKpiFilter(filter: string) {
-    let mode = 'monthly';
-    if (filter === 'Last 7 Days' || filter === this.translationService.t('dashboard.filter_7d')) mode = 'weekly';
-    else if (filter === 'Last 30 Days' || filter === this.translationService.t('dashboard.filter_30d')) mode = 'monthly';
-    else if (filter === 'Year to Date' || filter === this.translationService.t('dashboard.filter_ytd')) mode = 'yearly';
-    
-    this.dashboardRepo.getKpiMetrics(mode).subscribe(metrics => this.kpiMetrics.set(metrics));
+  setKpiFilter(mode: string): void {
+    const validModes: readonly ('weekly' | 'monthly' | 'yearly')[] = ['weekly', 'monthly', 'yearly'];
+    const matched = validModes.find((candidate) => candidate === mode);
+    if (!matched) {
+      return;
+    }
+    this.kpiFilterMode.set(matched);
+    this.dashboardRepo.getKpiMetrics(matched).subscribe(metrics => this.kpiMetrics.set(metrics));
   }
 
   getSparklinePoints(history: number[] = [], height = 20, width = 100): string {

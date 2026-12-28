@@ -12,7 +12,7 @@ describe('SettingsPageComponent', () => {
     localStorage.clear();
     await TestBed.configureTestingModule({
       imports: [SettingsPageComponent, HttpClientTestingModule],
-      providers: [SettingsService]
+      providers: [SettingsService],
     }).compileComponents();
 
     fixture = TestBed.createComponent(SettingsPageComponent);
@@ -25,29 +25,27 @@ describe('SettingsPageComponent', () => {
     localStorage.clear();
   });
 
-  it('should create settings page component', () => {
-    expect(component).toBeTruthy();
+  it('should expose typed value/label language and timezone options', () => {
     expect(component.langOptions.length).toBe(2);
+    expect(component.langOptions.map((opt) => opt.value)).toEqual(['ja', 'en']);
     expect(component.tzOptions.length).toBeGreaterThan(20);
   });
 
-  it('should get and set selectedLang properly', () => {
-    component.selectedLang = 'English (US)';
+  it('should update language for valid values and ignore unknown values', () => {
+    component.onLanguageChange('en');
     expect(settingsService.selectedLang()).toBe('en');
-    expect(component.selectedLang).toBe('English (US)');
+    expect(component.selectedLang()).toBe('en');
 
-    // Fallback when unknown label
-    component.selectedLang = 'Unknown Lang';
-    expect(settingsService.selectedLang()).toBe('ja');
+    component.onLanguageChange('unknown-lang');
+    expect(settingsService.selectedLang()).toBe('en');
   });
 
-  it('should get and set selectedTz properly', () => {
-    component.selectedTz = '(UTC+00:00) UTC, London, Dublin, Lisbon, Casablanca (UTC)';
+  it('should update timezone for valid values and ignore unknown values', () => {
+    component.onTimezoneChange('UTC');
     expect(settingsService.selectedTz()).toBe('UTC');
-    expect(component.selectedTz).toContain('UTC');
+    expect(component.selectedTz()).toBe('UTC');
 
-    // Fallback when unknown label
-    component.selectedTz = 'Unknown Timezone';
-    expect(settingsService.selectedTz()).toBe('Asia/Tokyo');
+    component.onTimezoneChange('Unknown/Zone');
+    expect(settingsService.selectedTz()).toBe('UTC');
   });
 });

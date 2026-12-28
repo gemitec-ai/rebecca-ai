@@ -39,6 +39,46 @@
     box-shadow: none;
 }
 
+.drawer-header {
+    background: transparent;
+    gap: 10px;
+    align-items: center;
+}
+
+.drawer-header-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    line-height: 1.3;
+}
+
+.drawer-title-icon {
+    flex-shrink: 0;
+    font-size: 1.25rem;
+}
+
+.drawer-title-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.drawer-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+.sparkle-btn-icon {
+    font-size: 1.05rem;
+    flex-shrink: 0;
+}
+
 .drawer-body {
     display: flex;
     flex-direction: column;
@@ -96,17 +136,36 @@
         right: 0;
     }
 
+    .drawer-header {
+        padding: 0.8rem 1rem;
+        gap: 8px;
+    }
+
+    .drawer-header-title {
+        font-size: 0.96rem;
+        gap: 6px;
+    }
+
+    .drawer-header-actions {
+        gap: 6px;
+    }
+
     .close-btn {
         min-width: 44px;
         min-height: 44px;
         display: inline-flex;
         align-items: center;
         justify-content: center;
+        flex-shrink: 0;
     }
 
     .sparkle-btn {
         min-height: 44px;
+        padding: 6px 11px;
+        font-size: 0.78rem;
         display: inline-flex;
         align-items: center;
+        white-space: nowrap;
+        flex-shrink: 0;
     }
 }
