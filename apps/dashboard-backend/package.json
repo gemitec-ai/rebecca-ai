@@ -1,6 +1,6 @@
 {
   "name": "dashboard-backend",
-  "version": "1.55.2",
+  "version": "1.56.0",
   "description": "Backend-for-Frontend (BFF) for the Admin Dashboard",
   "main": "dist/index.js",
   "scripts": {
