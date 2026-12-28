@@ -1,5 +1,6 @@
 import {
   ApiError,
+  BlockedReason,
   FinishReason,
   ThinkingLevel,
   type GoogleGenAI,
@@ -433,6 +434,8 @@ describe('GeminiLoungeAiAdapter ReAct Loops & Client Config', () => {
           {
             operation: 'generateDreaming',
             model: 'gemini-3.1-flash-lite',
+            stage: 'full',
+            attemptsUsed: 1,
             finishReason: FinishReason.SAFETY,
             promptBlockReason: undefined,
           },
@@ -447,6 +450,8 @@ describe('GeminiLoungeAiAdapter ReAct Loops & Client Config', () => {
           {
             operation: 'generateDreaming',
             model: 'gemini-3.1-flash-lite',
+            stage: 'full',
+            attemptsUsed: 1,
             finishReason: undefined,
             promptBlockReason: 'SAFETY',
           },
@@ -461,14 +466,332 @@ describe('GeminiLoungeAiAdapter ReAct Loops & Client Config', () => {
           {
             operation: 'generateDreaming',
             model: 'gemini-3.1-flash-lite',
+            stage: 'full',
+            attemptsUsed: 1,
             finishReason: FinishReason.STOP,
             promptBlockReason: undefined,
             textLength: 'invalid-dreaming-json-secret-payload'.length,
           },
         );
+        expect(generateContent).toHaveBeenCalledTimes(3);
         expect(JSON.stringify(warnSpy.mock.calls)).not.toContain('secret-payload');
       } finally {
         warnSpy.mockRestore();
+      }
+    });
+
+    it('recovers on stage 2 (without_thought) or stage 3 (model_content_only) on policy blocks', async () => {
+      const warnSpy = jest.spyOn(loungeLogger, 'warn').mockImplementation(() => undefined);
+      const infoSpy = jest.spyOn(loungeLogger, 'info').mockImplementation(() => undefined);
+      try {
+        const generateContent = jest
+          .fn()
+          // Case A: Stage 1 blocked (PROHIBITED_CONTENT) -> Stage 2 succeeds
+          .mockResolvedValueOnce({
+            text: '',
+            candidates: [],
+            promptFeedback: { blockReason: BlockedReason.PROHIBITED_CONTENT },
+          })
+          .mockResolvedValueOnce({
+            text: JSON.stringify({
+              attributes: ['likes coffee'],
+              preferences: ['TypeScript'],
+              concerns: [],
+              important_memories: ['first chat'],
+            }),
+            candidates: [{ finishReason: FinishReason.STOP }],
+          })
+          // Case B: Stage 1 blocked (SAFETY) -> Stage 2 succeeds
+          .mockResolvedValueOnce({
+            text: '',
+            candidates: [{ finishReason: FinishReason.SAFETY }],
+          })
+          .mockResolvedValueOnce({
+            text: JSON.stringify({
+              attributes: [],
+              preferences: ['jazz'],
+              concerns: [],
+              important_memories: [],
+            }),
+            candidates: [{ finishReason: FinishReason.STOP }],
+          })
+          // Case C: Stage 1 & 2 blocked -> Stage 3 (model_content_only) succeeds
+          .mockResolvedValueOnce({
+            text: '',
+            candidates: [],
+            promptFeedback: { blockReason: BlockedReason.PROHIBITED_CONTENT },
+          })
+          .mockResolvedValueOnce({
+            text: '',
+            candidates: [],
+            promptFeedback: { blockReason: BlockedReason.PROHIBITED_CONTENT },
+          })
+          .mockResolvedValueOnce({
+            text: JSON.stringify({
+              attributes: ['working on API'],
+              preferences: [],
+              concerns: [],
+              important_memories: [],
+            }),
+            candidates: [{ finishReason: FinishReason.STOP }],
+          });
+        const adapter = createAdapter(generateContent);
+        const bufferWithThought = [
+          {
+            role: 'user' as const,
+            content: 'sensitive-user-utterance',
+            timestamp: '2026-12-28T00:00:00Z',
+          },
+          {
+            role: 'model' as const,
+            content: 'safe-model-reply',
+            thought: 'sensitive-internal-reflection',
+            timestamp: '2026-12-28T00:00:01Z',
+          },
+        ];
+
+        const stage2Result = await adapter.generateDreaming('Prompt', bufferWithThought, {});
+        expect(stage2Result).toEqual({
+          attributes: ['likes coffee'],
+          preferences: ['TypeScript'],
+          concerns: [],
+          important_memories: ['first chat'],
+        });
+        expect(generateContent).toHaveBeenCalledTimes(2);
+        const attempt1Prompt = String(generateContent.mock.calls[0]?.[0]?.contents);
+        const attempt2Prompt = String(generateContent.mock.calls[1]?.[0]?.contents);
+        expect(attempt1Prompt).toContain('sensitive-internal-reflection');
+        expect(attempt2Prompt).not.toContain('sensitive-internal-reflection');
+        expect(attempt2Prompt).not.toContain('"thought"');
+        expect(attempt2Prompt).toContain('sensitive-user-utterance');
+        expect(attempt2Prompt).toContain('safe-model-reply');
+        expect(warnSpy).toHaveBeenNthCalledWith(
+          1,
+          'Gemini Dreaming synthesis blocked by policy; retrying with reduced input stage',
+          {
+            operation: 'generateDreaming',
+            model: 'gemini-3.1-flash-lite',
+            stage: 'full',
+            nextStage: 'without_thought',
+            finishReason: undefined,
+            promptBlockReason: BlockedReason.PROHIBITED_CONTENT,
+          },
+        );
+
+        const safetyResult = await adapter.generateDreaming('Prompt', bufferWithThought, {});
+        expect(safetyResult.preferences).toEqual(['jazz']);
+        expect(generateContent).toHaveBeenCalledTimes(4);
+
+        warnSpy.mockClear();
+        const stage3Result = await adapter.generateDreaming('Prompt', bufferWithThought, {});
+        expect(stage3Result.attributes).toEqual(['working on API']);
+        expect(generateContent).toHaveBeenCalledTimes(7);
+        const stage3Prompt = String(generateContent.mock.calls[6]?.[0]?.contents);
+        expect(stage3Prompt).not.toContain('sensitive-internal-reflection');
+        expect(stage3Prompt).not.toContain('sensitive-user-utterance');
+        expect(stage3Prompt).not.toContain('"role":"user"');
+        expect(stage3Prompt).toContain('safe-model-reply');
+        expect(stage3Prompt).toContain('Direct user utterances were omitted due to content filtering.');
+        expect(warnSpy).toHaveBeenNthCalledWith(
+          2,
+          'Gemini Dreaming synthesis blocked by policy; retrying with reduced input stage',
+          {
+            operation: 'generateDreaming',
+            model: 'gemini-3.1-flash-lite',
+            stage: 'without_thought',
+            nextStage: 'model_content_only',
+            finishReason: undefined,
+            promptBlockReason: BlockedReason.PROHIBITED_CONTENT,
+          },
+        );
+        expect(JSON.stringify(warnSpy.mock.calls)).not.toContain('sensitive-internal-reflection');
+        expect(JSON.stringify(warnSpy.mock.calls)).not.toContain('sensitive-user-utterance');
+        expect(infoSpy).toHaveBeenCalledWith(
+          'Gemini Dreaming synthesis recovered on reduced input stage',
+          {
+            operation: 'generateDreaming',
+            model: 'gemini-3.1-flash-lite',
+            stage: 'model_content_only',
+            attemptsUsed: 3,
+          },
+        );
+      } finally {
+        warnSpy.mockRestore();
+        infoSpy.mockRestore();
+      }
+    });
+
+    it('skips redundant Dreaming stages, fails fast on non-policy errors, and caps at 3 calls', async () => {
+      const warnSpy = jest.spyOn(loungeLogger, 'warn').mockImplementation(() => undefined);
+      const infoSpy = jest.spyOn(loungeLogger, 'info').mockImplementation(() => undefined);
+      try {
+        const generateContent = jest
+          .fn()
+          // Case 1: no thoughts, user + model -> skips without_thought, jumps full -> model_content_only (2 calls)
+          .mockResolvedValueOnce({
+            text: '',
+            candidates: [],
+            promptFeedback: { blockReason: BlockedReason.PROHIBITED_CONTENT },
+          })
+          .mockResolvedValueOnce({
+            text: JSON.stringify({
+              attributes: [],
+              preferences: ['direct-stage-3'],
+              concerns: [],
+              important_memories: [],
+            }),
+            candidates: [{ finishReason: FinishReason.STOP }],
+          })
+          // Case 2: user-only -> 1 call only
+          .mockResolvedValueOnce({
+            text: '',
+            candidates: [],
+            promptFeedback: { blockReason: BlockedReason.PROHIBITED_CONTENT },
+          })
+          // Case 3: model-only without thoughts (whitespace-only) -> 1 call only
+          .mockResolvedValueOnce({
+            text: '',
+            candidates: [],
+            promptFeedback: { blockReason: BlockedReason.PROHIBITED_CONTENT },
+          })
+          // Case 4: MAX_TOKENS with user + model + thought -> 1 call only
+          .mockResolvedValueOnce({
+            text: 'partial',
+            candidates: [{ finishReason: FinishReason.MAX_TOKENS }],
+          })
+          // Case 5: malformed JSON with user + model + thought -> 1 call only
+          .mockResolvedValueOnce({
+            text: 'not-json',
+            candidates: [{ finishReason: FinishReason.STOP }],
+          })
+          // Case 6: BLOCKED_REASON_UNSPECIFIED / OTHER with full buffer -> 1 call each (no fallback)
+          .mockResolvedValueOnce({
+            text: '',
+            candidates: [],
+            promptFeedback: { blockReason: BlockedReason.BLOCKED_REASON_UNSPECIFIED },
+          })
+          .mockResolvedValueOnce({
+            text: '',
+            candidates: [],
+            promptFeedback: { blockReason: BlockedReason.OTHER },
+          })
+          // Case 7: triple PROHIBITED_CONTENT -> capped at exactly 3 calls
+          .mockResolvedValueOnce({
+            text: '',
+            candidates: [],
+            promptFeedback: { blockReason: BlockedReason.PROHIBITED_CONTENT },
+          })
+          .mockResolvedValueOnce({
+            text: '',
+            candidates: [],
+            promptFeedback: { blockReason: BlockedReason.PROHIBITED_CONTENT },
+          })
+          .mockResolvedValueOnce({
+            text: '',
+            candidates: [],
+            promptFeedback: { blockReason: BlockedReason.PROHIBITED_CONTENT },
+          });
+        const adapter = createAdapter(generateContent);
+        const fullBuffer = [
+          {
+            role: 'user' as const,
+            content: 'hello',
+            timestamp: '2026-12-28T00:00:00Z',
+          },
+          {
+            role: 'model' as const,
+            content: 'hi',
+            thought: 'internal-note',
+            timestamp: '2026-12-28T00:00:01Z',
+          },
+        ];
+
+        const jumped = await adapter.generateDreaming(
+          'Prompt',
+          [
+            { role: 'user', content: 'hello' },
+            { role: 'model', content: 'hi', thought: '   ' },
+          ],
+          {},
+        );
+        expect(jumped.preferences).toEqual(['direct-stage-3']);
+        expect(generateContent).toHaveBeenCalledTimes(2);
+        expect(String(generateContent.mock.calls[0]?.[0]?.contents)).not.toContain('"thought"');
+        expect(warnSpy).toHaveBeenNthCalledWith(
+          1,
+          'Gemini Dreaming synthesis blocked by policy; retrying with reduced input stage',
+          expect.objectContaining({ stage: 'full', nextStage: 'model_content_only' }),
+        );
+        expect(infoSpy).toHaveBeenCalledWith(
+          'Gemini Dreaming synthesis recovered on reduced input stage',
+          {
+            operation: 'generateDreaming',
+            model: 'gemini-3.1-flash-lite',
+            stage: 'model_content_only',
+            attemptsUsed: 2,
+          },
+        );
+
+        await expect(
+          adapter.generateDreaming('Prompt', [{ role: 'user', content: 'hi' }], {}),
+        ).rejects.toThrow(/empty or malformed JSON/);
+        expect(generateContent).toHaveBeenCalledTimes(3);
+
+        await expect(
+          adapter.generateDreaming('Prompt', [{ role: 'model', content: 'hi', thought: '   ' }], {}),
+        ).rejects.toThrow(/empty or malformed JSON/);
+        expect(generateContent).toHaveBeenCalledTimes(4);
+
+        await expect(adapter.generateDreaming('Prompt', fullBuffer, {})).rejects.toThrow(
+          /finishReason=MAX_TOKENS/,
+        );
+        expect(generateContent).toHaveBeenCalledTimes(5);
+
+        await expect(adapter.generateDreaming('Prompt', fullBuffer, {})).rejects.toThrow(
+          /empty or malformed JSON/,
+        );
+        expect(generateContent).toHaveBeenCalledTimes(6);
+
+        await expect(adapter.generateDreaming('Prompt', fullBuffer, {})).rejects.toThrow(
+          /empty or malformed JSON/,
+        );
+        expect(generateContent).toHaveBeenCalledTimes(7);
+
+        await expect(adapter.generateDreaming('Prompt', fullBuffer, {})).rejects.toThrow(
+          /empty or malformed JSON/,
+        );
+        expect(generateContent).toHaveBeenCalledTimes(8);
+
+        warnSpy.mockClear();
+        await expect(adapter.generateDreaming('Prompt', fullBuffer, {})).rejects.toThrow(
+          /empty or malformed JSON/,
+        );
+        expect(generateContent).toHaveBeenCalledTimes(11);
+        expect(warnSpy).toHaveBeenNthCalledWith(
+          1,
+          'Gemini Dreaming synthesis blocked by policy; retrying with reduced input stage',
+          expect.objectContaining({ stage: 'full', nextStage: 'without_thought' }),
+        );
+        expect(warnSpy).toHaveBeenNthCalledWith(
+          2,
+          'Gemini Dreaming synthesis blocked by policy; retrying with reduced input stage',
+          expect.objectContaining({ stage: 'without_thought', nextStage: 'model_content_only' }),
+        );
+        expect(warnSpy).toHaveBeenNthCalledWith(
+          3,
+          'Gemini Dreaming synthesis returned empty output',
+          {
+            operation: 'generateDreaming',
+            model: 'gemini-3.1-flash-lite',
+            stage: 'model_content_only',
+            attemptsUsed: 3,
+            finishReason: undefined,
+            promptBlockReason: BlockedReason.PROHIBITED_CONTENT,
+          },
+        );
+      } finally {
+        warnSpy.mockRestore();
+        infoSpy.mockRestore();
       }
     });
   });
