@@ -224,8 +224,26 @@ describe('X OAuth 2.0 PKCE + Firebase Custom Token Exchange', () => {
         expMs: 2_000_000,
       });
       expect(openCookieEnvelope(`__session=${sealed}`, TEST_PKCE_KEYRING, 2_000_001)).toBeNull();
+      const [versionPart, ivPart, authTagPart, ciphertextPart] = sealed.split('.');
+      const flipFirstBase64Char = (segment: string): string =>
+        `${segment[0] === 'A' ? 'B' : 'A'}${segment.slice(1)}`;
+      const tamperedCiphertext = [
+        versionPart,
+        ivPart,
+        authTagPart,
+        flipFirstBase64Char(ciphertextPart),
+      ].join('.');
+      const tamperedAuthTag = [
+        versionPart,
+        ivPart,
+        flipFirstBase64Char(authTagPart),
+        ciphertextPart,
+      ].join('.');
       expect(
-        openCookieEnvelope(`__session=${sealed.slice(0, -2)}AA`, TEST_PKCE_KEYRING, 1_500_000),
+        openCookieEnvelope(`__session=${tamperedCiphertext}`, TEST_PKCE_KEYRING, 1_500_000),
+      ).toBeNull();
+      expect(
+        openCookieEnvelope(`__session=${tamperedAuthTag}`, TEST_PKCE_KEYRING, 1_500_000),
       ).toBeNull();
       expect(
         openCookieEnvelope(
