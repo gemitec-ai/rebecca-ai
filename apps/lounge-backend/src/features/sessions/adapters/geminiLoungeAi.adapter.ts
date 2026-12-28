@@ -1,4 +1,5 @@
 import {
+  BlockedReason,
   FinishReason,
   GoogleGenAI,
   PartMediaResolutionLevel,
@@ -153,6 +154,39 @@ function throwIfMaxTokensTruncated(
 }
 
 const DREAMING_MAX_OUTPUT_TOKENS = 2048;
+
+type DreamingAttemptStage = 'full' | 'without_thought' | 'model_content_only';
+
+const DREAMING_STANDARD_FOOTER =
+  'Output a single valid JSON object matching the consolidated user profile.';
+const DREAMING_MODEL_ONLY_FOOTER =
+  'Direct user utterances were omitted due to content filtering. Preserve previous_core_profile and infer only safe, clearly evidenced user context from assistant replies without attributing assistant persona traits to the user. Output a single valid JSON object matching the consolidated user profile.';
+
+const DREAMING_POLICY_BLOCK_REASONS: ReadonlySet<BlockedReason> = new Set([
+  BlockedReason.SAFETY,
+  BlockedReason.PROHIBITED_CONTENT,
+  BlockedReason.BLOCKLIST,
+  BlockedReason.MODEL_ARMOR,
+  BlockedReason.JAILBREAK,
+]);
+
+const DREAMING_POLICY_BLOCK_FINISH_REASONS: ReadonlySet<FinishReason> = new Set([
+  FinishReason.SAFETY,
+  FinishReason.PROHIBITED_CONTENT,
+  FinishReason.BLOCKLIST,
+  FinishReason.SPII,
+  FinishReason.MODEL_ARMOR,
+]);
+
+function isDreamingPolicyBlock(
+  promptBlockReason: BlockedReason | undefined,
+  finishReason: FinishReason | undefined,
+): boolean {
+  if (promptBlockReason !== undefined && DREAMING_POLICY_BLOCK_REASONS.has(promptBlockReason)) {
+    return true;
+  }
+  return finishReason !== undefined && DREAMING_POLICY_BLOCK_FINISH_REASONS.has(finishReason);
+}
 
 const DREAMING_PROFILE_SCHEMA: Schema = {
   type: Type.OBJECT,
@@ -774,6 +808,16 @@ export class GeminiLoungeAiAdapter
    * Synthesizes consolidated long-term `UserCoreProfile` during Nightly Batch Dreaming
    * with delimited inputs and strict schema validation.
    *
+   * On Gemini policy/safety blocks with empty output, escalates through up to 3 deduplicated
+   * logical synthesis stages (at most 3 logical attempts per invocation; each attempt remains
+   * subject to existing `executeWithGeminiRetry` transient 503 backoff):
+   * 1. `full`: user + model content + assistant internal thoughts (`thought`).
+   * 2. `without_thought`: user + model content with `thought` omitted (only if thoughts existed).
+   * 3. `model_content_only`: non-user replies without `thought` plus a grounding footer (only if
+   *    both user and non-user entries existed).
+   *
+   * Non-policy errors (`MAX_TOKENS`, malformed JSON, `429`, exhausted `503` retries) fail fast.
+   *
    * @throws LoungeUpstreamUnavailableError When Gemini returns 429 or exhausts 503 retries.
    * @throws Error When Gemini returns empty/malformed JSON or missing required string arrays.
    */
@@ -782,59 +826,127 @@ export class GeminiLoungeAiAdapter
     episodicBuffer: ConversationLogEntry[],
     coreProfile: UserCoreProfile,
   ): Promise<UserCoreProfile> {
-    const sanitizedBuffer = episodicBuffer.map((entry) => ({
-      role: entry.role,
-      content: sanitizeUntrustedPromptText(entry.content, 500),
-      ...(entry.thought ? { thought: sanitizeUntrustedPromptText(entry.thought, 300) } : {}),
-      ...(entry.timestamp ? { timestamp: entry.timestamp } : {}),
-    }));
-    const prompt = [
-      `<previous_core_profile>${JSON.stringify(coreProfile)}</previous_core_profile>`,
-      `<new_episodes>${JSON.stringify(sanitizedBuffer)}</new_episodes>`,
-      'Output a single valid JSON object matching the consolidated user profile.',
-    ].join('\n\n');
-    const response = await executeWithGeminiRetry({
-      operation: 'generateDreaming',
-      run: () =>
-        this.ai.models.generateContent({
-          model: this.options.dreamingModel,
-          contents: prompt,
-          config: {
-            systemInstruction: systemPrompt,
-            maxOutputTokens: DREAMING_MAX_OUTPUT_TOKENS,
-            responseMimeType: 'application/json',
-            responseSchema: DREAMING_PROFILE_SCHEMA,
-            safetySettings: [],
-            thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
-          },
-        }),
-      retryDelaysMs: this.options.retryDelaysMs,
-      sleep: this.options.sleep,
+    const normalizedEntries = episodicBuffer.map((entry) => {
+      const sanitizedThought = entry.thought
+        ? sanitizeUntrustedPromptText(entry.thought, 300)
+        : '';
+      return {
+        role: entry.role,
+        content: sanitizeUntrustedPromptText(entry.content, 500),
+        ...(sanitizedThought.length > 0 ? { thought: sanitizedThought } : {}),
+        ...(entry.timestamp ? { timestamp: entry.timestamp } : {}),
+      };
     });
-    throwIfMaxTokensTruncated(response, 'generateDreaming');
-    const finishReason = response.candidates?.[0]?.finishReason;
-    const promptBlockReason = response.promptFeedback?.blockReason;
-    const rawText = response.text?.trim();
-    if (!rawText) {
+    const hasThoughtEntries = normalizedEntries.some((entry) => entry.thought !== undefined);
+    const hasUserEntries = normalizedEntries.some((entry) => entry.role === 'user');
+    const hasNonUserEntries = normalizedEntries.some((entry) => entry.role !== 'user');
+    const stages: DreamingAttemptStage[] = ['full'];
+    if (hasThoughtEntries) {
+      stages.push('without_thought');
+    }
+    if (hasUserEntries && hasNonUserEntries) {
+      stages.push('model_content_only');
+    }
+
+    const invokeStage = async (stage: DreamingAttemptStage) => {
+      const payloadEntries =
+        stage === 'full'
+          ? normalizedEntries
+          : normalizedEntries
+              .filter((entry) => stage !== 'model_content_only' || entry.role !== 'user')
+              .map((entry) => ({
+                role: entry.role,
+                content: entry.content,
+                ...(entry.timestamp ? { timestamp: entry.timestamp } : {}),
+              }));
+      const footer =
+        stage === 'model_content_only' ? DREAMING_MODEL_ONLY_FOOTER : DREAMING_STANDARD_FOOTER;
+      const prompt = [
+        `<previous_core_profile>${JSON.stringify(coreProfile)}</previous_core_profile>`,
+        `<new_episodes>${JSON.stringify(payloadEntries)}</new_episodes>`,
+        footer,
+      ].join('\n\n');
+      return executeWithGeminiRetry({
+        operation: 'generateDreaming',
+        run: () =>
+          this.ai.models.generateContent({
+            model: this.options.dreamingModel,
+            contents: prompt,
+            config: {
+              systemInstruction: systemPrompt,
+              maxOutputTokens: DREAMING_MAX_OUTPUT_TOKENS,
+              responseMimeType: 'application/json',
+              responseSchema: DREAMING_PROFILE_SCHEMA,
+              safetySettings: [],
+              thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+            },
+          }),
+        retryDelaysMs: this.options.retryDelaysMs,
+        sleep: this.options.sleep,
+      });
+    };
+
+    for (let attemptIdx = 0; attemptIdx < stages.length; attemptIdx += 1) {
+      const stage = stages[attemptIdx];
+      const response = await invokeStage(stage);
+      throwIfMaxTokensTruncated(response, 'generateDreaming');
+      const finishReason = response.candidates?.[0]?.finishReason;
+      const promptBlockReason = response.promptFeedback?.blockReason;
+      const rawText = response.text?.trim();
+
+      if (rawText) {
+        const parsed = parsePersonaJsonObject(rawText);
+        if (!parsed) {
+          loungeLogger.warn('Gemini Dreaming synthesis returned malformed JSON', {
+            operation: 'generateDreaming',
+            model: this.options.dreamingModel,
+            stage,
+            attemptsUsed: attemptIdx + 1,
+            finishReason,
+            promptBlockReason,
+            textLength: rawText.length,
+          });
+          throw new Error('Gemini Dreaming synthesis returned empty or malformed JSON');
+        }
+        const profile = parseAndNormalizeCoreProfile(parsed);
+        if (attemptIdx > 0) {
+          loungeLogger.info('Gemini Dreaming synthesis recovered on reduced input stage', {
+            operation: 'generateDreaming',
+            model: this.options.dreamingModel,
+            stage,
+            attemptsUsed: attemptIdx + 1,
+          });
+        }
+        return profile;
+      }
+
+      const nextStage = stages[attemptIdx + 1];
+      if (nextStage !== undefined && isDreamingPolicyBlock(promptBlockReason, finishReason)) {
+        loungeLogger.warn(
+          'Gemini Dreaming synthesis blocked by policy; retrying with reduced input stage',
+          {
+            operation: 'generateDreaming',
+            model: this.options.dreamingModel,
+            stage,
+            nextStage,
+            finishReason,
+            promptBlockReason,
+          },
+        );
+        continue;
+      }
+
       loungeLogger.warn('Gemini Dreaming synthesis returned empty output', {
         operation: 'generateDreaming',
         model: this.options.dreamingModel,
+        stage,
+        attemptsUsed: attemptIdx + 1,
         finishReason,
         promptBlockReason,
       });
       throw new Error('Gemini Dreaming synthesis returned empty or malformed JSON');
     }
-    const parsed = parsePersonaJsonObject(rawText);
-    if (!parsed) {
-      loungeLogger.warn('Gemini Dreaming synthesis returned malformed JSON', {
-        operation: 'generateDreaming',
-        model: this.options.dreamingModel,
-        finishReason,
-        promptBlockReason,
-        textLength: rawText.length,
-      });
-      throw new Error('Gemini Dreaming synthesis returned empty or malformed JSON');
-    }
-    return parseAndNormalizeCoreProfile(parsed);
+
+    throw new Error('Gemini Dreaming synthesis returned empty or malformed JSON');
   }
 }
