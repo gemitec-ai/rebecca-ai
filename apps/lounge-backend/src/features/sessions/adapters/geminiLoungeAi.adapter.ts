@@ -1,4 +1,5 @@
 import {
+  BlockedReason,
   FinishReason,
   GoogleGenAI,
   PartMediaResolutionLevel,
@@ -153,6 +154,27 @@ function throwIfMaxTokensTruncated(
 }
 
 const DREAMING_MAX_OUTPUT_TOKENS = 2048;
+
+const DREAMING_POLICY_BLOCK_FINISH_REASONS: ReadonlySet<FinishReason> = new Set([
+  FinishReason.SAFETY,
+  FinishReason.PROHIBITED_CONTENT,
+  FinishReason.BLOCKLIST,
+  FinishReason.SPII,
+  FinishReason.MODEL_ARMOR,
+]);
+
+function isDreamingPolicyBlock(
+  promptBlockReason: BlockedReason | undefined,
+  finishReason: FinishReason | undefined,
+): boolean {
+  if (
+    promptBlockReason !== undefined &&
+    promptBlockReason !== BlockedReason.BLOCKED_REASON_UNSPECIFIED
+  ) {
+    return true;
+  }
+  return finishReason !== undefined && DREAMING_POLICY_BLOCK_FINISH_REASONS.has(finishReason);
+}
 
 const DREAMING_PROFILE_SCHEMA: Schema = {
   type: Type.OBJECT,
@@ -774,6 +796,11 @@ export class GeminiLoungeAiAdapter
    * Synthesizes consolidated long-term `UserCoreProfile` during Nightly Batch Dreaming
    * with delimited inputs and strict schema validation.
    *
+   * When the initial attempt includes assistant internal thoughts (`thought`) and is blocked
+   * by Gemini policy/safety filters with empty output, retries exactly once without `thought`
+   * fields (at most 2 Gemini calls per invocation) to minimize context loss while preventing
+   * false-positive blocks triggered by aggregated internal reflections.
+   *
    * @throws LoungeUpstreamUnavailableError When Gemini returns 429 or exhausts 503 retries.
    * @throws Error When Gemini returns empty/malformed JSON or missing required string arrays.
    */
@@ -782,45 +809,85 @@ export class GeminiLoungeAiAdapter
     episodicBuffer: ConversationLogEntry[],
     coreProfile: UserCoreProfile,
   ): Promise<UserCoreProfile> {
-    const sanitizedBuffer = episodicBuffer.map((entry) => ({
-      role: entry.role,
-      content: sanitizeUntrustedPromptText(entry.content, 500),
-      ...(entry.thought ? { thought: sanitizeUntrustedPromptText(entry.thought, 300) } : {}),
-      ...(entry.timestamp ? { timestamp: entry.timestamp } : {}),
-    }));
-    const prompt = [
-      `<previous_core_profile>${JSON.stringify(coreProfile)}</previous_core_profile>`,
-      `<new_episodes>${JSON.stringify(sanitizedBuffer)}</new_episodes>`,
-      'Output a single valid JSON object matching the consolidated user profile.',
-    ].join('\n\n');
-    const response = await executeWithGeminiRetry({
-      operation: 'generateDreaming',
-      run: () =>
-        this.ai.models.generateContent({
-          model: this.options.dreamingModel,
-          contents: prompt,
-          config: {
-            systemInstruction: systemPrompt,
-            maxOutputTokens: DREAMING_MAX_OUTPUT_TOKENS,
-            responseMimeType: 'application/json',
-            responseSchema: DREAMING_PROFILE_SCHEMA,
-            safetySettings: [],
-            thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
-          },
-        }),
-      retryDelaysMs: this.options.retryDelaysMs,
-      sleep: this.options.sleep,
+    const normalizedEntries = episodicBuffer.map((entry) => {
+      const sanitizedThought = entry.thought
+        ? sanitizeUntrustedPromptText(entry.thought, 300)
+        : '';
+      return {
+        role: entry.role,
+        content: sanitizeUntrustedPromptText(entry.content, 500),
+        ...(sanitizedThought.length > 0 ? { thought: sanitizedThought } : {}),
+        ...(entry.timestamp ? { timestamp: entry.timestamp } : {}),
+      };
     });
+    const hasThoughtEntries = normalizedEntries.some((entry) => entry.thought !== undefined);
+
+    const invokeDreaming = async (includeThought: boolean) => {
+      const payloadEntries = includeThought
+        ? normalizedEntries
+        : normalizedEntries.map((entry) => ({
+            role: entry.role,
+            content: entry.content,
+            ...(entry.timestamp ? { timestamp: entry.timestamp } : {}),
+          }));
+      const prompt = [
+        `<previous_core_profile>${JSON.stringify(coreProfile)}</previous_core_profile>`,
+        `<new_episodes>${JSON.stringify(payloadEntries)}</new_episodes>`,
+        'Output a single valid JSON object matching the consolidated user profile.',
+      ].join('\n\n');
+      return executeWithGeminiRetry({
+        operation: 'generateDreaming',
+        run: () =>
+          this.ai.models.generateContent({
+            model: this.options.dreamingModel,
+            contents: prompt,
+            config: {
+              systemInstruction: systemPrompt,
+              maxOutputTokens: DREAMING_MAX_OUTPUT_TOKENS,
+              responseMimeType: 'application/json',
+              responseSchema: DREAMING_PROFILE_SCHEMA,
+              safetySettings: [],
+              thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+            },
+          }),
+        retryDelaysMs: this.options.retryDelaysMs,
+        sleep: this.options.sleep,
+      });
+    };
+
+    let retriedWithoutThought = false;
+    let response = await invokeDreaming(true);
     throwIfMaxTokensTruncated(response, 'generateDreaming');
-    const finishReason = response.candidates?.[0]?.finishReason;
-    const promptBlockReason = response.promptFeedback?.blockReason;
-    const rawText = response.text?.trim();
+    let finishReason = response.candidates?.[0]?.finishReason;
+    let promptBlockReason = response.promptFeedback?.blockReason;
+    let rawText = response.text?.trim();
+
+    if (!rawText && hasThoughtEntries && isDreamingPolicyBlock(promptBlockReason, finishReason)) {
+      loungeLogger.warn(
+        'Gemini Dreaming synthesis blocked with assistant thoughts; retrying once without thoughts',
+        {
+          operation: 'generateDreaming',
+          model: this.options.dreamingModel,
+          finishReason,
+          promptBlockReason,
+          retryingWithoutThought: true,
+        },
+      );
+      retriedWithoutThought = true;
+      response = await invokeDreaming(false);
+      throwIfMaxTokensTruncated(response, 'generateDreaming');
+      finishReason = response.candidates?.[0]?.finishReason;
+      promptBlockReason = response.promptFeedback?.blockReason;
+      rawText = response.text?.trim();
+    }
+
     if (!rawText) {
       loungeLogger.warn('Gemini Dreaming synthesis returned empty output', {
         operation: 'generateDreaming',
         model: this.options.dreamingModel,
         finishReason,
         promptBlockReason,
+        retriedWithoutThought,
       });
       throw new Error('Gemini Dreaming synthesis returned empty or malformed JSON');
     }
@@ -832,6 +899,7 @@ export class GeminiLoungeAiAdapter
         finishReason,
         promptBlockReason,
         textLength: rawText.length,
+        retriedWithoutThought,
       });
       throw new Error('Gemini Dreaming synthesis returned empty or malformed JSON');
     }

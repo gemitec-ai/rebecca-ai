@@ -1,5 +1,6 @@
 import {
   ApiError,
+  BlockedReason,
   FinishReason,
   ThinkingLevel,
   type GoogleGenAI,
@@ -435,6 +436,7 @@ describe('GeminiLoungeAiAdapter ReAct Loops & Client Config', () => {
             model: 'gemini-3.1-flash-lite',
             finishReason: FinishReason.SAFETY,
             promptBlockReason: undefined,
+            retriedWithoutThought: false,
           },
         );
 
@@ -449,6 +451,7 @@ describe('GeminiLoungeAiAdapter ReAct Loops & Client Config', () => {
             model: 'gemini-3.1-flash-lite',
             finishReason: undefined,
             promptBlockReason: 'SAFETY',
+            retriedWithoutThought: false,
           },
         );
 
@@ -464,9 +467,188 @@ describe('GeminiLoungeAiAdapter ReAct Loops & Client Config', () => {
             finishReason: FinishReason.STOP,
             promptBlockReason: undefined,
             textLength: 'invalid-dreaming-json-secret-payload'.length,
+            retriedWithoutThought: false,
           },
         );
+        expect(generateContent).toHaveBeenCalledTimes(3);
         expect(JSON.stringify(warnSpy.mock.calls)).not.toContain('secret-payload');
+      } finally {
+        warnSpy.mockRestore();
+      }
+    });
+
+    it('retries Dreaming once without assistant thoughts on PROHIBITED_CONTENT or SAFETY blocks', async () => {
+      const warnSpy = jest.spyOn(loungeLogger, 'warn').mockImplementation(() => undefined);
+      try {
+        const generateContent = jest
+          .fn()
+          .mockResolvedValueOnce({
+            text: '',
+            candidates: [],
+            promptFeedback: { blockReason: BlockedReason.PROHIBITED_CONTENT },
+          })
+          .mockResolvedValueOnce({
+            text: JSON.stringify({
+              attributes: ['likes coffee'],
+              preferences: ['TypeScript'],
+              concerns: [],
+              important_memories: ['first chat'],
+            }),
+            candidates: [{ finishReason: FinishReason.STOP }],
+          })
+          .mockResolvedValueOnce({
+            text: '',
+            candidates: [{ finishReason: FinishReason.SAFETY }],
+          })
+          .mockResolvedValueOnce({
+            text: JSON.stringify({
+              attributes: [],
+              preferences: ['jazz'],
+              concerns: [],
+              important_memories: [],
+            }),
+            candidates: [{ finishReason: FinishReason.STOP }],
+          });
+        const adapter = createAdapter(generateContent);
+        const bufferWithThought = [
+          {
+            role: 'user' as const,
+            content: 'hello',
+            timestamp: '2026-12-28T00:00:00Z',
+          },
+          {
+            role: 'model' as const,
+            content: 'hi there',
+            thought: 'sensitive-internal-reflection',
+            timestamp: '2026-12-28T00:00:01Z',
+          },
+        ];
+
+        const firstResult = await adapter.generateDreaming('Prompt', bufferWithThought, {});
+        expect(firstResult).toEqual({
+          attributes: ['likes coffee'],
+          preferences: ['TypeScript'],
+          concerns: [],
+          important_memories: ['first chat'],
+        });
+        expect(generateContent).toHaveBeenCalledTimes(2);
+        const attempt1Prompt = String(generateContent.mock.calls[0]?.[0]?.contents);
+        const attempt2Prompt = String(generateContent.mock.calls[1]?.[0]?.contents);
+        expect(attempt1Prompt).toContain('sensitive-internal-reflection');
+        expect(attempt2Prompt).not.toContain('sensitive-internal-reflection');
+        expect(attempt2Prompt).not.toContain('"thought"');
+        expect(attempt2Prompt).toContain('"content":"hi there"');
+        expect(attempt2Prompt).toContain('"timestamp":"2026-12-28T00:00:01Z"');
+        expect(warnSpy).toHaveBeenNthCalledWith(
+          1,
+          'Gemini Dreaming synthesis blocked with assistant thoughts; retrying once without thoughts',
+          {
+            operation: 'generateDreaming',
+            model: 'gemini-3.1-flash-lite',
+            finishReason: undefined,
+            promptBlockReason: BlockedReason.PROHIBITED_CONTENT,
+            retryingWithoutThought: true,
+          },
+        );
+        expect(JSON.stringify(warnSpy.mock.calls)).not.toContain('sensitive-internal-reflection');
+
+        const secondResult = await adapter.generateDreaming('Prompt', bufferWithThought, {});
+        expect(secondResult.preferences).toEqual(['jazz']);
+        expect(generateContent).toHaveBeenCalledTimes(4);
+      } finally {
+        warnSpy.mockRestore();
+      }
+    });
+
+    it('does not retry Dreaming when thoughts are absent/whitespace or error is non-policy, and caps at 2 calls', async () => {
+      const warnSpy = jest.spyOn(loungeLogger, 'warn').mockImplementation(() => undefined);
+      try {
+        const generateContent = jest
+          .fn()
+          .mockResolvedValueOnce({
+            text: '',
+            candidates: [],
+            promptFeedback: { blockReason: BlockedReason.PROHIBITED_CONTENT },
+          })
+          .mockResolvedValueOnce({
+            text: '',
+            candidates: [],
+            promptFeedback: { blockReason: BlockedReason.PROHIBITED_CONTENT },
+          })
+          .mockResolvedValueOnce({
+            text: 'partial',
+            candidates: [{ finishReason: FinishReason.MAX_TOKENS }],
+          })
+          .mockResolvedValueOnce({
+            text: 'not-json',
+            candidates: [{ finishReason: FinishReason.STOP }],
+          })
+          .mockResolvedValueOnce({
+            text: '',
+            candidates: [],
+            promptFeedback: { blockReason: BlockedReason.PROHIBITED_CONTENT },
+          })
+          .mockResolvedValueOnce({
+            text: '',
+            candidates: [],
+            promptFeedback: { blockReason: BlockedReason.PROHIBITED_CONTENT },
+          });
+        const adapter = createAdapter(generateContent);
+        const bufferWithThought = [
+          {
+            role: 'model' as const,
+            content: 'hi',
+            thought: 'internal-note',
+            timestamp: '2026-12-28T00:00:01Z',
+          },
+        ];
+
+        // No thought field -> 1 call only
+        await expect(
+          adapter.generateDreaming('Prompt', [{ role: 'user', content: 'hi' }], {}),
+        ).rejects.toThrow(/empty or malformed JSON/);
+        expect(generateContent).toHaveBeenCalledTimes(1);
+
+        // Whitespace-only thought -> 1 call only
+        await expect(
+          adapter.generateDreaming('Prompt', [{ role: 'model', content: 'hi', thought: '   ' }], {}),
+        ).rejects.toThrow(/empty or malformed JSON/);
+        expect(generateContent).toHaveBeenCalledTimes(2);
+
+        // Non-policy MAX_TOKENS with thought -> 1 call only
+        await expect(adapter.generateDreaming('Prompt', bufferWithThought, {})).rejects.toThrow(
+          /finishReason=MAX_TOKENS/,
+        );
+        expect(generateContent).toHaveBeenCalledTimes(3);
+
+        // Non-policy malformed JSON with thought -> 1 call only
+        await expect(adapter.generateDreaming('Prompt', bufferWithThought, {})).rejects.toThrow(
+          /empty or malformed JSON/,
+        );
+        expect(generateContent).toHaveBeenCalledTimes(4);
+
+        // Double policy block with thought -> capped at exactly 2 calls
+        warnSpy.mockClear();
+        await expect(adapter.generateDreaming('Prompt', bufferWithThought, {})).rejects.toThrow(
+          /empty or malformed JSON/,
+        );
+        expect(generateContent).toHaveBeenCalledTimes(6);
+        expect(warnSpy).toHaveBeenNthCalledWith(
+          1,
+          'Gemini Dreaming synthesis blocked with assistant thoughts; retrying once without thoughts',
+          expect.objectContaining({ retryingWithoutThought: true }),
+        );
+        expect(warnSpy).toHaveBeenNthCalledWith(
+          2,
+          'Gemini Dreaming synthesis returned empty output',
+          {
+            operation: 'generateDreaming',
+            model: 'gemini-3.1-flash-lite',
+            finishReason: undefined,
+            promptBlockReason: BlockedReason.PROHIBITED_CONTENT,
+            retriedWithoutThought: true,
+          },
+        );
       } finally {
         warnSpy.mockRestore();
       }
