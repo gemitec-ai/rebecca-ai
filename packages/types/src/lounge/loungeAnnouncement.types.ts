@@ -8,6 +8,19 @@ import type { LoungePaginatedResponseDto } from './loungeSession.types';
 /** Visual and semantic severity level for an in-app Private Lounge announcement. */
 export type LoungeAnnouncementSeverity = 'INFO' | 'IMPORTANT';
 
+/** Delivery target audience for an in-app Private Lounge announcement. */
+export type LoungeAnnouncementTargetAudience = 'ALL' | 'EXISTING_ONLY';
+
+/** Canonical list of permitted announcement target audiences. */
+export const LOUNGE_ANNOUNCEMENT_TARGET_AUDIENCES: readonly LoungeAnnouncementTargetAudience[] = [
+  'ALL',
+  'EXISTING_ONLY',
+] as const;
+
+/** Default target audience for announcements (preserves existing behavior for legacy docs). */
+export const DEFAULT_LOUNGE_ANNOUNCEMENT_TARGET_AUDIENCE: LoungeAnnouncementTargetAudience =
+  'EXISTING_ONLY';
+
 /** Language tag for a resolved announcement Markdown body (drives HTML `lang` per WCAG 3.1.2). */
 export type LoungeAnnouncementContentLocale = LoungeLanguage;
 
@@ -65,6 +78,7 @@ export interface LoungeAnnouncementDoc {
   sourceLocale: LoungeAnnouncementSourceLocale;
   translations: LoungeAnnouncementTranslations;
   severity: LoungeAnnouncementSeverity;
+  targetAudience: LoungeAnnouncementTargetAudience;
   isPublished: boolean;
   publishedAt: string;
   createdAt: string;
@@ -125,6 +139,7 @@ export interface LoungeAdminAnnouncementItemDto {
   sourceLocale: LoungeAnnouncementSourceLocale;
   translations: LoungeAnnouncementTranslations;
   severity: LoungeAnnouncementSeverity;
+  targetAudience: LoungeAnnouncementTargetAudience;
   isPublished: boolean;
   publishedAt: string;
   createdAt: string;
@@ -141,6 +156,7 @@ export interface LoungeCreateAnnouncementRequestDto {
   sourceLocale: LoungeAnnouncementSourceLocale;
   translations: LoungeAnnouncementTranslations;
   severity: LoungeAnnouncementSeverity;
+  targetAudience?: LoungeAnnouncementTargetAudience;
   isPublished?: boolean;
 }
 
@@ -149,6 +165,7 @@ export interface LoungeUpdateAnnouncementRequestDto {
   sourceLocale?: LoungeAnnouncementSourceLocale;
   translations?: LoungeAnnouncementTranslations;
   severity?: LoungeAnnouncementSeverity;
+  targetAudience?: LoungeAnnouncementTargetAudience;
   isPublished?: boolean;
 }
 

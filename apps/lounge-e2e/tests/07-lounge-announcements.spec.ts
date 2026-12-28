@@ -304,4 +304,113 @@ test.describe('Private Lounge CUJ 07: Multi-Language Announcements Modal, Histor
       await Promise.all(cleanupTasks);
     }
   });
+
+  test('shows pre-signup targetAudience=ALL announcement to newly signed-up user while excluding EXISTING_ONLY', async ({
+    page,
+  }) => {
+    test.setTimeout(90000);
+    const runId = Date.now();
+    const uniqueXId = `e2e_ann_new_${runId}`;
+    const preSignupAllId = `e2e_ann_pre_all_${runId}`;
+    const preSignupExistingId = `e2e_ann_pre_existing_${runId}`;
+    let userUid: string | undefined;
+
+    try {
+      const publishedBeforeSignup = new Date(Date.now() - 60 * 60_000).toISOString();
+      await seedAnnouncementDoc(preSignupAllId, {
+        sourceLocale: { stringValue: 'ja' },
+        translations: {
+          mapValue: {
+            fields: {
+              ja: {
+                mapValue: {
+                  fields: {
+                    title: { stringValue: `新規向け重要通知 ${runId}` },
+                    content: { stringValue: '新規登録ユーザーにも表示されます。' },
+                  },
+                },
+              },
+              en: {
+                mapValue: {
+                  fields: {
+                    title: { stringValue: `Welcome Notice ${runId}` },
+                    content: { stringValue: 'Visible to newly signed-up users.' },
+                  },
+                },
+              },
+            },
+          },
+        },
+        severity: { stringValue: 'IMPORTANT' },
+        targetAudience: { stringValue: 'ALL' },
+        isPublished: { booleanValue: true },
+        publishedAt: { timestampValue: publishedBeforeSignup },
+        createdAt: { timestampValue: publishedBeforeSignup },
+        updatedAt: { timestampValue: publishedBeforeSignup },
+      });
+
+      await seedAnnouncementDoc(preSignupExistingId, {
+        sourceLocale: { stringValue: 'ja' },
+        translations: {
+          mapValue: {
+            fields: {
+              ja: {
+                mapValue: {
+                  fields: {
+                    title: { stringValue: `既存限定通知 ${runId}` },
+                    content: { stringValue: '新規登録ユーザーには自動表示されません。' },
+                  },
+                },
+              },
+            },
+          },
+        },
+        severity: { stringValue: 'INFO' },
+        targetAudience: { stringValue: 'EXISTING_ONLY' },
+        isPublished: { booleanValue: true },
+        publishedAt: { timestampValue: publishedBeforeSignup },
+        createdAt: { timestampValue: publishedBeforeSignup },
+        updatedAt: { timestampValue: publishedBeforeSignup },
+      });
+
+      await completeSignUpAndOnboarding(page, uniqueXId);
+
+      const userDocs = await queryEmulatorCollection('lounge_users');
+      const userDoc = userDocs.find((d) => d.fields?.['xUserId']?.stringValue === uniqueXId);
+      expect(userDoc).toBeDefined();
+      userUid = userDoc!.name.split('/').pop()!;
+
+      const dialog = page.locator('#announcement-modal-dialog');
+      await expect(dialog).toBeVisible({ timeout: 20000 });
+      await expect(page.locator('#announcement-modal-stepper')).toHaveCount(0);
+      await expect(page.locator('#announcement-modal-title')).toContainText(
+        new RegExp(`(新規向け重要通知|Welcome Notice) ${runId}`),
+      );
+
+      const markReadAll = page.waitForResponse(
+        (res) =>
+          res.request().method() === 'POST' &&
+          res.url().endsWith(`/api/v1/lounge/announcements/${preSignupAllId}/read`) &&
+          res.status() === 200,
+      );
+      await page.locator('#btn-announcement-mark-read').click();
+      await markReadAll;
+      await expect(dialog).toBeHidden();
+      await expect(page.locator('#hamburger-unread-dot')).toHaveCount(0);
+    } finally {
+      const cleanupTasks: Promise<void>[] = [
+        deleteFirestoreDoc('lounge_announcements', preSignupAllId),
+        deleteFirestoreDoc('lounge_announcements', preSignupExistingId),
+      ];
+      if (userUid) {
+        cleanupTasks.push(
+          deleteFirestoreDoc('lounge_announcement_reads', `${userUid}_${preSignupAllId}`),
+        );
+        cleanupTasks.push(
+          deleteFirestoreDoc('lounge_announcement_reads', `${userUid}_${preSignupExistingId}`),
+        );
+      }
+      await Promise.all(cleanupTasks);
+    }
+  });
 });

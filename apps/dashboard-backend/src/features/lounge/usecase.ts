@@ -1,8 +1,10 @@
 import crypto from 'node:crypto';
 import {
+  DEFAULT_LOUNGE_ANNOUNCEMENT_TARGET_AUDIENCE,
   LOUNGE_ANNOUNCEMENT_CONTENT_MAX_LENGTH,
   LOUNGE_ANNOUNCEMENT_SEVERITIES,
   LOUNGE_ANNOUNCEMENT_SOURCE_LOCALES,
+  LOUNGE_ANNOUNCEMENT_TARGET_AUDIENCES,
   LOUNGE_ANNOUNCEMENT_TITLE_MAX_LENGTH,
   LOUNGE_SUPPORTED_LANGUAGES,
   LOUNGE_SUSPENSION_REASON_MAX_LENGTH,
@@ -20,6 +22,7 @@ import {
   type LoungeAnnouncementDoc,
   type LoungeAnnouncementSeverity,
   type LoungeAnnouncementSourceLocale,
+  type LoungeAnnouncementTargetAudience,
   type LoungeAnnouncementTranslations,
   type LoungeCreditLotDoc,
   type LoungeLanguage,
@@ -80,6 +83,7 @@ function mapAdminAnnouncement(doc: LoungeAnnouncementDoc): LoungeAdminAnnounceme
     sourceLocale: doc.sourceLocale,
     translations: doc.translations,
     severity: doc.severity,
+    targetAudience: doc.targetAudience,
     isPublished: doc.isPublished,
     publishedAt: doc.publishedAt,
     createdAt: doc.createdAt,
@@ -323,6 +327,10 @@ export class LoungeAdminUseCase {
     const sourceLocale = this.parseSourceLocale(raw['sourceLocale']);
     const translations = this.parseTranslations(raw['translations'], sourceLocale);
     const severity = this.parseSeverity(raw['severity']);
+    const targetAudience =
+      raw['targetAudience'] === undefined
+        ? DEFAULT_LOUNGE_ANNOUNCEMENT_TARGET_AUDIENCE
+        : this.parseTargetAudience(raw['targetAudience']);
     let isPublished = true;
     if (raw['isPublished'] !== undefined) {
       if (typeof raw['isPublished'] !== 'boolean') {
@@ -337,6 +345,7 @@ export class LoungeAdminUseCase {
       sourceLocale,
       translations,
       severity,
+      targetAudience,
       isPublished,
       publishedAt: nowIso,
       createdAt: nowIso,
@@ -356,6 +365,7 @@ export class LoungeAdminUseCase {
       sourceLocale?: LoungeAnnouncementSourceLocale;
       translations?: LoungeAnnouncementTranslations;
       severity?: LoungeAnnouncementSeverity;
+      targetAudience?: LoungeAnnouncementTargetAudience;
       isPublished?: boolean;
       updatedAt: string;
     } = { updatedAt: new Date().toISOString() };
@@ -368,6 +378,9 @@ export class LoungeAdminUseCase {
     }
     if (raw['severity'] !== undefined) {
       patch.severity = this.parseSeverity(raw['severity']);
+    }
+    if (raw['targetAudience'] !== undefined) {
+      patch.targetAudience = this.parseTargetAudience(raw['targetAudience']);
     }
     if (raw['isPublished'] !== undefined) {
       if (typeof raw['isPublished'] !== 'boolean') {
@@ -432,6 +445,17 @@ export class LoungeAdminUseCase {
       throw new LoungeAdminHttpError(
         400,
         `Field "sourceLocale" must be one of: ${LOUNGE_ANNOUNCEMENT_SOURCE_LOCALES.join(', ')}`,
+      );
+    }
+    return matched;
+  }
+
+  private parseTargetAudience(raw: unknown): LoungeAnnouncementTargetAudience {
+    const matched = LOUNGE_ANNOUNCEMENT_TARGET_AUDIENCES.find((aud) => aud === raw);
+    if (!matched) {
+      throw new LoungeAdminHttpError(
+        400,
+        `Field "targetAudience" must be one of: ${LOUNGE_ANNOUNCEMENT_TARGET_AUDIENCES.join(', ')}`,
       );
     }
     return matched;

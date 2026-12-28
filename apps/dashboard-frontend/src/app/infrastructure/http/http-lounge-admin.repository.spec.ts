@@ -74,6 +74,7 @@ describe('HttpLoungeAdminRepository', () => {
         en: { title: 'Title', content: 'Body' },
       },
       severity: 'INFO' as const,
+      targetAudience: 'ALL' as const,
       isPublished: true,
     };
     const createP = repo.createAnnouncement(createPayload);
@@ -103,6 +104,7 @@ describe('HttpLoungeAdminRepository', () => {
     const updatePayload = {
       sourceLocale: 'en' as const,
       translations: { en: { title: 'Updated', content: 'Body' } },
+      targetAudience: 'EXISTING_ONLY' as const,
     };
     const updateP = repo.updateAnnouncement('ann_1', updatePayload);
     const pReq = httpMock.expectOne(`${baseUrl}/announcements/ann_1`);
