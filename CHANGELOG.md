@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.57.0](https://github.com/gemitec-ai/rebecca-ai/compare/v1.56.1...v1.57.0) (2026-12-28)
+
+
+### Features
+
+* **lounge:** add targetAudience (ALL / EXISTING_ONLY) to announcements ([#643](https://github.com/gemitec-ai/rebecca-ai/issues/643)) ([164107c](https://github.com/gemitec-ai/rebecca-ai/commit/164107c219c499bd69d2dfad4dc6a90bb2830fe2))
+
 ## [1.56.1](https://github.com/gemitec-ai/rebecca-ai/compare/v1.56.0...v1.56.1) (2026-12-28)
 
 
