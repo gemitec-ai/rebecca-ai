@@ -416,8 +416,8 @@ Private Lounge の永続化データはすべて専用の `lounge_*` 12コレク
   - 退会（`DELETE /api/v1/lounge/account`）はリスク別に制御され、`DISPUTE_HOLD` / `COMPLIANCE_INVESTIGATION` / `STRIPE_DISPUTE` は `403 ACCOUNT_DELETION_HELD` で保留、`TOS_VIOLATION` は非PII `lounge_trial_grants` に `riskStatus: 'SUSPENDED_BLOCKED'` を記録したうえで退会を許可します。
 - **アプリ内お知らせ機能（`lounge_announcements`, `lounge_announcement_reads`）**:
   - 8言語（`ja`, `en`, `de`, `pt`, `es`, `zh-HK`, `vi`, `th`）対応の `sourceLocale`（`'ja' | 'en'`）＋ `translations` マップ構造を採用。Lounge BFF は `user.language` → `'en'` → `sourceLocale` の優先順で本文を解決し、実際に採用した言語タグを `contentLocale`（HTML `lang` 属性 / WCAG 3.1.2）として返却します。
-  - 管理画面 `/lounge` に 8言語タブエディタ（入力済み／入力途中／未入力／AI下書き状態表示）とレート制限付き（15分20回）の Gemini Structured Output 一括翻訳 API（`POST /api/v1/lounge/announcements/translate`）を搭載。翻訳結果は編集フォームの下書きに反映するだけで自動公開しません（HITL）。
-  - 決定論的ドキュメントID `${uid}_${announcementId}` により、履歴一覧および直近90日・最大50件の未読判定（`IMPORTANT` 優先・公開日時降順）を定数2 RPCで実行します。
+  - 管理画面 `/lounge` に 8言語タブエディタ（入力済み／入力途中／未入力／AI下書き状態表示）、新規作成・編集の両方で切り替え可能な `targetAudience` 対象ユーザー指定（`ALL`: 90日ウィンドウ内の新規登録ユーザーにも表示、`EXISTING_ONLY`: `publishedAt >= user.createdAt` の既存ユーザーのみ・レガシー欠損時の既定値）、およびレート制限付き（15分20回）の Gemini Structured Output 一括翻訳 API（`POST /api/v1/lounge/announcements/translate`）を搭載。翻訳結果は編集フォームの下書きに反映するだけで自動公開しません（HITL）。
+  - 決定論的ドキュメントID `${uid}_${announcementId}` により、履歴一覧および直近90日・最大50件の未読判定（`targetAudience` フィルタ適用・`IMPORTANT` 優先・公開日時降順）を定数2 RPCで実行します。
   - Lounge 表示と管理画面プレビューで同一の厳格な `DOMPurify` ホワイトリスト（`<img>`/`<form>`/`<style>`/`style`/`on*` 禁止、`https:`/`mailto:` のみ＋`target="_blank" rel="noopener noreferrer"`、見出しレベルシフト `#` -> `<h3>`、表の横スクロールラップ）を適用します。
   - 起動時の未読 `<dialog>.showModal()` ステッパーは `!isReconsentRequired() && deleteAccountStep() === 0` の後にのみ表示され、主要ボタンのみ既読登録し、「あとで読む」・`×`・`Escape`・背景クリックはすべて未読維持のまま安全に閉じます。
   - 退会時およびお知らせ削除時は `lounge_announcement_reads` を 450 件単位のバッチで確実に削除します。

@@ -29,6 +29,7 @@ function makeAnn(
       },
     },
     severity: 'INFO',
+    targetAudience: 'EXISTING_ONLY',
     isPublished: true,
     publishedAt: '2026-12-20T00:00:00.000Z',
     createdAt: '2026-12-20T00:00:00.000Z',
@@ -84,6 +85,10 @@ describe('LoungeAnnouncementsTabComponent', () => {
 
     comp.onSeverityChange('IMPORTANT');
     comp.onSeverityChange('NOPE');
+    expect(comp.annTargetAudience()).toBe('EXISTING_ONLY');
+    comp.onTargetAudienceChange('ALL');
+    comp.onTargetAudienceChange('NOPE');
+    expect(comp.annTargetAudience()).toBe('ALL');
     comp.onSourceLocaleChange('en');
     comp.onSourceLocaleChange('xx');
     expect(comp.annSourceLocale()).toBe('en');
@@ -147,6 +152,7 @@ describe('LoungeAnnouncementsTabComponent', () => {
         de: { title: 'Neue Version', content: '# Änderungen' },
       },
       severity: 'IMPORTANT',
+      targetAudience: 'ALL',
       isPublished: true,
     });
 
@@ -224,21 +230,25 @@ describe('LoungeAnnouncementsTabComponent', () => {
       expect(toast.show).toHaveBeenCalledWith(expectedMsg, 'error');
     }
 
-    const existing = makeAnn();
+    const existing = makeAnn({ targetAudience: 'ALL' });
     comp.startEditAnnouncement(existing);
     expect(comp.editingAnnId()).toBe('ann_1');
     expect(comp.annSourceLocale()).toBe('en');
+    expect(comp.annTargetAudience()).toBe('ALL');
+    comp.onTargetAudienceChange('EXISTING_ONLY');
     comp.updateActiveTitle('Edited Title');
     await comp.saveAnnouncement();
     expect(repo.updateAnnouncement).toHaveBeenCalledWith(
       'ann_1',
       expect.objectContaining({
         sourceLocale: 'en',
+        targetAudience: 'EXISTING_ONLY',
         translations: expect.objectContaining({
           en: { title: 'Edited Title', content: 'Scheduled maintenance tonight.' },
         }),
       }),
     );
+    expect(comp.annTargetAudience()).toBe('EXISTING_ONLY');
 
     repo.createAnnouncement.mockRejectedValueOnce(new Error('boom'));
     comp.updateActiveTitle('Will fail');
@@ -312,12 +322,20 @@ describe('LoungeAnnouncementsTabComponent', () => {
     expect(enFocusSpy).toHaveBeenCalledTimes(1);
 
     const annCells = Array.from(root.querySelectorAll('.lounge-table tbody tr td'));
-    expect(annCells).toHaveLength(5);
+    expect(annCells).toHaveLength(6);
     for (const td of annCells) {
       expect((td.getAttribute('data-label') ?? '').trim().length).toBeGreaterThan(0);
     }
     expect(comp.severityOptions().map((opt) => opt.value)).toEqual(['INFO', 'IMPORTANT']);
+    expect(comp.targetAudienceOptions().map((opt) => opt.value)).toEqual([
+      'ALL',
+      'EXISTING_ONLY',
+    ]);
     expect(comp.sourceLocaleOptions().map((opt) => opt.value)).toEqual(['ja', 'en']);
     expect(annCells[1].textContent?.trim()).toBe(comp.getSeverityLabel('INFO'));
+    expect(annCells[2].textContent?.trim()).toBe(comp.getTargetAudienceLabel('EXISTING_ONLY'));
+    expect(annCells[2].querySelector('.status-badge')?.getAttribute('data-audience')).toBe(
+      'EXISTING_ONLY',
+    );
   });
 });

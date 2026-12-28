@@ -485,6 +485,15 @@ test.describe('Dashboard Private Lounge Admin & Multi-Language Announcements E2E
     await expect(page.locator('#overwrite-translate-modal-heading')).toBeHidden();
     expect(translateCallCount).toBe(2);
 
+    // Select targetAudience = ALL on create
+    const audienceDropdown = page.locator('.ann-form-grid app-dropdown').nth(1);
+    await audienceDropdown.getByRole('button').click();
+    const audienceListbox = audienceDropdown.getByRole('listbox');
+    await expect(audienceListbox).toBeVisible();
+    await audienceListbox
+      .getByRole('option', { name: /全ユーザー（新規含む）|All Users \(incl\. New\)/ })
+      .click();
+
     // Save via real Dashboard BFF + Firestore Emulator
     const createResPromise = page.waitForResponse(
       (res) =>
@@ -494,15 +503,26 @@ test.describe('Dashboard Private Lounge Admin & Multi-Language Announcements E2E
     );
     await page.locator('#btn-save-announcement').click();
     const createRes = await createResPromise;
-    const createdDoc = (await createRes.json()) as { id: string };
+    expect(createRes.request().postDataJSON()).toMatchObject({ targetAudience: 'ALL' });
+    const createdDoc = (await createRes.json()) as { id: string; targetAudience: string };
+    expect(createdDoc.targetAudience).toBe('ALL');
     createdAnnouncementIds.push(createdDoc.id);
 
     const createdRow = page.locator('.lounge-table tbody tr', { hasText: String(runId) });
     await expect(createdRow).toBeVisible({ timeout: 10000 });
     await expect(createdRow).toContainText('8/8');
+    await expect(createdRow.locator('.status-badge[data-audience="ALL"]')).toBeVisible();
 
-    // Edit & PATCH both JA and EN titles so assertions work under any browser locale
+    // Edit & PATCH both JA/EN titles and toggle targetAudience ALL -> EXISTING_ONLY
     await createdRow.getByRole('button', { name: /Edit|編集/i }).click();
+    await expect(audienceDropdown.getByRole('button')).toContainText(
+      /全ユーザー（新規含む）|All Users \(incl\. New\)/,
+    );
+    await audienceDropdown.getByRole('button').click();
+    await audienceDropdown
+      .getByRole('listbox')
+      .getByRole('option', { name: /既存ユーザーのみ|Existing Users Only/ })
+      .click();
     await page.locator('#ann-title-input').fill(updatedTitleJa);
     await page.locator('#ann-lang-tab-en').click();
     await page.locator('#ann-title-input').fill(`E2E Maintenance Updated ${runId}`);
@@ -513,11 +533,13 @@ test.describe('Dashboard Private Lounge Admin & Multi-Language Announcements E2E
         res.status() === 200,
     );
     await page.locator('#btn-save-announcement').click();
-    await patchResPromise;
+    const patchRes = await patchResPromise;
+    expect(patchRes.request().postDataJSON()).toMatchObject({ targetAudience: 'EXISTING_ONLY' });
     const updatedRow = page.locator('.lounge-table tbody tr', {
       hasText: new RegExp(`E2E (更新済み通知|Maintenance Updated) ${runId}`),
     });
     await expect(updatedRow).toBeVisible({ timeout: 10000 });
+    await expect(updatedRow.locator('.status-badge[data-audience="EXISTING_ONLY"]')).toBeVisible();
 
     // Delete via confirmation modal and verify removal
     await updatedRow.getByRole('button', { name: /Delete|削除/i }).click();

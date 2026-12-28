@@ -1134,6 +1134,11 @@ paths:
                 severity:
                   type: string
                   enum: [INFO, IMPORTANT]
+                targetAudience:
+                  type: string
+                  enum: [ALL, EXISTING_ONLY]
+                  default: EXISTING_ONLY
+                  description: Audience eligibility for unread delivery (`ALL` reaches newly signed-up users within the 90-day lookback; `EXISTING_ONLY` requires `publishedAt >= user.createdAt`).
                 isPublished:
                   type: boolean
                   default: true
@@ -1226,6 +1231,10 @@ paths:
                 severity:
                   type: string
                   enum: [INFO, IMPORTANT]
+                targetAudience:
+                  type: string
+                  enum: [ALL, EXISTING_ONLY]
+                  description: Updates audience eligibility for unread delivery (`ALL` or `EXISTING_ONLY`) while preserving existing read receipts.
                 isPublished:
                   type: boolean
       responses:

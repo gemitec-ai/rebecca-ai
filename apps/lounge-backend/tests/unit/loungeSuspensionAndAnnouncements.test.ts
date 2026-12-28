@@ -589,6 +589,7 @@ describe('LoungeAnnouncementUseCase (Tier 1 access & validation)', () => {
       },
     },
     severity: 'IMPORTANT',
+    targetAudience: 'EXISTING_ONLY',
     isPublished: true,
     publishedAt: '2026-12-27T00:00:00.000Z',
     createdAt: '2026-12-27T00:00:00.000Z',
@@ -757,6 +758,68 @@ describe('LoungeAnnouncementUseCase (Tier 1 access & validation)', () => {
     expect(publishedAtFilter).toBeDefined();
     expect(publishedAtFilter?.[2]).toBeInstanceOf(Timestamp);
     expect((publishedAtFilter?.[2] as Timestamp).toMillis()).toBe(expectedWindowMs);
+  });
+
+  it('includes targetAudience=ALL for newly signed-up users and enforces publishedAt >= userCreatedAt for EXISTING_ONLY', async () => {
+    const allForNewUsers: LoungeAnnouncementDoc = {
+      ...sampleAnn,
+      id: 'ann_all',
+      targetAudience: 'ALL',
+      publishedAt: '2026-12-20T00:00:00.000Z',
+    };
+    const existingBeforeSignup: LoungeAnnouncementDoc = {
+      ...sampleAnn,
+      id: 'ann_existing_before',
+      targetAudience: 'EXISTING_ONLY',
+      publishedAt: '2026-12-26T23:59:59.999Z',
+    };
+    const existingAtSignupBoundary: LoungeAnnouncementDoc = {
+      ...sampleAnn,
+      id: 'ann_existing_exact',
+      targetAudience: 'EXISTING_ONLY',
+      publishedAt: '2026-12-27T00:00:00.000Z',
+    };
+    const fakeQuery: {
+      where: jest.Mock;
+      orderBy: jest.Mock;
+      limit: jest.Mock;
+      get: jest.Mock;
+    } = {
+      where: jest.fn(() => fakeQuery),
+      orderBy: jest.fn(() => fakeQuery),
+      limit: jest.fn(() => fakeQuery),
+      get: jest.fn().mockResolvedValue({
+        docs: [
+          { data: () => allForNewUsers },
+          { data: () => existingBeforeSignup },
+          { data: () => existingAtSignupBoundary },
+        ],
+      }),
+    };
+    const getAll = jest.fn().mockImplementation(async (...refs: Array<{ id: string }>) =>
+      refs.map(() => ({ exists: false, data: () => undefined })),
+    );
+    const repo = new LoungeAnnouncementRepository(
+      { getAll } as unknown as Firestore,
+      {
+        loungeAnnouncements: fakeQuery as never,
+        loungeAnnouncementReads: { doc: jest.fn((id: string) => ({ id })) } as never,
+      },
+    );
+
+    const now = new Date('2026-12-28T00:00:00.000Z');
+    const newUserCreatedAt = '2026-12-27T00:00:00.000Z';
+    const result = await repo.listUnreadForUser('user_new', newUserCreatedAt, 'en', now);
+    expect(result.unreadCount).toBe(2);
+    expect(result.items.map((i) => i.id)).toEqual(['ann_existing_exact', 'ann_all']);
+    expect(getAll).toHaveBeenCalledTimes(1);
+    expect(getAll).toHaveBeenCalledWith(
+      { id: 'user_new_ann_all' },
+      { id: 'user_new_ann_existing_exact' },
+    );
+
+    const invalidCreatedResult = await repo.listUnreadForUser('user_new', 'not-a-date', 'en', now);
+    expect(invalidCreatedResult.unreadCount).toBe(3);
   });
 
   it('validates read doc structure cleanly', () => {

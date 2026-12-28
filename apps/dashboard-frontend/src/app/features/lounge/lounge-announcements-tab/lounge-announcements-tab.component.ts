@@ -1,13 +1,16 @@
 import { Component, HostListener, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
+  DEFAULT_LOUNGE_ANNOUNCEMENT_TARGET_AUDIENCE,
   LOUNGE_ANNOUNCEMENT_CONTENT_MAX_LENGTH,
   LOUNGE_ANNOUNCEMENT_SOURCE_LOCALES,
+  LOUNGE_ANNOUNCEMENT_TARGET_AUDIENCES,
   LOUNGE_ANNOUNCEMENT_TITLE_MAX_LENGTH,
   LOUNGE_SUPPORTED_LANGUAGES,
   type LoungeAdminAnnouncementItemDto,
   type LoungeAnnouncementSeverity,
   type LoungeAnnouncementSourceLocale,
+  type LoungeAnnouncementTargetAudience,
   type LoungeAnnouncementTranslation,
   type LoungeAnnouncementTranslations,
   type LoungeLanguage,
@@ -29,6 +32,13 @@ const ANNOUNCEMENT_SEVERITIES: readonly LoungeAnnouncementSeverity[] = ['INFO', 
 const ANNOUNCEMENT_SEVERITY_LABEL_KEYS: Readonly<Record<LoungeAnnouncementSeverity, string>> = {
   INFO: 'lounge.ann_severity_info',
   IMPORTANT: 'lounge.ann_severity_important',
+};
+
+const ANNOUNCEMENT_TARGET_AUDIENCE_LABEL_KEYS: Readonly<
+  Record<LoungeAnnouncementTargetAudience, string>
+> = {
+  ALL: 'lounge.ann_audience_all',
+  EXISTING_ONLY: 'lounge.ann_audience_existing',
 };
 
 const ANNOUNCEMENT_SOURCE_LOCALE_LABEL_KEYS: Readonly<Record<LoungeAnnouncementSourceLocale, string>> = {
@@ -95,6 +105,14 @@ export class LoungeAnnouncementsTabComponent implements OnInit {
         label: this.i18n.t(ANNOUNCEMENT_SEVERITY_LABEL_KEYS[value]),
       })),
   );
+  public readonly targetAudienceOptions = computed<
+    readonly DropdownOption<LoungeAnnouncementTargetAudience>[]
+  >(() =>
+    LOUNGE_ANNOUNCEMENT_TARGET_AUDIENCES.map((value) => ({
+      value,
+      label: this.i18n.t(ANNOUNCEMENT_TARGET_AUDIENCE_LABEL_KEYS[value]),
+    })),
+  );
   public readonly sourceLocaleOptions = computed<
     readonly DropdownOption<LoungeAnnouncementSourceLocale>[]
   >(() =>
@@ -125,6 +143,9 @@ export class LoungeAnnouncementsTabComponent implements OnInit {
   public readonly editorMode = signal<'EDIT' | 'PREVIEW'>('EDIT');
 
   public readonly annSeverity = signal<LoungeAnnouncementSeverity>('INFO');
+  public readonly annTargetAudience = signal<LoungeAnnouncementTargetAudience>(
+    DEFAULT_LOUNGE_ANNOUNCEMENT_TARGET_AUDIENCE,
+  );
   public readonly annSourceLocale = signal<LoungeAnnouncementSourceLocale>('ja');
   public readonly activeAnnLang = signal<LoungeLanguage>('ja');
   public readonly annTranslations = signal<AnnouncementDraftMap>(createEmptyDraftMap());
@@ -246,11 +267,24 @@ export class LoungeAnnouncementsTabComponent implements OnInit {
     return this.i18n.t(ANNOUNCEMENT_SEVERITY_LABEL_KEYS[severity]);
   }
 
+  /** Returns the localized label for an announcement target audience badge. */
+  public getTargetAudienceLabel(audience: LoungeAnnouncementTargetAudience): string {
+    return this.i18n.t(ANNOUNCEMENT_TARGET_AUDIENCE_LABEL_KEYS[audience]);
+  }
+
   /** Updates announcement severity from custom dropdown. */
   public onSeverityChange(value: string): void {
     const matched = ANNOUNCEMENT_SEVERITIES.find((s) => s === value);
     if (matched) {
       this.annSeverity.set(matched);
+    }
+  }
+
+  /** Updates announcement target audience (`ALL` or `EXISTING_ONLY`) from custom dropdown. */
+  public onTargetAudienceChange(value: string): void {
+    const matched = LOUNGE_ANNOUNCEMENT_TARGET_AUDIENCES.find((aud) => aud === value);
+    if (matched) {
+      this.annTargetAudience.set(matched);
     }
   }
 
@@ -399,6 +433,7 @@ export class LoungeAnnouncementsTabComponent implements OnInit {
     this.translationRequestSeq += 1;
     this.editingAnnId.set(item.id);
     this.annSeverity.set(item.severity);
+    this.annTargetAudience.set(item.targetAudience);
     this.annSourceLocale.set(item.sourceLocale);
     this.activeAnnLang.set(item.sourceLocale);
     this.annTranslations.set(hydrateDraftMap(item.translations));
@@ -412,6 +447,7 @@ export class LoungeAnnouncementsTabComponent implements OnInit {
     this.isTranslatingAnn.set(false);
     this.editingAnnId.set(null);
     this.annSeverity.set('INFO');
+    this.annTargetAudience.set(DEFAULT_LOUNGE_ANNOUNCEMENT_TARGET_AUDIENCE);
     this.annSourceLocale.set('ja');
     this.activeAnnLang.set('ja');
     this.annTranslations.set(createEmptyDraftMap());
@@ -440,6 +476,7 @@ export class LoungeAnnouncementsTabComponent implements OnInit {
         sourceLocale: this.annSourceLocale(),
         translations: compactTranslations,
         severity: this.annSeverity(),
+        targetAudience: this.annTargetAudience(),
       };
       const editId = this.editingAnnId();
       if (editId) {

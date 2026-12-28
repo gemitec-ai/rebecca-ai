@@ -109,6 +109,7 @@ function makeAnnouncement(overrides: Partial<LoungeAnnouncementDoc> = {}): Loung
       },
     },
     severity: 'INFO',
+    targetAudience: 'EXISTING_ONLY',
     isPublished: true,
     publishedAt: '2026-12-20T00:00:00.000Z',
     createdAt: '2026-12-20T00:00:00.000Z',
@@ -350,6 +351,15 @@ describe('LoungeAdminUseCase (#611 & #612)', () => {
       content: 'Line 1\nLine 2',
     });
     expect(created.isPublished).toBe(false);
+    expect(created.targetAudience).toBe('EXISTING_ONLY');
+
+    const createdAll = await uc.createAnnouncement('admin_1', {
+      sourceLocale: 'en',
+      translations: { en: { title: 'Beta Welcome', content: 'Welcome!' } },
+      severity: 'IMPORTANT',
+      targetAudience: 'ALL',
+    });
+    expect(createdAll.targetAudience).toBe('ALL');
 
     const updated = await uc.updateAnnouncement('ann_1', {
       sourceLocale: 'en',
@@ -357,10 +367,17 @@ describe('LoungeAdminUseCase (#611 & #612)', () => {
         en: { title: 'Updated', content: 'Updated body' },
       },
       severity: 'INFO',
+      targetAudience: 'ALL',
       isPublished: true,
     });
     expect(updated.translations.en?.title).toBe('Updated');
     expect(updated.severity).toBe('INFO');
+    expect(updated.targetAudience).toBe('ALL');
+
+    const toggledBack = await uc.updateAnnouncement('ann_1', {
+      targetAudience: 'EXISTING_ONLY',
+    });
+    expect(toggledBack.targetAudience).toBe('EXISTING_ONLY');
 
     const translated = await uc.translateAnnouncement({
       sourceLocale: 'ja',
@@ -464,6 +481,17 @@ describe('LoungeAdminUseCase (#611 & #612)', () => {
     ).rejects.toThrow(LoungeAdminHttpError);
     await expect(
       uc.updateAnnouncement('ann_1', { isPublished: 'no' }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+    await expect(
+      uc.createAnnouncement('admin_1', {
+        sourceLocale: 'en',
+        translations: { en: { title: 'Valid', content: 'Body' } },
+        severity: 'INFO',
+        targetAudience: 'INVALID',
+      }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+    await expect(
+      uc.updateAnnouncement('ann_1', { targetAudience: 'INVALID' }),
     ).rejects.toMatchObject({ statusCode: 400 });
 
     const invariantRepo = makeRepo({

@@ -23,6 +23,17 @@
     </div>
 
     <div class="form-field">
+      <span class="field-label">{{ 'lounge.ann_audience_label' | translate }}</span>
+      <app-dropdown
+        [options]="targetAudienceOptions()"
+        [selectedValue]="annTargetAudience()"
+        [ariaLabel]="'lounge.ann_audience_label' | translate"
+        icon="group"
+        (selectionChange)="onTargetAudienceChange($event)"
+      />
+    </div>
+
+    <div class="form-field">
       <span class="field-label">{{ 'lounge.ann_locale_label' | translate }}</span>
       <app-dropdown
         [options]="sourceLocaleOptions()"
@@ -33,7 +44,7 @@
       />
     </div>
 
-    <div class="ai-translate-actions span-2">
+    <div class="ai-translate-actions span-3">
       <button
         id="btn-translate-missing"
         type="button"
@@ -231,6 +242,7 @@
           <tr>
             <th>{{ 'lounge.ann_title_label' | translate }}</th>
             <th>{{ 'lounge.ann_severity_label' | translate }}</th>
+            <th>{{ 'lounge.ann_audience_label' | translate }}</th>
             <th>{{ 'lounge.ann_col_languages' | translate }}</th>
             <th>{{ 'lounge.ann_col_published' | translate }}</th>
             <th>{{ 'lounge.ann_col_actions' | translate }}</th>
@@ -245,6 +257,11 @@
               <td [attr.data-label]="'lounge.ann_severity_label' | translate">
                 <span class="status-badge" [attr.data-severity]="item.severity">
                   {{ getSeverityLabel(item.severity) }}
+                </span>
+              </td>
+              <td [attr.data-label]="'lounge.ann_audience_label' | translate">
+                <span class="status-badge" [attr.data-audience]="item.targetAudience">
+                  {{ getTargetAudienceLabel(item.targetAudience) }}
                 </span>
               </td>
               <td [attr.data-label]="'lounge.ann_col_languages' | translate">
