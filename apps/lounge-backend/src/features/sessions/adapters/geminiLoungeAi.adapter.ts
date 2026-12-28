@@ -422,7 +422,7 @@ function parseStructuredReplyPayload(
 /**
  * Gemini 3.5 Flash-Lite (`MEDIUM` thinking by default, structured reply + emotion +
  * ReAct `find_illustration` opaque-key selection) + Gemini 3.1 Flash-Lite (`search_web` grounding
- * & Nightly Dreaming synthesis capped at 800 tokens) + `gemini-embedding-2` (768-dim) adapter
+ * & Nightly Dreaming synthesis capped at 2048 tokens) + `gemini-embedding-2` (768-dim) adapter
  * with bounded 503 exponential backoff retry and `MAX_TOKENS` fail-fast guards backed strictly
  * by `@rebecca/persona`, `@rebecca/prompt`, `@rebecca/memory`, and `@rebecca/tools`.
  */

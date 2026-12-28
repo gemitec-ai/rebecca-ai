@@ -30,6 +30,7 @@ import {
 } from '../../src/features/sessions/domain/loungeLanguagePolicy.constants';
 import { createLoungeBatchAuthMiddleware } from '../../src/middleware/loungeBatchAuth';
 import { LoungeUpstreamUnavailableError } from '../../src/utils/errors';
+import { loungeLogger } from '../../src/utils/logger';
 import {
   createInMemoryFirestore,
   createValidLoungeConsent,
@@ -371,41 +372,11 @@ describe('GeminiLoungeAiAdapter ReAct Loops & Client Config', () => {
       );
     });
 
-    it('handles blank embedQuery, blank/failing executeWebSearch, and empty or malformed dreaming JSON', async () => {
-      const generateContent = jest
-        .fn()
-        .mockResolvedValueOnce({
-          text: '',
-          candidates: [{ finishReason: FinishReason.SAFETY }],
-        })
-        .mockResolvedValueOnce({
-          text: 'invalid-dreaming-json',
-          candidates: [{ finishReason: FinishReason.STOP }],
-        })
-        .mockRejectedValueOnce(new Error('search down'));
+    it('handles blank embedQuery, blank/failing executeWebSearch, and invalid profile JSON', async () => {
+      const generateContent = jest.fn().mockRejectedValueOnce(new Error('search down'));
       const adapter = createAdapter(generateContent);
 
       expect(await adapter.embedQuery('   ')).toEqual([]);
-      await expect(adapter.generateDreaming('Prompt', [], { preserved: true })).rejects.toThrow(
-        /empty or malformed JSON/,
-      );
-      expect(generateContent).toHaveBeenNthCalledWith(
-        1,
-        expect.objectContaining({
-          config: expect.objectContaining({
-            maxOutputTokens: 2048,
-            responseMimeType: 'application/json',
-            safetySettings: [],
-            thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
-            responseSchema: expect.objectContaining({
-              required: ['attributes', 'preferences', 'concerns', 'important_memories'],
-            }),
-          }),
-        }),
-      );
-      await expect(adapter.generateDreaming('Prompt', [], { preserved: true })).rejects.toThrow(
-        /empty or malformed JSON/,
-      );
       expect(await adapter.executeWebSearch('   ')).toContain('No search query');
       expect(await adapter.executeWebSearch('Tokyo weather')).toContain('temporary search error');
       expect(() => parseAndNormalizeCoreProfile('bad')).toThrow(/JSON object/);
@@ -417,6 +388,88 @@ describe('GeminiLoungeAiAdapter ReAct Loops & Client Config', () => {
           important_memories: [],
         }),
       ).toThrow(/array of strings/);
+    });
+
+    it('configures Dreaming safetySettings/token budget and logs non-PII diagnostics on failure', async () => {
+      const warnSpy = jest.spyOn(loungeLogger, 'warn').mockImplementation(() => undefined);
+      try {
+        const generateContent = jest
+          .fn()
+          .mockResolvedValueOnce({
+            text: '',
+            candidates: [{ finishReason: FinishReason.SAFETY }],
+          })
+          .mockResolvedValueOnce({
+            text: '   ',
+            candidates: [],
+            promptFeedback: { blockReason: 'SAFETY' },
+          })
+          .mockResolvedValueOnce({
+            text: 'invalid-dreaming-json-secret-payload',
+            candidates: [{ finishReason: FinishReason.STOP }],
+          });
+        const adapter = createAdapter(generateContent);
+
+        await expect(adapter.generateDreaming('Prompt', [], { preserved: true })).rejects.toThrow(
+          /empty or malformed JSON/,
+        );
+        expect(generateContent).toHaveBeenNthCalledWith(
+          1,
+          expect.objectContaining({
+            config: expect.objectContaining({
+              maxOutputTokens: 2048,
+              responseMimeType: 'application/json',
+              safetySettings: [],
+              thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+              responseSchema: expect.objectContaining({
+                required: ['attributes', 'preferences', 'concerns', 'important_memories'],
+              }),
+            }),
+          }),
+        );
+        expect(warnSpy).toHaveBeenNthCalledWith(
+          1,
+          'Gemini Dreaming synthesis returned empty output',
+          {
+            operation: 'generateDreaming',
+            model: 'gemini-3.1-flash-lite',
+            finishReason: FinishReason.SAFETY,
+            promptBlockReason: undefined,
+          },
+        );
+
+        await expect(adapter.generateDreaming('Prompt', [], { preserved: true })).rejects.toThrow(
+          /empty or malformed JSON/,
+        );
+        expect(warnSpy).toHaveBeenNthCalledWith(
+          2,
+          'Gemini Dreaming synthesis returned empty output',
+          {
+            operation: 'generateDreaming',
+            model: 'gemini-3.1-flash-lite',
+            finishReason: undefined,
+            promptBlockReason: 'SAFETY',
+          },
+        );
+
+        await expect(adapter.generateDreaming('Prompt', [], { preserved: true })).rejects.toThrow(
+          /empty or malformed JSON/,
+        );
+        expect(warnSpy).toHaveBeenNthCalledWith(
+          3,
+          'Gemini Dreaming synthesis returned malformed JSON',
+          {
+            operation: 'generateDreaming',
+            model: 'gemini-3.1-flash-lite',
+            finishReason: FinishReason.STOP,
+            promptBlockReason: undefined,
+            textLength: 'invalid-dreaming-json-secret-payload'.length,
+          },
+        );
+        expect(JSON.stringify(warnSpy.mock.calls)).not.toContain('secret-payload');
+      } finally {
+        warnSpy.mockRestore();
+      }
     });
   });
 
