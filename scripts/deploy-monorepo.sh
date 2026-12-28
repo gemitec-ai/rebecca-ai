@@ -106,5 +106,5 @@ npx -y firebase-tools deploy --only hosting,functions,firestore,storage --projec
 echo ""
 echo "=========================================================="
 echo "Monorepo manual deployment completed successfully."
-echo "Reminder: run 'npm run setup:scheduler' if scheduler definitions changed."
+echo "Reminder: run 'npm run setup:scheduler' / 'npm run setup:lounge-scheduler' if scheduler definitions changed."
 echo "=========================================================="
