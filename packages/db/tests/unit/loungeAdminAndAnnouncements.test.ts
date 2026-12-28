@@ -101,6 +101,7 @@ describe('@rebecca/db Lounge #611 & #612 converters', () => {
         },
       },
       severity: 'IMPORTANT',
+      targetAudience: 'ALL',
       isPublished: true,
       publishedAt: '2026-12-27T00:00:00.000Z',
       createdAt: '2026-12-27T00:00:00.000Z',
@@ -108,8 +109,37 @@ describe('@rebecca/db Lounge #611 & #612 converters', () => {
       createdBy: 'admin_1',
     };
     const serializedAnn = loungeAnnouncementConverter.toFirestore(ann);
+    expect(serializedAnn['targetAudience']).toBe('ALL');
     const parsedAnn = loungeAnnouncementConverter.fromFirestore(makeSnap('ann_1', serializedAnn));
     expect(parsedAnn).toEqual(ann);
+
+    const existingOnlyAnn: LoungeAnnouncementDoc = {
+      ...ann,
+      id: 'ann_existing',
+      targetAudience: 'EXISTING_ONLY',
+    };
+    const serializedExisting = loungeAnnouncementConverter.toFirestore(existingOnlyAnn);
+    expect(
+      loungeAnnouncementConverter.fromFirestore(makeSnap('ann_existing', serializedExisting))
+        .targetAudience,
+    ).toBe('EXISTING_ONLY');
+
+    const { targetAudience: _omitAudience, ...legacySerialized } = serializedAnn;
+    expect(
+      loungeAnnouncementConverter.fromFirestore(makeSnap('ann_legacy', legacySerialized))
+        .targetAudience,
+    ).toBe('EXISTING_ONLY');
+
+    expect(() =>
+      loungeAnnouncementConverter.fromFirestore(
+        makeSnap('ann_bad_audience', { ...serializedAnn, targetAudience: 'EVERYONE' }),
+      ),
+    ).toThrow(/targetAudience/);
+    expect(() =>
+      loungeAnnouncementConverter.fromFirestore(
+        makeSnap('ann_null_audience', { ...serializedAnn, targetAudience: null }),
+      ),
+    ).toThrow(/targetAudience/);
 
     expect(buildLoungeAnnouncementReadDocId('user_1', 'ann_1')).toBe('user_1_ann_1');
     const receipt: LoungeAnnouncementReadDoc = {
@@ -208,6 +238,7 @@ describe('@rebecca/db Lounge #611 & #612 converters', () => {
         th: { title: 'หัวข้อภาษาไทย', content: 'เนื้อหาภาษาไทย' },
       },
       severity: 'INFO',
+      targetAudience: 'EXISTING_ONLY',
       isPublished: true,
       publishedAt: '2026-12-27T00:00:00.000Z',
       createdAt: '2026-12-27T00:00:00.000Z',
@@ -255,6 +286,7 @@ describe('@rebecca/db Lounge #611 & #612 converters', () => {
       readAt: '2026-12-27T01:00:00.000Z',
     });
     expect('createdBy' in projected).toBe(false);
+    expect('targetAudience' in projected).toBe(false);
 
     expect(() =>
       resolveLoungeAnnouncementContent(

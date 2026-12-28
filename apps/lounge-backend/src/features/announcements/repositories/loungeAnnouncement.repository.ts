@@ -38,9 +38,10 @@ export interface ILoungeAnnouncementRepository {
     now?: Date,
   ): Promise<LoungeAnnouncementListResponseDto>;
   /**
-   * Lists unread published announcements inside the bounded active window
-   * (`publishedAt >= max(userCreatedAt, now - 90d)`, capped at latest `50` items),
-   * sorted `IMPORTANT` first and then `publishedAt DESC`.
+   * Lists unread published announcements inside the bounded 90-day active window
+   * (capped at latest `50` items), including `targetAudience: 'ALL'` announcements
+   * published before `userCreatedAtIso` while restricting `'EXISTING_ONLY'` announcements
+   * to `publishedAt >= userCreatedAtIso`, sorted `IMPORTANT` first and then `publishedAt DESC`.
    */
   listUnreadForUser(
     uid: string,
@@ -69,16 +70,26 @@ export interface ILoungeAnnouncementRepository {
 }
 
 /**
- * Computes the lower-bound ISO timestamp for unread announcement lookback:
- * `max(userCreatedAt, now - 90 days)`.
+ * Computes the lower-bound ISO timestamp for bounded unread announcement queries (`now - 90 days`).
  */
-function resolveUnreadWindowStartIso(userCreatedAtIso: string, now: Date): string {
+function resolveLookbackWindowStartIso(now: Date): string {
   const ninetyDaysAgoMs = now.getTime() - LOUNGE_ANNOUNCEMENT_UNREAD_WINDOW_DAYS * DAY_MS;
-  const userCreatedMs = Date.parse(userCreatedAtIso);
-  const effectiveStartMs = Number.isFinite(userCreatedMs)
-    ? Math.max(userCreatedMs, ninetyDaysAgoMs)
-    : ninetyDaysAgoMs;
-  return new Date(effectiveStartMs).toISOString();
+  return new Date(ninetyDaysAgoMs).toISOString();
+}
+
+/**
+ * Determines whether a published announcement within the 90-day lookback window applies to a user.
+ * `'ALL'` announcements are visible to newly signed-up users regardless of `userCreatedAtIso`;
+ * `'EXISTING_ONLY'` announcements require `publishedAt >= userCreatedAtIso`.
+ */
+function isAnnouncementEligibleForUser(
+  doc: Pick<LoungeAnnouncementDoc, 'targetAudience' | 'publishedAt'>,
+  userCreatedMs: number,
+): boolean {
+  if (doc.targetAudience === 'ALL') {
+    return true;
+  }
+  return !Number.isFinite(userCreatedMs) || Date.parse(doc.publishedAt) >= userCreatedMs;
 }
 
 /**
@@ -134,7 +145,7 @@ export class LoungeAnnouncementRepository implements ILoungeAnnouncementReposito
     preferredLocale: LoungeLanguage,
     now: Date = new Date(),
   ): Promise<LoungeUnreadAnnouncementsResponseDto> {
-    const windowStartIso = resolveUnreadWindowStartIso(userCreatedAtIso, now);
+    const windowStartIso = resolveLookbackWindowStartIso(now);
     const windowStartTimestamp = Timestamp.fromDate(new Date(windowStartIso));
     const activeSnap = await this.collections.loungeAnnouncements
       .where('isPublished', '==', true)
@@ -143,8 +154,11 @@ export class LoungeAnnouncementRepository implements ILoungeAnnouncementReposito
       .limit(LOUNGE_ANNOUNCEMENT_UNREAD_MAX_ITEMS)
       .get();
 
-    const activeDocs = activeSnap.docs.map((doc) => doc.data());
-    const joined = await this.batchJoinReads(uid, activeDocs, preferredLocale);
+    const userCreatedMs = Date.parse(userCreatedAtIso);
+    const eligibleDocs = activeSnap.docs
+      .map((doc) => doc.data())
+      .filter((doc) => isAnnouncementEligibleForUser(doc, userCreatedMs));
+    const joined = await this.batchJoinReads(uid, eligibleDocs, preferredLocale);
     const unread = sortUnreadItems(joined.filter((item) => !item.isRead));
     return {
       items: unread,

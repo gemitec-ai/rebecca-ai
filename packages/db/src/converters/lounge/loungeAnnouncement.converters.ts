@@ -4,9 +4,11 @@
 
 import type { DocumentData, FirestoreDataConverter, QueryDocumentSnapshot } from '@google-cloud/firestore';
 import {
+  DEFAULT_LOUNGE_ANNOUNCEMENT_TARGET_AUDIENCE,
   LOUNGE_ANNOUNCEMENT_CONTENT_MAX_LENGTH,
   LOUNGE_ANNOUNCEMENT_SEVERITIES,
   LOUNGE_ANNOUNCEMENT_SOURCE_LOCALES,
+  LOUNGE_ANNOUNCEMENT_TARGET_AUDIENCES,
   LOUNGE_ANNOUNCEMENT_TITLE_MAX_LENGTH,
   LOUNGE_SUPPORTED_LANGUAGES,
   type LoungeAnnouncementSourceLocale,
@@ -99,6 +101,7 @@ export const loungeAnnouncementConverter: FirestoreDataConverter<LoungeAnnouncem
       sourceLocale: doc.sourceLocale,
       translations: validatedTranslations,
       severity: doc.severity,
+      targetAudience: doc.targetAudience,
       isPublished: doc.isPublished,
       publishedAt: toRequiredFirestoreTimestamp(doc.publishedAt, 'publishedAt'),
       createdAt: toRequiredFirestoreTimestamp(doc.createdAt, 'createdAt'),
@@ -137,6 +140,16 @@ export const loungeAnnouncementConverter: FirestoreDataConverter<LoungeAnnouncem
         id,
         'severity',
       ),
+      targetAudience:
+        data['targetAudience'] === undefined
+          ? DEFAULT_LOUNGE_ANNOUNCEMENT_TARGET_AUDIENCE
+          : toRequiredEnum(
+              data['targetAudience'],
+              LOUNGE_ANNOUNCEMENT_TARGET_AUDIENCES,
+              COLLECTIONS.LOUNGE_ANNOUNCEMENTS,
+              id,
+              'targetAudience',
+            ),
       isPublished: toRequiredBoolean(
         data['isPublished'],
         COLLECTIONS.LOUNGE_ANNOUNCEMENTS,

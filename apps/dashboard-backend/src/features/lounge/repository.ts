@@ -8,6 +8,7 @@ import {
   type LoungeAnnouncementDoc,
   type LoungeAnnouncementSeverity,
   type LoungeAnnouncementSourceLocale,
+  type LoungeAnnouncementTargetAudience,
   type LoungeAnnouncementTranslations,
   type LoungeCreditLotDoc,
   type LoungeSubscriptionDoc,
@@ -354,6 +355,7 @@ export class LoungeAdminRepository {
       readonly sourceLocale?: LoungeAnnouncementSourceLocale;
       readonly translations?: LoungeAnnouncementTranslations;
       readonly severity?: LoungeAnnouncementSeverity;
+      readonly targetAudience?: LoungeAnnouncementTargetAudience;
       readonly isPublished?: boolean;
       readonly updatedAt: string;
     },
@@ -377,6 +379,7 @@ export class LoungeAdminRepository {
         sourceLocale: nextSourceLocale,
         translations: nextTranslations,
         ...(patch.severity !== undefined ? { severity: patch.severity } : {}),
+        ...(patch.targetAudience !== undefined ? { targetAudience: patch.targetAudience } : {}),
         ...(patch.isPublished !== undefined ? { isPublished: patch.isPublished } : {}),
         updatedAt: patch.updatedAt,
       };
