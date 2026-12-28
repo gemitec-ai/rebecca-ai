@@ -6,13 +6,17 @@ import {
   type LoungeAdminUserStatusFilter,
   type LoungeAdminUserSummaryDto,
   type LoungeAdminUserTierFilter,
+  type LoungeCreditLot,
+  type LoungeCreditLotStatus,
+  type LoungeSubscriptionStatus,
   type LoungeSuspensionCategory,
+  type LoungeSuspensionSource,
   type LoungeSuspensionSubscriptionAction,
 } from '@rebecca/types';
 import { LOUNGE_ADMIN_REPOSITORY } from '../../../core/ports/lounge-admin.repository';
 import { CopilotContextService } from '../../../core/services/copilot-context.service';
 import { TranslationService } from '../../../core/services/translation.service';
-import { DropdownComponent } from '../../../shared/components/molecules/dropdown/dropdown.component';
+import { DropdownComponent, type DropdownOption } from '../../../shared/components/molecules/dropdown/dropdown.component';
 import { PaginationComponent } from '../../../shared/components/molecules/pagination/pagination.component';
 import { RightDrawerComponent } from '../../../shared/components/organisms/right-drawer/right-drawer.component';
 import { TranslatePipe } from '../../../shared/pipes/translate.pipe';
@@ -31,6 +35,44 @@ const SUSPENSION_CATEGORIES: readonly LoungeSuspensionCategory[] = [
   'DISPUTE_HOLD',
   'COMPLIANCE_INVESTIGATION',
 ];
+
+const TIER_LABEL_KEYS: Readonly<Record<LoungeAdminUserTierFilter, string>> = {
+  ALL: 'lounge.tier_all',
+  FREE: 'lounge.tier_free',
+  STANDARD: 'lounge.tier_standard',
+};
+
+const SUSPENSION_CATEGORY_LABEL_KEYS: Readonly<Record<LoungeSuspensionCategory, string>> = {
+  TOS_VIOLATION: 'lounge.suspension_category_tos_violation',
+  DISPUTE_HOLD: 'lounge.suspension_category_dispute_hold',
+  COMPLIANCE_INVESTIGATION: 'lounge.suspension_category_compliance_investigation',
+};
+
+const SUSPENSION_SOURCE_LABEL_KEYS: Readonly<Record<LoungeSuspensionSource, string>> = {
+  ADMIN: 'lounge.suspension_source_admin',
+  STRIPE_DISPUTE: 'lounge.suspension_source_stripe_dispute',
+};
+
+const SUBSCRIPTION_STATUS_LABEL_KEYS: Readonly<Record<LoungeSubscriptionStatus, string>> = {
+  NONE: 'lounge.sub_status_none',
+  ACTIVE: 'lounge.sub_status_active',
+  CANCELING: 'lounge.sub_status_canceling',
+  PAST_DUE: 'lounge.sub_status_past_due',
+  CANCELED: 'lounge.sub_status_canceled',
+};
+
+const CREDIT_LOT_PRODUCT_LABEL_KEYS: Readonly<Record<LoungeCreditLot['productId'], string>> = {
+  WELCOME_BONUS_20: 'lounge.lot_product_welcome_bonus_20',
+  TRIAL_TICKET_50: 'lounge.lot_product_trial_ticket_50',
+  CHARGE_TICKET_100: 'lounge.lot_product_charge_ticket_100',
+};
+
+const CREDIT_LOT_STATUS_LABEL_KEYS: Readonly<Record<LoungeCreditLotStatus, string>> = {
+  ACTIVE: 'lounge.lot_status_active',
+  EXHAUSTED: 'lounge.lot_status_exhausted',
+  EXPIRED: 'lounge.lot_status_expired',
+  REVOKED: 'lounge.lot_status_revoked',
+};
 
 /**
  * Accounts management tab for `/lounge` (#611): filters, debounced search,
@@ -56,8 +98,17 @@ export class LoungeAccountsTabComponent implements OnInit {
   private detailRequestSeq = 0;
 
   public readonly statusFilters = STATUS_FILTERS;
-  public readonly tierOptions: string[] = [...TIER_OPTIONS];
-  public readonly suspensionCategoryOptions: string[] = [...SUSPENSION_CATEGORIES];
+  public readonly tierOptions = computed<readonly DropdownOption<LoungeAdminUserTierFilter>[]>(() =>
+    TIER_OPTIONS.map((value) => ({ value, label: this.i18n.t(TIER_LABEL_KEYS[value]) })),
+  );
+  public readonly suspensionCategoryOptions = computed<
+    readonly DropdownOption<LoungeSuspensionCategory>[]
+  >(() =>
+    SUSPENSION_CATEGORIES.map((value) => ({
+      value,
+      label: this.i18n.t(SUSPENSION_CATEGORY_LABEL_KEYS[value]),
+    })),
+  );
   public readonly maxReasonLength = LOUNGE_SUSPENSION_REASON_MAX_LENGTH;
   public readonly pageSize = LOUNGE_ADMIN_PAGE_SIZE;
   public readonly formatDate = formatLoungeAdminDate;
@@ -110,6 +161,31 @@ export class LoungeAccountsTabComponent implements OnInit {
 
   public ngOnInit(): void {
     void this.loadUsers(1);
+  }
+
+  /** Returns the localized label for a suspension category code, or an em dash when unset. */
+  public getSuspensionCategoryLabel(category: LoungeSuspensionCategory | undefined): string {
+    return category ? this.i18n.t(SUSPENSION_CATEGORY_LABEL_KEYS[category]) : '—';
+  }
+
+  /** Returns the localized label for a suspension originator code, or an em dash when unset. */
+  public getSuspensionSourceLabel(source: LoungeSuspensionSource | undefined): string {
+    return source ? this.i18n.t(SUSPENSION_SOURCE_LABEL_KEYS[source]) : '—';
+  }
+
+  /** Returns the localized label for a subscription lifecycle status. */
+  public getSubscriptionStatusLabel(status: LoungeSubscriptionStatus): string {
+    return this.i18n.t(SUBSCRIPTION_STATUS_LABEL_KEYS[status]);
+  }
+
+  /** Returns the localized label for a credit lot product identifier. */
+  public getCreditLotProductLabel(productId: LoungeCreditLot['productId']): string {
+    return this.i18n.t(CREDIT_LOT_PRODUCT_LABEL_KEYS[productId]);
+  }
+
+  /** Returns the localized label for a credit lot lifecycle status. */
+  public getCreditLotStatusLabel(status: LoungeCreditLotStatus): string {
+    return this.i18n.t(CREDIT_LOT_STATUS_LABEL_KEYS[status]);
   }
 
   /** Updates status filter pill and refreshes account list from page 1. */
@@ -278,9 +354,12 @@ export class LoungeAccountsTabComponent implements OnInit {
     }
   }
 
-  /** Closes open account confirmation modals when pressing Escape. */
-  @HostListener('document:keydown.escape')
-  public onEscapeKey(): void {
+  /** Closes open account confirmation modals when pressing Escape unless a nested control consumed it. */
+  @HostListener('document:keydown.escape', ['$event'])
+  public onEscapeKey(event: Event): void {
+    if (event.defaultPrevented) {
+      return;
+    }
     if (this.isSuspendModalOpen() && !this.isMutatingAccount()) {
       this.isSuspendModalOpen.set(false);
       return;

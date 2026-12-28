@@ -270,7 +270,8 @@ test.describe('Dashboard Private Lounge Admin & Multi-Language Announcements E2E
     const rightDrawer = page.locator('app-right-drawer .right-drawer');
     await expect(rightDrawer).toHaveClass(/open/, { timeout: 5000 });
     await expect(rightDrawer).toContainText('STANDARD');
-    await expect(rightDrawer).toContainText('CHARGE_TICKET_100');
+    await expect(rightDrawer).toContainText(/チャージチケット（100回）|Charge Ticket \(100\)/);
+    await expect(rightDrawer).not.toContainText('CHARGE_TICKET_100');
 
     // Trigger AI Copilot and confirm focused Lounge user context is passed
     await page.locator('app-right-drawer .sparkle-btn').click();
@@ -374,6 +375,17 @@ test.describe('Dashboard Private Lounge Admin & Multi-Language Announcements E2E
     await page.locator('#btn-open-suspend-modal').click();
 
     await expect(page.locator('#suspend-modal-heading')).toBeVisible();
+    const suspendDropdown = page.locator('.modal-card app-dropdown');
+    await suspendDropdown.getByRole('button').click();
+    const suspendListbox = suspendDropdown.getByRole('listbox');
+    await expect(suspendListbox).toBeVisible();
+    await expect(suspendListbox).toContainText(
+      /利用規約違反|Terms of Service Violation/,
+    );
+    await expect(suspendListbox).not.toContainText('TOS_VIOLATION');
+    await suspendListbox
+      .getByRole('option', { name: /利用規約違反|Terms of Service Violation/ })
+      .click();
     await page.locator('#suspend-reason-input').fill('Repeated spam test');
     await page.locator('#btn-confirm-suspend').click();
 

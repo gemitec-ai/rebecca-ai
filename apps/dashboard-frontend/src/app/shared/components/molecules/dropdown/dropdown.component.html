@@ -1,22 +1,48 @@
 <div class="dropdown-wrapper">
-  <button class="dropdown-toggle glass-panel" (click)="toggle()">
-    <div style="display: flex; align-items: center; gap: 8px;">
-      @if (icon) {
-        <span class="material-icons" style="font-size: 1.1rem; color: var(--color-primary)">{{icon}}</span>
+  <button
+    #toggleButton
+    type="button"
+    class="dropdown-toggle glass-panel"
+    aria-haspopup="listbox"
+    [attr.aria-expanded]="isOpen()"
+    [attr.aria-controls]="listboxId"
+    [attr.aria-label]="ariaLabel() ?? null"
+    (click)="toggle()"
+    (keydown)="onToggleKeydown($event)"
+  >
+    <span class="dropdown-toggle-content">
+      @if (icon(); as iconName) {
+        <span class="material-icons dropdown-toggle-icon" aria-hidden="true">{{ iconName }}</span>
       }
-      <span>{{ selectedOption || 'Select...' }}</span>
-    </div>
-    <span class="material-icons" style="font-size: 1.2rem; color: var(--text-muted); transition: transform 0.2s;" [style.transform]="isOpen ? 'rotate(180deg)' : 'rotate(0)'">expand_more</span>
+      <span class="dropdown-toggle-label" [attr.title]="selectedLabel()">{{ selectedLabel() }}</span>
+    </span>
+    <span
+      class="material-icons dropdown-chevron"
+      aria-hidden="true"
+      [class.open]="isOpen()"
+    >expand_more</span>
   </button>
 
-  @if (isOpen) {
-    <div class="dropdown-menu glass-panel">
-      @for (opt of options; track opt) {
-        <div class="dropdown-item"
-          [class.selected]="opt === selectedOption"
-          (click)="selectOption(opt)">
-          {{ opt }}
-        </div>
+  @if (isOpen()) {
+    <div
+      [id]="listboxId"
+      class="dropdown-menu glass-panel"
+      role="listbox"
+      [attr.aria-label]="ariaLabel() ?? null"
+    >
+      @for (opt of options(); track opt.value) {
+        <button
+          #optionButton
+          type="button"
+          class="dropdown-item"
+          role="option"
+          [attr.aria-selected]="opt.value === selectedValue()"
+          [class.selected]="opt.value === selectedValue()"
+          (click)="selectOption(opt.value)"
+          (keydown)="onOptionKeydown($event, $index)"
+        >
+          {{ opt.label }}
+        </button>
       }
     </div>
   }

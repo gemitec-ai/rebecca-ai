@@ -50,6 +50,7 @@ describe('LoungeAccountsTabComponent', () => {
   let toast: { show: jest.Mock };
 
   beforeEach(async () => {
+    localStorage.clear();
     jest.useFakeTimers();
     repo = {
       listUsers: jest.fn().mockResolvedValue({
@@ -80,6 +81,7 @@ describe('LoungeAccountsTabComponent', () => {
   });
 
   afterEach(() => {
+    localStorage.clear();
     jest.useRealTimers();
   });
 
@@ -215,7 +217,11 @@ describe('LoungeAccountsTabComponent', () => {
     expect(clearFocusSpy).toHaveBeenCalled();
 
     comp.openSuspendModal();
-    comp.onEscapeKey();
+    const consumedEsc = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
+    consumedEsc.preventDefault();
+    comp.onEscapeKey(consumedEsc);
+    expect(comp.isSuspendModalOpen()).toBe(true);
+    comp.onEscapeKey(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
     expect(comp.isSuspendModalOpen()).toBe(false);
 
     comp.openUnsuspendModal();
@@ -224,7 +230,7 @@ describe('LoungeAccountsTabComponent', () => {
     checkbox.checked = true;
     comp.onDisputeOverrideChange({ target: checkbox } as unknown as Event);
     expect(comp.confirmDisputeOverride()).toBe(true);
-    comp.onEscapeKey();
+    comp.onEscapeKey(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
     expect(comp.isUnsuspendModalOpen()).toBe(false);
 
     clearFocusSpy.mockClear();
@@ -303,9 +309,88 @@ describe('LoungeAccountsTabComponent', () => {
     expect(rows[0].querySelector('.ticket-badge')).not.toBeNull();
     expect(rows[1].querySelector('.ticket-badge')).toBeNull();
 
-    comp.selectedUser.set(makeDetail({ currentPeriodEnd: '2099-03-15T12:00:00.000Z' }));
+    comp.selectedUser.set(
+      makeDetail({
+        status: 'SUSPENDED',
+        suspensionCategory: 'COMPLIANCE_INVESTIGATION',
+        suspensionSource: 'STRIPE_DISPUTE',
+        subscriptionStatus: 'CANCELING',
+        cancelAtPeriodEnd: true,
+        currentPeriodEnd: '2099-03-15T12:00:00.000Z',
+        activeLots: [
+          {
+            id: 'lot_active_1',
+            uid: 'u_tickets',
+            productId: 'CHARGE_TICKET_100',
+            isPaid: true,
+            initialTurns: 100,
+            remainingTurns: 39,
+            currency: 'JPY',
+            unitAmount: 1000,
+            status: 'ACTIVE',
+            purchasedAt: '2026-12-01T00:00:00.000Z',
+            expiresAt: '2027-01-30T14:42:00.000Z',
+          },
+        ],
+        historicalLots: [
+          {
+            id: 'lot_hist_1',
+            uid: 'u_tickets',
+            productId: 'TRIAL_TICKET_50',
+            isPaid: true,
+            initialTurns: 50,
+            remainingTurns: 0,
+            currency: 'JPY',
+            unitAmount: 500,
+            status: 'EXHAUSTED',
+            purchasedAt: '2026-11-01T00:00:00.000Z',
+            expiresAt: '2026-12-31T10:08:00.000Z',
+          },
+          {
+            id: 'lot_hist_2',
+            uid: 'u_tickets',
+            productId: 'WELCOME_BONUS_20',
+            isPaid: false,
+            initialTurns: 20,
+            remainingTurns: 0,
+            currency: 'NONE',
+            unitAmount: 0,
+            status: 'EXPIRED',
+            purchasedAt: '2026-10-01T00:00:00.000Z',
+            expiresAt: '2026-11-30T22:25:00.000Z',
+          },
+        ],
+      }),
+    );
     comp.isDrawerOpen.set(true);
     fixture.detectChanges();
-    expect(root.querySelector('.drawer-content')?.textContent).toContain('2099-03-15 12:00');
+    const drawerText = root.querySelector('.drawer-content')?.textContent ?? '';
+    expect(drawerText).toContain('2099-03-15 12:00');
+    expect(drawerText).toContain('解約予定');
+    expect(drawerText).toContain('あり');
+    expect(drawerText).toContain('法令・コンプライアンス調査');
+    expect(drawerText).toContain('Stripe チャージバック');
+    expect(drawerText).toContain('チャージチケット（100回）');
+    expect(drawerText).toContain('お試しチケット（50回）');
+    expect(drawerText).toContain('初回ボーナス（20回）');
+    expect(drawerText).toContain('39 / 100');
+    expect(drawerText).toContain('0 / 50');
+    expect(drawerText).toContain('有効期限: 2027-01-30 14:42');
+    expect(drawerText).not.toContain('CHARGE_TICKET_100');
+    expect(drawerText).not.toContain('COMPLIANCE_INVESTIGATION');
+    expect(comp.suspensionCategoryOptions().map((opt) => opt.value)).toEqual([
+      'TOS_VIOLATION',
+      'DISPUTE_HOLD',
+      'COMPLIANCE_INVESTIGATION',
+    ]);
+    expect(comp.suspensionCategoryOptions().map((opt) => opt.label)).toEqual([
+      '利用規約違反',
+      '決済異議・チャージバック保留',
+      '法令・コンプライアンス調査',
+    ]);
+    expect(comp.getSuspensionCategoryLabel(undefined)).toBe('—');
+    expect(comp.getSuspensionSourceLabel(undefined)).toBe('—');
+    expect(comp.getSuspensionSourceLabel('ADMIN')).toBe('管理者操作');
+    expect(comp.getCreditLotStatusLabel('REVOKED')).toBe('取消済み');
   });
 });

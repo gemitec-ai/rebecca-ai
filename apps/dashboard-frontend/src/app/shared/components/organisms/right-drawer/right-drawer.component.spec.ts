@@ -42,10 +42,15 @@ describe('RightDrawerComponent', () => {
     expect(drawerService.open).toHaveBeenCalled();
   });
 
-  it('should render localized Analyze button label in JA and EN', () => {
+  it('should render localized Analyze button label and title attribute in JA and EN', () => {
+    fixture.componentRef.setInput('title', 'Lounge アカウント詳細');
     selectedLang.set('ja');
     fixture.detectChanges();
+    const heading: HTMLElement = fixture.nativeElement.querySelector('.drawer-header-title');
+    const titleText: HTMLElement = fixture.nativeElement.querySelector('.drawer-title-text');
     const btn: HTMLElement = fixture.nativeElement.querySelector('.sparkle-btn');
+    expect(heading.getAttribute('title')).toBe('Lounge アカウント詳細');
+    expect(titleText.textContent?.trim()).toBe('Lounge アカウント詳細');
     expect(btn.textContent).toContain('AI分析');
 
     selectedLang.set('en');

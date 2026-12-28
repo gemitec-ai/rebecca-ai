@@ -17,7 +17,7 @@ import {
   LoungeAdminError,
 } from '../../../core/ports/lounge-admin.repository';
 import { TranslationService } from '../../../core/services/translation.service';
-import { DropdownComponent } from '../../../shared/components/molecules/dropdown/dropdown.component';
+import { DropdownComponent, type DropdownOption } from '../../../shared/components/molecules/dropdown/dropdown.component';
 import { PaginationComponent } from '../../../shared/components/molecules/pagination/pagination.component';
 import { AnnouncementMarkdownPipe } from '../../../shared/pipes/announcement-markdown.pipe';
 import { TranslatePipe } from '../../../shared/pipes/translate.pipe';
@@ -25,6 +25,16 @@ import { ToastService } from '../../../shared/services/toast.service';
 import { LOUNGE_ADMIN_PAGE_SIZE, formatLoungeAdminDate } from '../lounge-admin.helpers';
 
 const ANNOUNCEMENT_SEVERITIES: readonly LoungeAnnouncementSeverity[] = ['INFO', 'IMPORTANT'];
+
+const ANNOUNCEMENT_SEVERITY_LABEL_KEYS: Readonly<Record<LoungeAnnouncementSeverity, string>> = {
+  INFO: 'lounge.ann_severity_info',
+  IMPORTANT: 'lounge.ann_severity_important',
+};
+
+const ANNOUNCEMENT_SOURCE_LOCALE_LABEL_KEYS: Readonly<Record<LoungeAnnouncementSourceLocale, string>> = {
+  ja: 'lounge.ann_locale_ja',
+  en: 'lounge.ann_locale_en',
+};
 
 type AnnouncementDraftMap = Record<LoungeLanguage, LoungeAnnouncementTranslation>;
 type AnnouncementLocaleStatus = 'COMPLETE' | 'INCOMPLETE' | 'EMPTY';
@@ -78,8 +88,21 @@ export class LoungeAnnouncementsTabComponent implements OnInit {
 
   private translationRequestSeq = 0;
 
-  public readonly severityOptions: string[] = [...ANNOUNCEMENT_SEVERITIES];
-  public readonly sourceLocaleOptions: string[] = [...LOUNGE_ANNOUNCEMENT_SOURCE_LOCALES];
+  public readonly severityOptions = computed<readonly DropdownOption<LoungeAnnouncementSeverity>[]>(
+    () =>
+      ANNOUNCEMENT_SEVERITIES.map((value) => ({
+        value,
+        label: this.i18n.t(ANNOUNCEMENT_SEVERITY_LABEL_KEYS[value]),
+      })),
+  );
+  public readonly sourceLocaleOptions = computed<
+    readonly DropdownOption<LoungeAnnouncementSourceLocale>[]
+  >(() =>
+    LOUNGE_ANNOUNCEMENT_SOURCE_LOCALES.map((value) => ({
+      value,
+      label: this.i18n.t(ANNOUNCEMENT_SOURCE_LOCALE_LABEL_KEYS[value]),
+    })),
+  );
   public readonly supportedLanguages: readonly LoungeLanguage[] = LOUNGE_SUPPORTED_LANGUAGES;
   public readonly maxAnnTitleLength = LOUNGE_ANNOUNCEMENT_TITLE_MAX_LENGTH;
   public readonly maxAnnContentLength = LOUNGE_ANNOUNCEMENT_CONTENT_MAX_LENGTH;
@@ -185,9 +208,12 @@ export class LoungeAnnouncementsTabComponent implements OnInit {
     void this.loadAnnouncements(1);
   }
 
-  /** Closes open announcement confirmation modals when pressing Escape. */
-  @HostListener('document:keydown.escape')
-  public onEscapeKey(): void {
+  /** Closes open announcement confirmation modals when pressing Escape unless a nested control consumed it. */
+  @HostListener('document:keydown.escape', ['$event'])
+  public onEscapeKey(event: Event): void {
+    if (event.defaultPrevented) {
+      return;
+    }
     if (this.isOverwriteTranslateModalOpen() && !this.isTranslatingAnn()) {
       this.isOverwriteTranslateModalOpen.set(false);
       return;
@@ -213,6 +239,11 @@ export class LoungeAnnouncementsTabComponent implements OnInit {
     } finally {
       this.annLoading.set(false);
     }
+  }
+
+  /** Returns the localized label for an announcement severity badge. */
+  public getSeverityLabel(severity: LoungeAnnouncementSeverity): string {
+    return this.i18n.t(ANNOUNCEMENT_SEVERITY_LABEL_KEYS[severity]);
   }
 
   /** Updates announcement severity from custom dropdown. */

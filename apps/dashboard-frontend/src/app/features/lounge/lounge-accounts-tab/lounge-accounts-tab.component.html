@@ -15,8 +15,9 @@
     </div>
 
     <app-dropdown
-      [options]="tierOptions"
-      [selectedOption]="tierFilter()"
+      [options]="tierOptions()"
+      [selectedValue]="tierFilter()"
+      [ariaLabel]="'lounge.filter_tier' | translate"
       icon="workspace_premium"
       (selectionChange)="onTierFilterChange($event)"
     />
@@ -104,7 +105,7 @@
               <td [attr.data-label]="'lounge.col_plan' | translate">
                 <div class="stack-cell">
                   <span>{{ row.tier }}</span>
-                  <span class="muted">{{ row.subscriptionStatus }}</span>
+                  <span class="muted">{{ getSubscriptionStatusLabel(row.subscriptionStatus) }}</span>
                   @if (row.purchasedRemainingTurns > 0) {
                     <span class="ticket-badge">{{ 'lounge.badge_tickets_held' | translate }}</span>
                   }
@@ -173,7 +174,7 @@
 
       <div class="detail-section">
         <h3>{{ 'lounge.col_plan' | translate }}</h3>
-        <p>{{ detail.tier }} · {{ detail.subscriptionStatus }} ({{ 'lounge.detail_cancel_at_end' | translate }}: {{ detail.cancelAtPeriodEnd }})</p>
+        <p>{{ detail.tier }} · {{ getSubscriptionStatusLabel(detail.subscriptionStatus) }} ({{ 'lounge.detail_cancel_at_end' | translate }}: {{ (detail.cancelAtPeriodEnd ? 'lounge.cancel_at_end_yes' : 'lounge.cancel_at_end_no') | translate }})</p>
         <p>{{ 'lounge.detail_current_period_end' | translate }}: {{ formatDate(detail.currentPeriodEnd) }}</p>
         <p>
           {{ 'lounge.col_turns' | translate }}: <strong>{{ detail.remainingChatTurns }}</strong>
@@ -188,8 +189,8 @@
           <h3>{{ 'lounge.drawer_suspension_audit' | translate }}</h3>
           <p>{{ 'lounge.drawer_suspended_at' | translate }}: {{ formatDate(detail.suspendedAt) }}</p>
           <p>{{ 'lounge.drawer_suspended_by' | translate }}: {{ detail.suspendedBy ?? '—' }}</p>
-          <p>{{ 'lounge.drawer_category' | translate }}: {{ detail.suspensionCategory ?? '—' }}</p>
-          <p>{{ 'lounge.drawer_source' | translate }}: {{ detail.suspensionSource ?? '—' }}</p>
+          <p>{{ 'lounge.drawer_category' | translate }}: {{ getSuspensionCategoryLabel(detail.suspensionCategory) }}</p>
+          <p>{{ 'lounge.drawer_source' | translate }}: {{ getSuspensionSourceLabel(detail.suspensionSource) }}</p>
           <p>{{ 'lounge.drawer_reason' | translate }}: {{ detail.suspensionReason ?? '—' }}</p>
           <p>{{ 'lounge.drawer_hold_until' | translate }}: {{ formatDate(detail.deletionHoldUntil) }}</p>
         </div>
@@ -202,9 +203,18 @@
         } @else {
           @for (lot of detail.activeLots; track lot.id) {
             <div class="lot-item">
-              <span>{{ lot.productId }} ({{ lot.status }})</span>
-              <strong>{{ lot.remainingTurns }} / {{ lot.initialTurns }}</strong>
-              <span class="muted">{{ formatDate(lot.expiresAt) }}</span>
+              <div class="lot-top-row">
+                <div class="lot-title-group">
+                  <span class="lot-product">{{ getCreditLotProductLabel(lot.productId) }}</span>
+                  <span class="lot-status-badge" [attr.data-lot-status]="lot.status">
+                    {{ getCreditLotStatusLabel(lot.status) }}
+                  </span>
+                </div>
+                <strong class="lot-turns">{{ lot.remainingTurns }} / {{ lot.initialTurns }}</strong>
+              </div>
+              <div class="lot-expiry">
+                {{ 'lounge.lot_expires_at' | translate }}: {{ formatDate(lot.expiresAt) }}
+              </div>
             </div>
           }
         }
@@ -217,9 +227,18 @@
         } @else {
           @for (lot of detail.historicalLots; track lot.id) {
             <div class="lot-item">
-              <span>{{ lot.productId }} ({{ lot.status }})</span>
-              <span>{{ lot.remainingTurns }} / {{ lot.initialTurns }}</span>
-              <span class="muted">{{ formatDate(lot.expiresAt) }}</span>
+              <div class="lot-top-row">
+                <div class="lot-title-group">
+                  <span class="lot-product">{{ getCreditLotProductLabel(lot.productId) }}</span>
+                  <span class="lot-status-badge" [attr.data-lot-status]="lot.status">
+                    {{ getCreditLotStatusLabel(lot.status) }}
+                  </span>
+                </div>
+                <span class="lot-turns muted">{{ lot.remainingTurns }} / {{ lot.initialTurns }}</span>
+              </div>
+              <div class="lot-expiry">
+                {{ 'lounge.lot_expires_at' | translate }}: {{ formatDate(lot.expiresAt) }}
+              </div>
             </div>
           }
         }
@@ -276,8 +295,9 @@
       <div class="form-field">
         <span class="field-label">{{ 'lounge.suspend_category_label' | translate }}</span>
         <app-dropdown
-          [options]="suspensionCategoryOptions"
-          [selectedOption]="suspendCategory()"
+          [options]="suspensionCategoryOptions()"
+          [selectedValue]="suspendCategory()"
+          [ariaLabel]="'lounge.suspend_category_label' | translate"
           icon="gavel"
           (selectionChange)="onSuspendCategoryChange($event)"
         />
