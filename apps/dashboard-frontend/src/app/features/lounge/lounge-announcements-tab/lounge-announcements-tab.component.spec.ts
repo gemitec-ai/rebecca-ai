@@ -235,6 +235,11 @@ describe('LoungeAnnouncementsTabComponent', () => {
     expect(comp.editingAnnId()).toBe('ann_1');
     expect(comp.annSourceLocale()).toBe('en');
     expect(comp.annTargetAudience()).toBe('ALL');
+    comp.resetAnnouncementForm();
+    expect(comp.annTargetAudience()).toBe('EXISTING_ONLY');
+
+    comp.startEditAnnouncement(existing);
+    expect(comp.annTargetAudience()).toBe('ALL');
     comp.onTargetAudienceChange('EXISTING_ONLY');
     comp.updateActiveTitle('Edited Title');
     await comp.saveAnnouncement();

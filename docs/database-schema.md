@@ -813,7 +813,7 @@ Document ID = `ann_<uuid>`. Composite index: `(isPublished ASC, publishedAt DESC
 | `sourceLocale` | `'ja' \| 'en'` | Canonical authoring language required to be present in `translations`. |
 | `translations` | `Partial<Record<LoungeLanguage, { title: string; content: string }>>` | Per-locale localized title (`1..120 chars`, control chars stripped) and Markdown body (`1..10,000 chars`, rendered strictly via DOMPurify allowlist). Lounge BFF resolves `user.language` -> `'en'` -> `sourceLocale` and returns the resolved BCP-47 tag as `contentLocale` (WCAG 3.1.2). |
 | `severity` | `'INFO' \| 'IMPORTANT'` | Visual and semantic severity level (`IMPORTANT` sorts first in unread stepper). |
-| `targetAudience` | `'ALL' \| 'EXISTING_ONLY'` | Unread delivery audience selector (`'ALL'` reaches newly signed-up users within the 90-day lookback regardless of `user.createdAt`; `'EXISTING_ONLY'` requires `publishedAt >= user.createdAt` and is the default for legacy documents missing the field). Stripped from Lounge public DTOs. |
+| `targetAudience` | `'ALL' \| 'EXISTING_ONLY'` | Unread delivery audience selector (`'ALL'` reaches newly signed-up users within the 90-day lookback regardless of `user.createdAt`; `'EXISTING_ONLY'` requires `publishedAt >= user.createdAt` and is the default for legacy documents missing the field). Stripped from Lounge public DTOs. Note: unread query scans the latest `50` published announcements inside the 90-day window before filtering by `targetAudience` (existing composite index). |
 | `isPublished` | `boolean` | Publication visibility flag. |
 | `publishedAt` | `Timestamp` (ISO 8601) | Publication timestamp used for history ordering and 90-day unread lookback. |
 | `createdAt` | `Timestamp` (ISO 8601) | Creation timestamp. |

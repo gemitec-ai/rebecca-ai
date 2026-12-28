@@ -316,7 +316,7 @@ test.describe('Private Lounge CUJ 07: Multi-Language Announcements Modal, Histor
     let userUid: string | undefined;
 
     try {
-      const publishedBeforeSignup = new Date(Date.now() - 60_000).toISOString();
+      const publishedBeforeSignup = new Date(Date.now() - 60 * 60_000).toISOString();
       await seedAnnouncementDoc(preSignupAllId, {
         sourceLocale: { stringValue: 'ja' },
         translations: {

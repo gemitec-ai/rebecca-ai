@@ -135,6 +135,11 @@ describe('@rebecca/db Lounge #611 & #612 converters', () => {
         makeSnap('ann_bad_audience', { ...serializedAnn, targetAudience: 'EVERYONE' }),
       ),
     ).toThrow(/targetAudience/);
+    expect(() =>
+      loungeAnnouncementConverter.fromFirestore(
+        makeSnap('ann_null_audience', { ...serializedAnn, targetAudience: null }),
+      ),
+    ).toThrow(/targetAudience/);
 
     expect(buildLoungeAnnouncementReadDocId('user_1', 'ann_1')).toBe('user_1_ann_1');
     const receipt: LoungeAnnouncementReadDoc = {

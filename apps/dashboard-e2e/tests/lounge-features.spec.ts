@@ -486,9 +486,9 @@ test.describe('Dashboard Private Lounge Admin & Multi-Language Announcements E2E
     expect(translateCallCount).toBe(2);
 
     // Select targetAudience = ALL on create
-    const audienceDropdown = page.locator('.ann-form-grid app-dropdown').nth(1);
-    await audienceDropdown.getByRole('button').click();
-    const audienceListbox = audienceDropdown.getByRole('listbox');
+    const audienceToggle = page.getByRole('button', { name: /対象ユーザー|Target Audience/ });
+    const audienceListbox = page.getByRole('listbox', { name: /対象ユーザー|Target Audience/ });
+    await audienceToggle.click();
     await expect(audienceListbox).toBeVisible();
     await audienceListbox
       .getByRole('option', { name: /全ユーザー（新規含む）|All Users \(incl\. New\)/ })
@@ -515,12 +515,11 @@ test.describe('Dashboard Private Lounge Admin & Multi-Language Announcements E2E
 
     // Edit & PATCH both JA/EN titles and toggle targetAudience ALL -> EXISTING_ONLY
     await createdRow.getByRole('button', { name: /Edit|編集/i }).click();
-    await expect(audienceDropdown.getByRole('button')).toContainText(
+    await expect(audienceToggle).toContainText(
       /全ユーザー（新規含む）|All Users \(incl\. New\)/,
     );
-    await audienceDropdown.getByRole('button').click();
-    await audienceDropdown
-      .getByRole('listbox')
+    await audienceToggle.click();
+    await audienceListbox
       .getByRole('option', { name: /既存ユーザーのみ|Existing Users Only/ })
       .click();
     await page.locator('#ann-title-input').fill(updatedTitleJa);

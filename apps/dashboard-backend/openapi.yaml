@@ -1146,7 +1146,7 @@ paths:
         '201':
           description: Announcement created
         '400':
-          description: Invalid sourceLocale, translations map, or severity
+          description: Invalid sourceLocale, translations map, severity, or targetAudience
 
   /lounge/announcements/translate:
     post:
