@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing';
 import { SettingsService } from './settings.service';
+import { FrontendLoggerService } from './frontend-logger.service';
 
 describe('SettingsService', () => {
   let service: SettingsService;
@@ -62,7 +63,10 @@ describe('SettingsService', () => {
     req.flush({ success: true });
   });
 
-  it('should format date strings properly according to timezone', () => {
+  it('should format date strings properly according to timezone and deduplicate invalid timezone warnings', () => {
+    const logger = TestBed.inject(FrontendLoggerService);
+    const warnSpy = jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
+
     service.setTimezone('UTC');
     // Flush the PATCH
     const req = httpMock.expectOne((r) => r.url.endsWith('/settings') && r.method === 'PATCH');
@@ -70,12 +74,27 @@ describe('SettingsService', () => {
 
     const formatted = service.formatDate('2026-08-15T12:00:00.000Z');
     expect(formatted).toBe('2026/08/15 12:00:00');
+    expect(service.formatDate('2026-12-26T15:00:00.000Z', 'full', 'Asia/Tokyo')).toBe(
+      '2026/12/27 00:00:00',
+    );
+    expect(service.formatDate('2026-12-27T05:30:00.000Z', 'short', 'Asia/Tokyo')).toBe(
+      '2026-12-27 14:30',
+    );
+    expect(service.formatDate('2026-12-27T05:30:00.000Z', 'short', 'Invalid/Zone')).toBe(
+      '2026-12-27 05:30 (UTC)',
+    );
+    expect(service.formatDate('2026-12-27T06:30:00.000Z', 'short', 'Invalid/Zone')).toBe(
+      '2026-12-27 06:30 (UTC)',
+    );
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    warnSpy.mockRestore();
   });
 
-  it('should handle special date keywords gracefully', () => {
+  it('should handle special date keywords gracefully and preserve empty string', () => {
     expect(service.formatDate('Never')).toBe('Never');
     expect(service.formatDate('N/A')).toBe('N/A');
     expect(service.formatDate('System Deploy')).toBe('System Deploy');
+    expect(service.formatDate('')).toBe('');
     expect(service.formatDate(undefined)).toBe('N/A');
     expect(service.formatDate('invalid-date-string')).toBe('invalid-date-string');
   });

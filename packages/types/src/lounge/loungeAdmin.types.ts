@@ -40,7 +40,8 @@ export interface LoungeAdminUserSummaryDto {
   tier: LoungeSubscriptionTier;
   subscriptionStatus: LoungeSubscriptionStatus;
   cancelAtPeriodEnd: boolean;
-  currentPeriodEnd: string;
+  /** ISO 8601 billing period end, or `null` when the user has never held a subscription (`NONE`). */
+  currentPeriodEnd: string | null;
   dailyRemainingTurns: number;
   dailyTurnQuota: number;
   purchasedRemainingTurns: number;

@@ -66,7 +66,8 @@ export function projectEffectiveLoungeQuota(
   let dailyTurnQuota = sub.dailyTurnQuota;
   let dailyRemainingTurns = sub.dailyRemainingTurns;
 
-  const periodEndMs = Date.parse(sub.currentPeriodEnd);
+  const periodEndMs =
+    sub.currentPeriodEnd === null ? Number.NaN : Date.parse(sub.currentPeriodEnd);
   if (status === 'CANCELING' && Number.isFinite(periodEndMs) && nowMs >= periodEndMs) {
     tier = 'FREE';
     status = 'CANCELED';

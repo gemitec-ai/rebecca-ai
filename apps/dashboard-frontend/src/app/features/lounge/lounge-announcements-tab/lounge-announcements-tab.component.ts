@@ -19,13 +19,15 @@ import {
   LOUNGE_ADMIN_REPOSITORY,
   LoungeAdminError,
 } from '../../../core/ports/lounge-admin.repository';
+import { SettingsService } from '../../../core/services/settings.service';
 import { TranslationService } from '../../../core/services/translation.service';
 import { DropdownComponent, type DropdownOption } from '../../../shared/components/molecules/dropdown/dropdown.component';
 import { PaginationComponent } from '../../../shared/components/molecules/pagination/pagination.component';
 import { AnnouncementMarkdownPipe } from '../../../shared/pipes/announcement-markdown.pipe';
 import { TranslatePipe } from '../../../shared/pipes/translate.pipe';
+import { TzDatePipe } from '../../../shared/pipes/tz-date.pipe';
 import { ToastService } from '../../../shared/services/toast.service';
-import { LOUNGE_ADMIN_PAGE_SIZE, formatLoungeAdminDate } from '../lounge-admin.helpers';
+import { LOUNGE_ADMIN_PAGE_SIZE } from '../lounge-admin.helpers';
 
 const ANNOUNCEMENT_SEVERITIES: readonly LoungeAnnouncementSeverity[] = ['INFO', 'IMPORTANT'];
 
@@ -87,12 +89,14 @@ function hydrateDraftMap(source: LoungeAnnouncementTranslations): AnnouncementDr
     PaginationComponent,
     AnnouncementMarkdownPipe,
     TranslatePipe,
+    TzDatePipe,
   ],
   templateUrl: './lounge-announcements-tab.component.html',
   styleUrls: ['../lounge-admin-shared.css', './lounge-announcements-tab.component.css'],
 })
 export class LoungeAnnouncementsTabComponent implements OnInit {
   private readonly repo = inject(LOUNGE_ADMIN_REPOSITORY);
+  private readonly settings = inject(SettingsService);
   private readonly toast = inject(ToastService);
   private readonly i18n = inject(TranslationService);
 
@@ -125,7 +129,7 @@ export class LoungeAnnouncementsTabComponent implements OnInit {
   public readonly maxAnnTitleLength = LOUNGE_ANNOUNCEMENT_TITLE_MAX_LENGTH;
   public readonly maxAnnContentLength = LOUNGE_ANNOUNCEMENT_CONTENT_MAX_LENGTH;
   public readonly pageSize = LOUNGE_ADMIN_PAGE_SIZE;
-  public readonly formatDate = formatLoungeAdminDate;
+  public readonly selectedTz = this.settings.selectedTz.asReadonly();
 
   // Announcements state
   public readonly announcements = signal<readonly LoungeAdminAnnouncementItemDto[]>([]);

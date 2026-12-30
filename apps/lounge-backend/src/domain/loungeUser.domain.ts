@@ -46,7 +46,7 @@ export function isUserDeletionHeld(
 /**
  * Strips server-only Dreaming memory fields (`coreProfile`, `episodicBuffer`, `lastDreamedAt`)
  * and internal suspension audit fields (`suspendedBy`, `suspensionReason`, `deletionHoldUntil`,
- * `suspendedAt`, `suspensionSource`, `unlockedGalleryCount`) before returning an authenticated
+ * `suspendedAt`, `suspensionSource`) before returning an authenticated
  * user profile across BFF HTTP responses.
  */
 export function toPublicLoungeUser(doc: LoungeUserDoc, now: Date = new Date()): LoungeUser {

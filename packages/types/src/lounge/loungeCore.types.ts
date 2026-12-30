@@ -336,8 +336,6 @@ export interface LoungeUserDoc extends LoungeUser {
   suspensionReason?: string;
   /** Optional ISO 8601 bounded hold deadline for `DISPUTE_HOLD` / `COMPLIANCE_INVESTIGATION`. Server-only. */
   deletionHoldUntil?: string;
-  /** Denormalized count of unlocked `lounge_gallery` items maintained atomically on unlock. */
-  unlockedGalleryCount?: number;
 }
 
 /**
@@ -366,8 +364,8 @@ export interface LoungeSubscription {
   lastQuotaResetTimezone: string;
   /** Monotonic ISO 8601 timestamp for the next local-midnight daily quota reset. */
   nextDailyResetAt: string;
-  /** Subscription billing period end derived from `subscription.items.data[0].current_period_end`. */
-  currentPeriodEnd: string;
+  /** Subscription billing period end derived from `subscription.items.data[0].current_period_end`, or `null` for never-subscribed (`NONE`) accounts. */
+  currentPeriodEnd: string | null;
   /** Cached one-time trial ticket eligibility flag (`true` once consumed or blocked). */
   trialTicketUsed: boolean;
   /** True when the active Stripe subscription is scheduled to cancel at `currentPeriodEnd`. */

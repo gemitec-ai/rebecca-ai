@@ -78,7 +78,8 @@ export class LoungeBillingWebhookRepository implements ILoungeBillingWebhookRepo
 
       const isMatchingSub = !sub.stripeSubscriptionId || sub.stripeSubscriptionId === stripeSub.id;
       const incomingPeriodMs = Date.parse(stripeSub.currentPeriodEndIso);
-      const currentPeriodMs = Date.parse(sub.currentPeriodEnd);
+      const currentPeriodMs =
+        sub.currentPeriodEnd === null ? Number.NaN : Date.parse(sub.currentPeriodEnd);
       const isNewerOrEqualPeriod =
         !Number.isFinite(currentPeriodMs) || incomingPeriodMs >= currentPeriodMs;
 

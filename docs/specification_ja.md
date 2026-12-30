@@ -409,7 +409,7 @@ Private Lounge の永続化データはすべて専用の `lounge_*` 12コレク
 ### Private Lounge アカウント管理・停止制御・お知らせ機能（#611, #612）
 
 - **アカウント管理およびフェイルクローズ停止処理（`dashboard-backend` -> `lounge-backend`）**:
-  - 管理画面 `/lounge` に統合された「アカウント」タブ（`GET /api/v1/lounge/users`、`GET /api/v1/lounge/users/:uid`、`POST .../suspend`、`POST .../unsuspend`）は、`firestore.getAll()` 1-RPC 結合と `@rebecca/types` の純粋読取専用ヘルパー `projectEffectiveLoungeQuota()` により実効残回数を表示します。
+  - 管理画面 `/lounge` に統合された「アカウント」タブ（`GET /api/v1/lounge/users`、`GET /api/v1/lounge/users/:uid`、`POST .../suspend`、`POST .../unsuspend`）は、`firestore.getAll()` 1-RPC 結合、`lounge_gallery` のライブ `.count()` 集計（唯一の SSOT。旧 `lounge_users.unlockedGalleryCount` は廃止）、`NONE` 契約時は `null` を返す `currentPeriodEnd`、`TzDatePipe`（`hourCycle: 'h23'`・生 ISO `title` ツールチップ付き）によるタイムゾーン反映、および `@rebecca/types` の純粋読取専用ヘルパー `projectEffectiveLoungeQuota()` により実効残回数を表示します。
   - 停止措置は OIDC 認証付き内部エンドポイント（`POST /internal/lounge/users/:uid/suspend|unsuspend`）へ委譲され、Firestore を `SUSPENDED` へ更新する前に Stripe 自動更新停止をフェイルクローズで実行します（`dashboard-backend` には Stripe 秘密鍵や Lounge Tenant Auth 書込権限を持たせません）。
   - `applyInvoicePaidWebhookTx()` は `SUSPENDED` ユーザーに対して `WARNING` を出力してスキップし、停止解除時も 60 日間チケット有効期限（`lounge_credit_lots.expiresAt`）は絶対に延長しません。
   - 2段階アクセスガードにより、`SUSPENDED` ユーザーは停止状況・過去履歴・解放済みギャラリー・領収書・お知らせ・言語設定・解約専用ポータル（`subscription_cancel`）のみ閲覧/利用でき、チャット・画像添付・新規購入・その他ポータルは `403 ACCOUNT_SUSPENDED` で遮断されます。

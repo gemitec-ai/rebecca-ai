@@ -218,7 +218,7 @@ export function buildEmptySubscription(uid: string, nowIso: string): LoungeSubsc
     lastDailyResetAt: nowIso,
     lastQuotaResetTimezone: DEFAULT_LOUNGE_TIMEZONE,
     nextDailyResetAt: nowIso,
-    currentPeriodEnd: nowIso,
+    currentPeriodEnd: null,
     trialTicketUsed: false,
     cancelAtPeriodEnd: false,
     todaysConsumedDailyTurns: 0,

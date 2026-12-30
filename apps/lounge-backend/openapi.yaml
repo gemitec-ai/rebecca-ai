@@ -1129,6 +1129,7 @@ components:
         currentPeriodEnd:
           type: string
           format: date-time
+          nullable: true
         trialTicketUsed:
           type: boolean
         cancelAtPeriodEnd:

@@ -227,7 +227,9 @@ export function needsLazyQuotaSync(sub: LoungeSubscriptionDoc, now: Date = new D
   return (
     nowMs >= Date.parse(sub.nextDailyResetAt) ||
     (sub.earliestLotExpiresAt !== null && nowMs >= Date.parse(sub.earliestLotExpiresAt)) ||
-    (sub.status === 'CANCELING' && nowMs >= Date.parse(sub.currentPeriodEnd))
+    (sub.status === 'CANCELING' &&
+      sub.currentPeriodEnd !== null &&
+      nowMs >= Date.parse(sub.currentPeriodEnd))
   );
 }
 
@@ -259,7 +261,8 @@ export function evaluateLazyQuotaState(
   const ledgerEntries: LoungeQuotaLedgerDoc[] = [];
 
   // 1. Handle period-end expiration of a CANCELING subscription before reset calculations
-  const periodEndMs = Date.parse(sub.currentPeriodEnd);
+  const periodEndMs =
+    sub.currentPeriodEnd === null ? Number.NaN : Date.parse(sub.currentPeriodEnd);
   if (
     nextStatus === 'CANCELING' &&
     Number.isFinite(periodEndMs) &&
