@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.57.1](https://github.com/gemitec-ai/rebecca-ai/compare/v1.57.0...v1.57.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **lounge-frontend:** remove redundant loginCalloutBody copy and polish callout spacing ([#653](https://github.com/gemitec-ai/rebecca-ai/issues/653)) ([58f5740](https://github.com/gemitec-ai/rebecca-ai/commit/58f574076eea010ca3136b3bb41192e2bba04486))
+
 ## [1.57.0](https://github.com/gemitec-ai/rebecca-ai/compare/v1.56.1...v1.57.0) (2026-12-28)
 
 
