@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.57.2](https://github.com/gemitec-ai/rebecca-ai/compare/v1.57.1...v1.57.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* **lounge:** enforce gallery count SSOT, nullable currentPeriodEnd, and unified TzDatePipe ([#656](https://github.com/gemitec-ai/rebecca-ai/issues/656)) ([a243f46](https://github.com/gemitec-ai/rebecca-ai/commit/a243f4687c51629e21f93c167c08db21428c2a6e))
+
 ## [1.57.1](https://github.com/gemitec-ai/rebecca-ai/compare/v1.57.0...v1.57.1) (2026-12-30)
 
 
