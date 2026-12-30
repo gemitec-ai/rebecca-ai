@@ -157,7 +157,6 @@ describe('loungeUser.domain & two-tier access guards', () => {
       suspensionSource: 'ADMIN',
       suspensionReason: 'Internal note never exposed',
       deletionHoldUntil: '2027-03-27T00:00:00.000Z',
-      unlockedGalleryCount: 7,
     });
     const pub = toPublicLoungeUser(suspended);
     expect(pub.status).toBe('SUSPENDED');
@@ -167,7 +166,6 @@ describe('loungeUser.domain & two-tier access guards', () => {
     expect('suspendedBy' in pub).toBe(false);
     expect('suspensionReason' in pub).toBe(false);
     expect('deletionHoldUntil' in pub).toBe(false);
-    expect('unlockedGalleryCount' in pub).toBe(false);
   });
 
   it('flags dispute suspension and deletion hold accurately including deletionHoldUntil boundaries', () => {

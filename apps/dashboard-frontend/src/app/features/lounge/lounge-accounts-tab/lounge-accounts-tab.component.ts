@@ -15,13 +15,15 @@ import {
 } from '@rebecca/types';
 import { LOUNGE_ADMIN_REPOSITORY } from '../../../core/ports/lounge-admin.repository';
 import { CopilotContextService } from '../../../core/services/copilot-context.service';
+import { SettingsService } from '../../../core/services/settings.service';
 import { TranslationService } from '../../../core/services/translation.service';
 import { DropdownComponent, type DropdownOption } from '../../../shared/components/molecules/dropdown/dropdown.component';
 import { PaginationComponent } from '../../../shared/components/molecules/pagination/pagination.component';
 import { RightDrawerComponent } from '../../../shared/components/organisms/right-drawer/right-drawer.component';
 import { TranslatePipe } from '../../../shared/pipes/translate.pipe';
+import { TzDatePipe } from '../../../shared/pipes/tz-date.pipe';
 import { ToastService } from '../../../shared/services/toast.service';
-import { LOUNGE_ADMIN_PAGE_SIZE, formatLoungeAdminDate } from '../lounge-admin.helpers';
+import { LOUNGE_ADMIN_PAGE_SIZE } from '../lounge-admin.helpers';
 
 const STATUS_FILTERS: readonly LoungeAdminUserStatusFilter[] = [
   'ALL',
@@ -82,13 +84,21 @@ const CREDIT_LOT_STATUS_LABEL_KEYS: Readonly<Record<LoungeCreditLotStatus, strin
 @Component({
   selector: 'app-lounge-accounts-tab',
   standalone: true,
-  imports: [FormsModule, DropdownComponent, PaginationComponent, RightDrawerComponent, TranslatePipe],
+  imports: [
+    FormsModule,
+    DropdownComponent,
+    PaginationComponent,
+    RightDrawerComponent,
+    TranslatePipe,
+    TzDatePipe,
+  ],
   templateUrl: './lounge-accounts-tab.component.html',
   styleUrls: ['../lounge-admin-shared.css', './lounge-accounts-tab.component.css'],
 })
 export class LoungeAccountsTabComponent implements OnInit {
   private readonly repo = inject(LOUNGE_ADMIN_REPOSITORY);
   private readonly copilotContext = inject(CopilotContextService);
+  private readonly settings = inject(SettingsService);
   private readonly toast = inject(ToastService);
   private readonly i18n = inject(TranslationService);
   private readonly destroyRef = inject(DestroyRef);
@@ -111,7 +121,7 @@ export class LoungeAccountsTabComponent implements OnInit {
   );
   public readonly maxReasonLength = LOUNGE_SUSPENSION_REASON_MAX_LENGTH;
   public readonly pageSize = LOUNGE_ADMIN_PAGE_SIZE;
-  public readonly formatDate = formatLoungeAdminDate;
+  public readonly selectedTz = this.settings.selectedTz.asReadonly();
 
   // Accounts list state
   public readonly users = signal<readonly LoungeAdminUserSummaryDto[]>([]);

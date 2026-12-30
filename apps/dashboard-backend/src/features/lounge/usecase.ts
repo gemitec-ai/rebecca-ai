@@ -94,23 +94,12 @@ function mapAdminAnnouncement(doc: LoungeAnnouncementDoc): LoungeAdminAnnounceme
 
 function mapUserSummary(
   user: LoungeUserDoc,
-  sub: LoungeSubscriptionDoc | undefined,
+  sub: LoungeSubscriptionDoc,
   activeLots: readonly LoungeCreditLotDoc[],
   unlockedGalleryCount: number,
   now: Date,
 ): LoungeAdminUserSummaryDto {
-  const projected = sub
-    ? projectEffectiveLoungeQuota(sub, activeLots, now)
-    : {
-        tier: 'FREE' as const,
-        status: 'NONE' as const,
-        cancelAtPeriodEnd: false,
-        dailyTurnQuota: 3,
-        dailyRemainingTurns: 0,
-        purchasedRemainingTurns: 0,
-        remainingChatTurns: 0,
-        earliestLotExpiresAt: null,
-      };
+  const projected = projectEffectiveLoungeQuota(sub, activeLots, now);
 
   return {
     uid: user.uid,
@@ -125,13 +114,13 @@ function mapUserSummary(
     tier: projected.tier,
     subscriptionStatus: projected.status,
     cancelAtPeriodEnd: projected.cancelAtPeriodEnd,
-    currentPeriodEnd: sub?.currentPeriodEnd ?? user.createdAt,
+    currentPeriodEnd: projected.status === 'NONE' ? null : sub.currentPeriodEnd,
     dailyRemainingTurns: projected.dailyRemainingTurns,
     dailyTurnQuota: projected.dailyTurnQuota,
     purchasedRemainingTurns: projected.purchasedRemainingTurns,
     remainingChatTurns: projected.remainingChatTurns,
     earliestLotExpiresAt: projected.earliestLotExpiresAt,
-    trialTicketUsed: sub?.trialTicketUsed ?? false,
+    trialTicketUsed: sub.trialTicketUsed,
     unlockedGalleryCount,
     createdAt: user.createdAt,
     lastLoginAt: user.lastLoginAt,
@@ -159,20 +148,29 @@ export class LoungeAdminUseCase {
     const now = new Date();
     const raw = await this.repository.listUsers(params);
     const uids = raw.users.map((u) => u.uid);
-    const [subsByUid, lotsByUid] = await Promise.all([
+    const [subsByUid, lotsByUid, galleryCountsByUid] = await Promise.all([
       this.repository.getSubscriptionsByUids(uids),
       this.repository.getActiveCreditLotsByUids(uids),
+      this.repository.getUnlockedGalleryCountsByUids(uids),
     ]);
 
-    const summaries = raw.users.map((user) =>
-      mapUserSummary(
+    const summaries = raw.users.map((user) => {
+      const sub = subsByUid.get(user.uid);
+      if (!sub) {
+        throw new Error(`Missing lounge_subscriptions invariant for user "${user.uid}"`);
+      }
+      const galleryCount = galleryCountsByUid.get(user.uid);
+      if (galleryCount === undefined) {
+        throw new Error(`Missing live gallery count invariant for user "${user.uid}"`);
+      }
+      return mapUserSummary(
         user,
-        subsByUid.get(user.uid),
+        sub,
         lotsByUid.get(user.uid) ?? [],
-        user.unlockedGalleryCount ?? 0,
+        galleryCount,
         now,
-      ),
-    );
+      );
+    });
     const totalPages = Math.max(1, Math.ceil(raw.totalItems / params.limit));
     const currentPage = Math.min(params.page, totalPages);
     const hasMore = currentPage < totalPages;
@@ -201,11 +199,12 @@ export class LoungeAdminUseCase {
     const [subsByUid, allLots, unlockedGalleryCount] = await Promise.all([
       this.repository.getSubscriptionsByUids([uid]),
       this.repository.listCreditLotsByUid(uid),
-      user.unlockedGalleryCount !== undefined
-        ? Promise.resolve(user.unlockedGalleryCount)
-        : this.repository.countUnlockedGalleryByUid(uid),
+      this.repository.countUnlockedGalleryByUid(uid),
     ]);
     const sub = subsByUid.get(uid);
+    if (!sub) {
+      throw new Error(`Missing lounge_subscriptions invariant for user "${uid}"`);
+    }
     const activeLotDocs = allLots.filter(
       (lot) =>
         lot.status === 'ACTIVE' &&

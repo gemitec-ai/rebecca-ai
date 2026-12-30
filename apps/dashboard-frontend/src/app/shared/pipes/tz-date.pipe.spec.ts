@@ -16,15 +16,18 @@ describe('TzDatePipe', () => {
     settingsService = TestBed.inject(SettingsService);
   });
 
-  it('should format ISO timestamp according to selected timezone', () => {
+  it('should format ISO timestamp according to selected timezone and variant', () => {
     settingsService.selectedTz.set('UTC');
-    const result = pipe.transform('2026-08-15T10:30:00.000Z');
-    expect(result).toBe('2026/08/15 10:30:00');
+    expect(pipe.transform('2026-08-15T10:30:00.000Z')).toBe('2026/08/15 10:30:00');
+    expect(pipe.transform('2026-08-15T10:30:00.000Z', '—', 'short', 'Asia/Tokyo')).toBe(
+      '2026-08-15 19:30',
+    );
   });
 
-  it('should return fallback string for null or undefined value', () => {
+  it('should return fallback string only for null or undefined (never mask empty string)', () => {
     expect(pipe.transform(null)).toBe('Never');
     expect(pipe.transform(undefined, 'N/A')).toBe('N/A');
+    expect(pipe.transform('', '—')).toBe('');
   });
 
   it('should preserve special keywords like Never, N/A, and System Deploy', () => {

@@ -131,12 +131,16 @@ describe('Private Lounge Billing Subscription Cancellation & Resume Lifecycle', 
           code: 'SUBSCRIPTION_ALREADY_CANCELING',
         }),
       );
+      if (activeDoc.currentPeriodEnd === null) {
+        throw new Error('Expected activeDoc.currentPeriodEnd to be non-null');
+      }
+      const activePeriodEnd = activeDoc.currentPeriodEnd;
       jest.spyOn(stripeGateway, 'retrieveSubscription').mockResolvedValueOnce({
         id: activeDoc.stripeSubscriptionId!,
         customerId: activeDoc.stripeCustomerId!,
         status: 'active',
         cancelAtPeriodEnd: true,
-        currentPeriodEndIso: activeDoc.currentPeriodEnd,
+        currentPeriodEndIso: activePeriodEnd,
       });
 
       const conflictRes = await request(app)
@@ -161,12 +165,16 @@ describe('Private Lounge Billing Subscription Cancellation & Resume Lifecycle', 
     it('reconciles stale ACTIVE subscriptions on GET /billing/subscription and GET /billing/catalog', async () => {
       const { app, cols, stripeGateway, activeDoc } = await setupActiveSubscriptionHarness();
 
+      if (activeDoc.currentPeriodEnd === null) {
+        throw new Error('Expected activeDoc.currentPeriodEnd to be non-null');
+      }
+      const activePeriodEnd = activeDoc.currentPeriodEnd;
       jest.spyOn(stripeGateway, 'retrieveSubscription').mockResolvedValueOnce({
         id: activeDoc.stripeSubscriptionId!,
         customerId: activeDoc.stripeCustomerId!,
         status: 'active',
         cancelAtPeriodEnd: true,
-        currentPeriodEndIso: activeDoc.currentPeriodEnd,
+        currentPeriodEndIso: activePeriodEnd,
       });
       const subRes = await request(app)
         .get('/api/v1/lounge/billing/subscription')
@@ -184,7 +192,7 @@ describe('Private Lounge Billing Subscription Cancellation & Resume Lifecycle', 
         customerId: activeDoc.stripeCustomerId!,
         status: 'active',
         cancelAtPeriodEnd: true,
-        currentPeriodEndIso: activeDoc.currentPeriodEnd,
+        currentPeriodEndIso: activePeriodEnd,
       });
       const catRes = await request(app)
         .get('/api/v1/lounge/billing/catalog')

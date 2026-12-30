@@ -220,9 +220,6 @@ export const loungeUserConverter: FirestoreDataConverter<LoungeUserDoc> = {
         'deletionHoldUntil',
       );
     }
-    if (user.unlockedGalleryCount !== undefined) {
-      data['unlockedGalleryCount'] = user.unlockedGalleryCount;
-    }
     return data;
   },
   fromFirestore(snapshot: QueryDocumentSnapshot): LoungeUserDoc {
@@ -293,15 +290,6 @@ export const loungeUserConverter: FirestoreDataConverter<LoungeUserDoc> = {
       id,
       'deletionHoldUntil',
     );
-    const unlockedGalleryCount =
-      data['unlockedGalleryCount'] === undefined || data['unlockedGalleryCount'] === null
-        ? undefined
-        : toNonNegativeInteger(
-            data['unlockedGalleryCount'],
-            COLLECTIONS.LOUNGE_USERS,
-            id,
-            'unlockedGalleryCount',
-          );
     return {
       uid: id,
       xUserId: toRequiredString(data['xUserId'], COLLECTIONS.LOUNGE_USERS, id, 'xUserId'),
@@ -330,7 +318,6 @@ export const loungeUserConverter: FirestoreDataConverter<LoungeUserDoc> = {
       ...(suspensionSource !== undefined ? { suspensionSource } : {}),
       ...(suspensionReason !== undefined ? { suspensionReason } : {}),
       ...(deletionHoldUntil !== undefined ? { deletionHoldUntil } : {}),
-      ...(unlockedGalleryCount !== undefined ? { unlockedGalleryCount } : {}),
       createdAt: toRequiredLoungeIso(data['createdAt'], COLLECTIONS.LOUNGE_USERS, id, 'createdAt'),
       updatedAt: toRequiredLoungeIso(data['updatedAt'], COLLECTIONS.LOUNGE_USERS, id, 'updatedAt'),
       lastLoginAt: toRequiredLoungeIso(data['lastLoginAt'], COLLECTIONS.LOUNGE_USERS, id, 'lastLoginAt'),
@@ -358,7 +345,10 @@ export const loungeSubscriptionConverter: FirestoreDataConverter<LoungeSubscript
       lastDailyResetAt: toRequiredFirestoreTimestamp(sub.lastDailyResetAt, 'lastDailyResetAt'),
       lastQuotaResetTimezone: sub.lastQuotaResetTimezone,
       nextDailyResetAt: toRequiredFirestoreTimestamp(sub.nextDailyResetAt, 'nextDailyResetAt'),
-      currentPeriodEnd: toRequiredFirestoreTimestamp(sub.currentPeriodEnd, 'currentPeriodEnd'),
+      currentPeriodEnd:
+        sub.currentPeriodEnd === null
+          ? null
+          : toRequiredFirestoreTimestamp(sub.currentPeriodEnd, 'currentPeriodEnd'),
       trialTicketUsed: sub.trialTicketUsed,
       cancelAtPeriodEnd: sub.cancelAtPeriodEnd,
       todaysConsumedDailyTurns: sub.todaysConsumedDailyTurns,
@@ -523,8 +513,8 @@ export const loungeSubscriptionConverter: FirestoreDataConverter<LoungeSubscript
       lastDailyResetAt,
       lastQuotaResetTimezone,
       nextDailyResetAt,
-      currentPeriodEnd: toRequiredLoungeIso(
-        data['currentPeriodEnd'],
+      currentPeriodEnd: toNullableLoungeIso(
+        data['currentPeriodEnd'] as Timestamp | Date | string | null | undefined,
         COLLECTIONS.LOUNGE_SUBSCRIPTIONS,
         id,
         'currentPeriodEnd',

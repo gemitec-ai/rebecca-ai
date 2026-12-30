@@ -155,7 +155,7 @@
               
               <!-- Column 1: Date -->
               <td class="td-date">
-                <span class="date-text">{{ tx.createdAt | tzDate:'short' }}</span>
+                <span class="date-text" [attr.title]="tx.createdAt">{{ tx.createdAt | tzDate:'—':'short':selectedTz() }}</span>
               </td>
 
               <!-- Column 2: Supporter Name -->
@@ -273,7 +273,7 @@
                 }
               }
             </span>
-            <span class="header-card-date">{{ tx.createdAt | tzDate }}</span>
+            <span class="header-card-date" [attr.title]="tx.createdAt">{{ tx.createdAt | tzDate:'Never':'full':selectedTz() }}</span>
           </div>
         </div>
 

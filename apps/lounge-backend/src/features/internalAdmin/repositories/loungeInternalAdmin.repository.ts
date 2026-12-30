@@ -94,9 +94,6 @@ function buildRestoredActiveUser(user: LoungeUserDoc, nowIso: string): LoungeUse
     ...(user.coreProfile !== undefined ? { coreProfile: user.coreProfile } : {}),
     ...(user.episodicBuffer !== undefined ? { episodicBuffer: user.episodicBuffer } : {}),
     ...(user.lastDreamedAt !== undefined ? { lastDreamedAt: user.lastDreamedAt } : {}),
-    ...(user.unlockedGalleryCount !== undefined
-      ? { unlockedGalleryCount: user.unlockedGalleryCount }
-      : {}),
     createdAt: user.createdAt,
     updatedAt: nowIso,
     lastLoginAt: user.lastLoginAt,
@@ -193,9 +190,6 @@ export class LoungeInternalAdminRepository implements ILoungeInternalAdminReposi
           ...(user.coreProfile !== undefined ? { coreProfile: user.coreProfile } : {}),
           ...(user.episodicBuffer !== undefined ? { episodicBuffer: user.episodicBuffer } : {}),
           ...(user.lastDreamedAt !== undefined ? { lastDreamedAt: user.lastDreamedAt } : {}),
-          ...(user.unlockedGalleryCount !== undefined
-            ? { unlockedGalleryCount: user.unlockedGalleryCount }
-            : {}),
           suspendedAt:
             user.status === 'SUSPENDED' && user.suspendedAt ? user.suspendedAt : params.nowIso,
           suspendedBy: params.adminUid,

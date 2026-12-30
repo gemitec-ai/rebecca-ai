@@ -14,6 +14,7 @@ import { ToastService } from '../../../shared/services/toast.service';
 import { TranslatePipe } from '../../../shared/pipes/translate.pipe';
 import { TzDatePipe } from '../../../shared/pipes/tz-date.pipe';
 import { TranslationService } from '../../../core/services/translation.service';
+import { SettingsService } from '../../../core/services/settings.service';
 import { FrontendLoggerService } from '../../../core/services/frontend-logger.service';
 import { RightDrawerComponent } from '../../../shared/components/organisms/right-drawer/right-drawer.component';
 import { PaginationComponent } from '../../../shared/components/molecules/pagination/pagination.component';
@@ -31,6 +32,8 @@ export class SupportersPageComponent implements OnInit, OnDestroy {
   private readonly repo = inject(SUPPORTERS_REPOSITORY);
   private readonly toast = inject(ToastService);
   readonly translationService = inject(TranslationService);
+  private readonly settingsService = inject(SettingsService);
+  readonly selectedTz = this.settingsService.selectedTz.asReadonly();
   private readonly contextService = inject(CopilotContextService);
   private readonly logger = inject(FrontendLoggerService);
 
