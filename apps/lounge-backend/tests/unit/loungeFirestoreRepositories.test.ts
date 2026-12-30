@@ -63,6 +63,10 @@ describe('Private Lounge Firestore Repositories & Chunked Batch Deletion', () =>
 
       const grants = (await cols.loungeTrialGrants.get()).docs.map((d) => d.data());
       expect(Date.parse(grants[0].retainUntil)).toBeGreaterThan(Date.now() + 1000 * 86400 * 1090);
+
+      const createdSub = (await cols.loungeSubscriptions.doc('uid_repo_1').get()).data();
+      expect(createdSub?.status).toBe('NONE');
+      expect(createdSub?.currentPeriodEnd).toBeNull();
     });
 
     it('rejects duplicate X user ID registration with 409', async () => {

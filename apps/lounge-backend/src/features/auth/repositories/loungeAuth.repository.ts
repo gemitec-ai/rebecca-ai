@@ -298,7 +298,6 @@ export class LoungeAuthRepository implements ILoungeAuthRepository {
           ? { preferredCurrency: input.preferredCurrency }
           : {}),
         disclaimerConsent: input.disclaimerConsent,
-        unlockedGalleryCount: 0,
         createdAt: nowIso,
         updatedAt: nowIso,
         lastLoginAt: nowIso,
@@ -325,7 +324,7 @@ export class LoungeAuthRepository implements ILoungeAuthRepository {
         lastDailyResetAt: nowIso,
         lastQuotaResetTimezone: timezone,
         nextDailyResetAt: nextResetIso,
-        currentPeriodEnd: nowIso,
+        currentPeriodEnd: null,
         trialTicketUsed: Boolean(priorTrialAt),
         cancelAtPeriodEnd: false,
         todaysConsumedDailyTurns: 0,

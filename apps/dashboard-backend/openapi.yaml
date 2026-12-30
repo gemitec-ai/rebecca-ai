@@ -952,7 +952,7 @@ paths:
   /lounge/users:
     get:
       summary: List registered Private Lounge accounts
-      description: Bounded paginated listing (`limit <= 100`) with 1-RPC `lounge_subscriptions` join and read-only effective quota projection. Never returns PCI, Stripe IDs, chat text, or memory data.
+      description: Bounded paginated listing (`limit <= 100`) with 1-RPC `lounge_subscriptions` join, live `lounge_gallery` `.count()` aggregation (SSOT), and read-only effective quota projection (`currentPeriodEnd` is `null` when `subscriptionStatus === 'NONE'`). Never returns PCI, Stripe IDs, chat text, or memory data.
       security:
         - BearerAuth: []
       parameters:
@@ -1002,7 +1002,7 @@ paths:
           type: string
     get:
       summary: Get Private Lounge account details
-      description: Returns sanitized credit lots, live `.count()` gallery fallback, and server-only suspension audit metadata for the Admin Right Drawer.
+      description: Returns sanitized credit lots, live `lounge_gallery` `.count()` total (SSOT), nullable `currentPeriodEnd` (`null` when `subscriptionStatus === 'NONE'`), and server-only suspension audit metadata for the Admin Right Drawer.
       security:
         - BearerAuth: []
       responses:

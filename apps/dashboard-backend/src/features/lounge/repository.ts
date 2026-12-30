@@ -17,6 +17,7 @@ import {
 
 const DELETE_BATCH_LIMIT = 450;
 const SEARCH_FALLBACK_SCAN_CAP = 500;
+const GALLERY_COUNT_BATCH_SIZE = 20;
 const DOC_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 
 /** Raised inside a transaction when an announcement update would violate the sourceLocale invariant. */
@@ -133,7 +134,7 @@ export class LoungeAdminRepository {
     return snap.docs.map((doc) => doc.data());
   }
 
-  /** Counts unlocked gallery items for `uid` as a live fallback when denormalized counter is absent. */
+  /** Counts unlocked gallery items for `uid` using the live `lounge_gallery` SSOT collection. */
   public async countUnlockedGalleryByUid(uid: string): Promise<number> {
     const countSnap = await this.collections.loungeGallery
       .where('uid', '==', uid)
@@ -141,6 +142,32 @@ export class LoungeAdminRepository {
       .count()
       .get();
     return countSnap.data().count;
+  }
+
+  /**
+   * Batch-counts live unlocked gallery items for deduplicated UIDs in bounded waves of
+   * `GALLERY_COUNT_BATCH_SIZE` (`20`). Each `.count()` executes an index-only aggregate on
+   * `(uid, unlocked)` (1 read per 1,000 entries, min 1 read/query); this bounded RPC fan-out
+   * is an intentional trade-off for low-QPS admin pages so `lounge_gallery` remains the sole SSOT.
+   */
+  public async getUnlockedGalleryCountsByUids(
+    uids: readonly string[],
+  ): Promise<Map<string, number>> {
+    const result = new Map<string, number>();
+    const uniqueUids = Array.from(new Set(uids));
+    if (uniqueUids.length === 0) {
+      return result;
+    }
+    for (let i = 0; i < uniqueUids.length; i += GALLERY_COUNT_BATCH_SIZE) {
+      const chunk = uniqueUids.slice(i, i + GALLERY_COUNT_BATCH_SIZE);
+      const counts = await Promise.all(
+        chunk.map(async (uid) => [uid, await this.countUnlockedGalleryByUid(uid)] as const),
+      );
+      for (const [uid, count] of counts) {
+        result.set(uid, count);
+      }
+    }
+    return result;
   }
 
   /**
@@ -231,8 +258,10 @@ export class LoungeAdminRepository {
     const subsByUid = await this.getSubscriptionsByUids(users.map((u) => u.uid));
     return users.filter((u) => {
       const sub = subsByUid.get(u.uid);
-      const projectedTier = sub ? projectEffectiveLoungeQuota(sub, [], now).tier : 'FREE';
-      return projectedTier === tier;
+      if (!sub) {
+        throw new Error(`Missing lounge_subscriptions invariant for user "${u.uid}"`);
+      }
+      return projectEffectiveLoungeQuota(sub, [], now).tier === tier;
     });
   }
 

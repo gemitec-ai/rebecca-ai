@@ -286,12 +286,6 @@ export class LoungeGalleryRepository implements ILoungeGalleryRepository {
         sourceSessionId: sessionId,
       };
       tx.set(docRef, item);
-      if (typeof userDoc.unlockedGalleryCount === 'number') {
-        tx.set(scoped.userDoc(), {
-          ...userDoc,
-          unlockedGalleryCount: userDoc.unlockedGalleryCount + 1,
-        });
-      }
       return item;
     });
   }

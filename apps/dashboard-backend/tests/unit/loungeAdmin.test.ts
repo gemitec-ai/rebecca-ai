@@ -48,7 +48,6 @@ function makeUser(overrides: Partial<LoungeUserDoc> = {}): LoungeUserDoc {
       scrolledToBottomAt: '2026-01-01T00:00:00.000Z',
       consentedAt: '2026-01-01T00:00:05.000Z',
     },
-    unlockedGalleryCount: 4,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
     lastLoginAt: '2026-12-26T00:00:00.000Z',
@@ -171,6 +170,9 @@ describe('LoungeAdminUseCase (#611 & #612)', () => {
       getActiveCreditLotsByUids: jest.fn().mockResolvedValue(new Map([['user_001', [makeLot()]]])),
       listCreditLotsByUid: jest.fn().mockResolvedValue([makeLot()]),
       countUnlockedGalleryByUid: jest.fn().mockResolvedValue(9),
+      getUnlockedGalleryCountsByUids: jest.fn(
+        async (uids: readonly string[]) => new Map(uids.map((uid) => [uid, 9])),
+      ),
       listUsers: jest.fn().mockResolvedValue({
         users: [makeUser()],
         totalItems: 1,
@@ -187,9 +189,12 @@ describe('LoungeAdminUseCase (#611 & #612)', () => {
     } as unknown as LoungeAdminRepository;
   }
 
-  it('lists accounts with privacy minimization and handles missing subscriptions and truncated searches', async () => {
+  it('lists accounts with privacy minimization, live gallery counts, nullable NONE period end, and fail-fast invariants', async () => {
     const repo = makeRepo({
-      getSubscriptionsByUids: jest.fn().mockResolvedValue(new Map()),
+      getSubscriptionsByUids: jest.fn().mockResolvedValue(
+        new Map([['user_001', makeSub({ tier: 'FREE', status: 'NONE' })]]),
+      ),
+      getUnlockedGalleryCountsByUids: jest.fn().mockResolvedValue(new Map([['user_001', 37]])),
       listUsers: jest.fn().mockResolvedValue({
         users: [
           makeUser({
@@ -206,14 +211,30 @@ describe('LoungeAdminUseCase (#611 & #612)', () => {
     expect(res.data).toHaveLength(1);
     expect(res.searchTruncated).toBe(true);
     expect(res.data[0].tier).toBe('FREE');
+    expect(res.data[0].currentPeriodEnd).toBeNull();
+    expect(res.data[0].unlockedGalleryCount).toBe(37);
     expect(res.data[0].suspensionCategory).toBe('DISPUTE_HOLD');
     expect(res.data[0].suspensionSource).toBe('STRIPE_DISPUTE');
     expect('stripeCustomerId' in res.data[0]).toBe(false);
     expect('stripeSubscriptionId' in res.data[0]).toBe(false);
     expect('coreProfile' in res.data[0]).toBe(false);
+
+    const missingSubUc = new LoungeAdminUseCase(
+      makeRepo({ getSubscriptionsByUids: jest.fn().mockResolvedValue(new Map()) }),
+    );
+    await expect(
+      missingSubUc.listUsers({ page: 1, limit: 20, status: 'ALL', tier: 'ALL' }),
+    ).rejects.toThrow(/Missing lounge_subscriptions invariant/);
+
+    const missingCountUc = new LoungeAdminUseCase(
+      makeRepo({ getUnlockedGalleryCountsByUids: jest.fn().mockResolvedValue(new Map()) }),
+    );
+    await expect(
+      missingCountUc.listUsers({ page: 1, limit: 20, status: 'ALL', tier: 'ALL' }),
+    ).rejects.toThrow(/Missing live gallery count invariant/);
   });
 
-  it('falls back to live .count(), separates active vs historical lots, and returns 404 for missing user', async () => {
+  it('uses live gallery .count(), separates active vs historical lots, and enforces missing-user/sub invariants', async () => {
     const expiredLot = makeLot({
       id: 'lot_old',
       status: 'EXPIRED',
@@ -229,7 +250,6 @@ describe('LoungeAdminUseCase (#611 & #612)', () => {
       expiresAt: '2024-02-01T00:00:00.000Z',
     });
     const legacy = makeUser({
-      unlockedGalleryCount: undefined,
       suspendedAt: '2026-12-20T00:00:00.000Z',
       suspendedBy: 'admin_1',
       suspensionReason: 'Manual review',
@@ -242,6 +262,7 @@ describe('LoungeAdminUseCase (#611 & #612)', () => {
     const uc = new LoungeAdminUseCase(repo);
     const detail = await uc.getUserDetail('user_001');
     expect(detail.unlockedGalleryCount).toBe(9);
+    expect(repo.countUnlockedGalleryByUid).toHaveBeenCalledWith('user_001');
     expect(detail.activeLots).toHaveLength(1);
     expect(detail.historicalLots.map((l) => l.id)).toEqual(['lot_old', 'lot_oldest']);
     expect(detail.suspendedBy).toBe('admin_1');
@@ -252,6 +273,13 @@ describe('LoungeAdminUseCase (#611 & #612)', () => {
       makeRepo({ findUserByUid: jest.fn().mockResolvedValue(null) }),
     );
     await expect(missingUc.getUserDetail('missing')).rejects.toMatchObject({ statusCode: 404 });
+
+    const missingSubDetailUc = new LoungeAdminUseCase(
+      makeRepo({ getSubscriptionsByUids: jest.fn().mockResolvedValue(new Map()) }),
+    );
+    await expect(missingSubDetailUc.getUserDetail('user_001')).rejects.toThrow(
+      /Missing lounge_subscriptions invariant/,
+    );
   });
 
   it('delegates suspend/unsuspend through OIDC client and validates request bodies', async () => {
@@ -993,6 +1021,18 @@ describe('LoungeAdminUseCase (#611 & #612)', () => {
       expect((await repo.getActiveCreditLotsByUids(['u1'])).get('u1')).toHaveLength(1);
       expect(await repo.listCreditLotsByUid('u1')).toHaveLength(1);
       expect(await repo.countUnlockedGalleryByUid('u1')).toBe(1);
+      expect((await repo.getUnlockedGalleryCountsByUids([])).size).toBe(0);
+      const batchCounts = await repo.getUnlockedGalleryCountsByUids(['u1', 'u1', 'u2']);
+      expect(batchCounts.get('u1')).toBe(1);
+      expect(batchCounts.get('u2')).toBe(0);
+      expect(batchCounts.size).toBe(2);
+
+      // Multi-chunk boundary (> GALLERY_COUNT_BATCH_SIZE = 20): 25 unique UIDs across 2 waves.
+      const manyUids = Array.from({ length: 25 }, (_, idx) => (idx === 0 ? 'u1' : `u_${idx + 1}`));
+      const manyCounts = await repo.getUnlockedGalleryCountsByUids(manyUids);
+      expect(manyCounts.size).toBe(25);
+      expect(manyCounts.get('u1')).toBe(1);
+      expect(manyCounts.get('u_25')).toBe(0);
 
       const all = await repo.listUsers({ page: 1, limit: 10, status: 'ALL', tier: 'ALL' });
       expect(all.totalItems).toBe(2);
@@ -1052,6 +1092,23 @@ describe('LoungeAdminUseCase (#611 & #612)', () => {
       });
       expect(searchFreeTier.totalItems).toBe(0);
       expect(searchFreeTier.users).toEqual([]);
+
+      // filterByEffectiveTier fails fast when a matched user is missing lounge_subscriptions.
+      const savedU2Sub = subs.get('u2');
+      if (!savedU2Sub) {
+        throw new Error('Expected seeded subscription for u2');
+      }
+      subs.delete('u2');
+      await expect(
+        repo.listUsers({
+          page: 1,
+          limit: 10,
+          status: 'ALL',
+          tier: 'FREE',
+          search: 'user one',
+        }),
+      ).rejects.toThrow(/Missing lounge_subscriptions invariant for user "u2"/);
+      subs.set('u2', savedU2Sub);
 
       // Out-of-range page clamps back to the last non-empty page.
       const clampedUsers = await repo.listUsers({

@@ -124,7 +124,9 @@
               </td>
               <td [attr.data-label]="'lounge.col_last_login' | translate">
                 <div class="last-login-cell">
-                  <span>{{ formatDate(row.lastLoginAt) }}</span>
+                  <span [attr.title]="row.lastLoginAt">
+                    {{ row.lastLoginAt | tzDate:'—':'short':selectedTz() }}
+                  </span>
                   <span class="material-icons muted">chevron_right</span>
                 </div>
               </td>
@@ -174,25 +176,86 @@
 
       <div class="detail-section">
         <h3>{{ 'lounge.col_plan' | translate }}</h3>
-        <p>{{ detail.tier }} · {{ getSubscriptionStatusLabel(detail.subscriptionStatus) }} ({{ 'lounge.detail_cancel_at_end' | translate }}: {{ (detail.cancelAtPeriodEnd ? 'lounge.cancel_at_end_yes' : 'lounge.cancel_at_end_no') | translate }})</p>
-        <p>{{ 'lounge.detail_current_period_end' | translate }}: {{ formatDate(detail.currentPeriodEnd) }}</p>
-        <p>
-          {{ 'lounge.col_turns' | translate }}: <strong>{{ detail.remainingChatTurns }}</strong>
-          ({{ detail.dailyRemainingTurns }}/{{ detail.dailyTurnQuota }} {{ 'lounge.detail_daily_unit' | translate }},
-          {{ detail.purchasedRemainingTurns }} {{ 'lounge.detail_tickets_unit' | translate }})
-        </p>
-        <p>{{ 'lounge.col_gallery' | translate }}: {{ detail.unlockedGalleryCount }}</p>
+        <dl class="detail-kv-list">
+          <div class="detail-kv-row">
+            <dt class="detail-kv-label">{{ 'lounge.detail_plan_tier' | translate }}</dt>
+            <dd class="detail-kv-value detail-plan-badges">
+              <span class="plan-tier-badge" [attr.data-tier]="detail.tier">{{ detail.tier }}</span>
+              <span class="sub-status-badge" [attr.data-sub-status]="detail.subscriptionStatus">
+                {{ getSubscriptionStatusLabel(detail.subscriptionStatus) }}
+              </span>
+            </dd>
+          </div>
+          @if (detail.subscriptionStatus !== 'NONE') {
+            <div class="detail-kv-row">
+              <dt class="detail-kv-label">{{ 'lounge.detail_cancel_at_end' | translate }}</dt>
+              <dd class="detail-kv-value">
+                <span class="cancel-flag-badge" [attr.data-canceling]="detail.cancelAtPeriodEnd">
+                  {{ (detail.cancelAtPeriodEnd ? 'lounge.cancel_at_end_yes' : 'lounge.cancel_at_end_no') | translate }}
+                </span>
+              </dd>
+            </div>
+            <div class="detail-kv-row">
+              <dt class="detail-kv-label">{{ 'lounge.detail_current_period_end' | translate }}</dt>
+              <dd class="detail-kv-value" [attr.title]="detail.currentPeriodEnd ?? null">
+                {{ detail.currentPeriodEnd | tzDate:'—':'short':selectedTz() }}
+              </dd>
+            </div>
+          }
+          <div class="detail-kv-row detail-kv-row-top">
+            <dt class="detail-kv-label">{{ 'lounge.col_turns' | translate }}</dt>
+            <dd class="detail-kv-value detail-turns-stack">
+              <strong class="turns-total">{{ detail.remainingChatTurns }}</strong>
+              <div class="turns-breakdown">
+                <span class="turns-chip">
+                  {{ detail.dailyRemainingTurns }}/{{ detail.dailyTurnQuota }} {{ 'lounge.detail_daily_unit' | translate }}
+                </span>
+                <span class="turns-chip">
+                  {{ detail.purchasedRemainingTurns }} {{ 'lounge.detail_tickets_unit' | translate }}
+                </span>
+              </div>
+            </dd>
+          </div>
+          <div class="detail-kv-row">
+            <dt class="detail-kv-label">{{ 'lounge.col_gallery' | translate }}</dt>
+            <dd class="detail-kv-value"><strong>{{ detail.unlockedGalleryCount }}</strong></dd>
+          </div>
+        </dl>
       </div>
 
       @if (detail.status === 'SUSPENDED') {
         <div class="detail-section audit-box">
           <h3>{{ 'lounge.drawer_suspension_audit' | translate }}</h3>
-          <p>{{ 'lounge.drawer_suspended_at' | translate }}: {{ formatDate(detail.suspendedAt) }}</p>
-          <p>{{ 'lounge.drawer_suspended_by' | translate }}: {{ detail.suspendedBy ?? '—' }}</p>
-          <p>{{ 'lounge.drawer_category' | translate }}: {{ getSuspensionCategoryLabel(detail.suspensionCategory) }}</p>
-          <p>{{ 'lounge.drawer_source' | translate }}: {{ getSuspensionSourceLabel(detail.suspensionSource) }}</p>
-          <p>{{ 'lounge.drawer_reason' | translate }}: {{ detail.suspensionReason ?? '—' }}</p>
-          <p>{{ 'lounge.drawer_hold_until' | translate }}: {{ formatDate(detail.deletionHoldUntil) }}</p>
+          <dl class="detail-kv-list">
+            <div class="detail-kv-row">
+              <dt class="detail-kv-label">{{ 'lounge.drawer_suspended_at' | translate }}</dt>
+              <dd class="detail-kv-value" [attr.title]="detail.suspendedAt ?? null">
+                {{ detail.suspendedAt | tzDate:'—':'short':selectedTz() }}
+              </dd>
+            </div>
+            <div class="detail-kv-row">
+              <dt class="detail-kv-label">{{ 'lounge.drawer_suspended_by' | translate }}</dt>
+              <dd class="detail-kv-value detail-kv-break">{{ detail.suspendedBy ?? '—' }}</dd>
+            </div>
+            <div class="detail-kv-row">
+              <dt class="detail-kv-label">{{ 'lounge.drawer_category' | translate }}</dt>
+              <dd class="detail-kv-value">{{ getSuspensionCategoryLabel(detail.suspensionCategory) }}</dd>
+            </div>
+            <div class="detail-kv-row">
+              <dt class="detail-kv-label">{{ 'lounge.drawer_source' | translate }}</dt>
+              <dd class="detail-kv-value">{{ getSuspensionSourceLabel(detail.suspensionSource) }}</dd>
+            </div>
+            <div class="detail-kv-row">
+              <dt class="detail-kv-label">{{ 'lounge.drawer_reason' | translate }}</dt>
+              <dd class="detail-kv-value detail-kv-break">{{ detail.suspensionReason ?? '—' }}</dd>
+            </div>
+            <div class="detail-kv-row">
+              <dt class="detail-kv-label">{{ 'lounge.drawer_hold_until' | translate }}</dt>
+              <dd class="detail-kv-value" [attr.title]="detail.deletionHoldUntil ?? null">
+                {{ detail.deletionHoldUntil | tzDate:'—':'short':selectedTz() }}
+              </dd>
+            </div>
+          </dl>
         </div>
       }
 
@@ -212,8 +275,8 @@
                 </div>
                 <strong class="lot-turns">{{ lot.remainingTurns }} / {{ lot.initialTurns }}</strong>
               </div>
-              <div class="lot-expiry">
-                {{ 'lounge.lot_expires_at' | translate }}: {{ formatDate(lot.expiresAt) }}
+              <div class="lot-expiry" [attr.title]="lot.expiresAt">
+                {{ 'lounge.lot_expires_at' | translate }}: {{ lot.expiresAt | tzDate:'—':'short':selectedTz() }}
               </div>
             </div>
           }
@@ -236,8 +299,8 @@
                 </div>
                 <span class="lot-turns muted">{{ lot.remainingTurns }} / {{ lot.initialTurns }}</span>
               </div>
-              <div class="lot-expiry">
-                {{ 'lounge.lot_expires_at' | translate }}: {{ formatDate(lot.expiresAt) }}
+              <div class="lot-expiry" [attr.title]="lot.expiresAt">
+                {{ 'lounge.lot_expires_at' | translate }}: {{ lot.expiresAt | tzDate:'—':'short':selectedTz() }}
               </div>
             </div>
           }

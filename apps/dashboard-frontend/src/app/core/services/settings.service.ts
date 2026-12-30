@@ -2,6 +2,7 @@ import { Injectable, signal, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { SystemSettings } from '@rebecca/types';
 import { environment } from '../../../environments/environment';
+import { formatDateInTimeZone, type DateFormatVariant } from '../utils/date-format.utils';
 import { FrontendLoggerService } from './frontend-logger.service';
 
 /**
@@ -15,6 +16,7 @@ import { FrontendLoggerService } from './frontend-logger.service';
 export class SettingsService {
   private http = inject(HttpClient);
   private readonly logger = inject(FrontendLoggerService);
+  private readonly warnedInvalidTimeZones = new Set<string>();
   private baseUrl = environment.apiUrl;
 
   private readonly LANG_KEY = 'rebecca_lang';
@@ -112,42 +114,37 @@ export class SettingsService {
   }
 
   /**
-   * Helper to format an ISO date string according to the selected timezone in uniform `YYYY/MM/DD HH:mm:ss` format.
-   * 
-   * @param dateInput - The date input string or Date object.
-   * @returns A formatted date string in `YYYY/MM/DD HH:mm:ss`.
+   * Formats an ISO date string or `Date` in the active (or overridden) IANA timezone using
+   * cached `Intl.DateTimeFormat` instances (`hourCycle: 'h23'`).
+   *
+   * - `'full'` (default): `YYYY/MM/DD HH:mm:ss`
+   * - `'short'`: `YYYY-MM-DD HH:mm`
    */
-  formatDate(dateInput: string | Date | undefined): string {
-    if (!dateInput) return 'N/A';
+  formatDate(
+    dateInput: string | Date | undefined,
+    variant: DateFormatVariant = 'full',
+    timeZoneOverride?: string,
+  ): string {
+    if (dateInput === undefined) return 'N/A';
     if (typeof dateInput === 'string') {
+      if (dateInput.length === 0) return '';
       const trimmed = dateInput.trim();
       if (trimmed === 'Never' || trimmed === 'N/A' || trimmed === 'System Deploy') {
         return trimmed;
       }
     }
-    try {
-      const date = typeof dateInput === 'string' ? new Date(dateInput) : dateInput;
-      if (isNaN(date.getTime())) return typeof dateInput === 'string' ? dateInput : 'Invalid Date';
-      
-      // Use Intl.DateTimeFormat with the reactive timezone signal
-      const formatter = new Intl.DateTimeFormat('en-US', {
-        timeZone: this.selectedTz(),
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-        hour12: false
-      });
-
-      const parts = formatter.formatToParts(date);
-      const partMap = new Map(parts.map(p => [p.type, p.value]));
-      
-      return `${partMap.get('year')}/${partMap.get('month')}/${partMap.get('day')} ${partMap.get('hour')}:${partMap.get('minute')}:${partMap.get('second')}`;
-    } catch (e) {
-      this.logger.error('SettingsService', 'Error formatting date in timezone', e);
+    const date = typeof dateInput === 'string' ? new Date(dateInput) : dateInput;
+    if (Number.isNaN(date.getTime())) {
       return typeof dateInput === 'string' ? dateInput : 'Invalid Date';
     }
+    const timeZone = timeZoneOverride ?? this.selectedTz();
+    const result = formatDateInTimeZone(date, timeZone, variant);
+    if (result.fellBackToUtc && !this.warnedInvalidTimeZones.has(timeZone)) {
+      this.warnedInvalidTimeZones.add(timeZone);
+      this.logger.warn('SettingsService', 'Invalid timezone; falling back to UTC display', {
+        timeZone,
+      });
+    }
+    return result.formatted;
   }
 }

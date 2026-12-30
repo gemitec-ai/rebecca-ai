@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing';
 import { provideZonelessChangeDetection } from '@angular/core';
 import type {
   LoungeAdminUserDetailDto,
@@ -9,6 +10,7 @@ import {
   type LoungeAdminRepository,
 } from '../../../core/ports/lounge-admin.repository';
 import { CopilotContextService } from '../../../core/services/copilot-context.service';
+import { SettingsService } from '../../../core/services/settings.service';
 import { ToastService } from '../../../shared/services/toast.service';
 import { LoungeAccountsTabComponent } from './lounge-accounts-tab.component';
 
@@ -48,6 +50,8 @@ function makeDetail(overrides: Partial<LoungeAdminUserDetailDto> = {}): LoungeAd
 describe('LoungeAccountsTabComponent', () => {
   let repo: jest.Mocked<LoungeAdminRepository>;
   let toast: { show: jest.Mock };
+  let settings: SettingsService;
+  let httpMock: HttpTestingController;
 
   beforeEach(async () => {
     localStorage.clear();
@@ -71,16 +75,25 @@ describe('LoungeAccountsTabComponent', () => {
     toast = { show: jest.fn() };
 
     await TestBed.configureTestingModule({
-      imports: [LoungeAccountsTabComponent],
+      imports: [LoungeAccountsTabComponent, HttpClientTestingModule],
       providers: [
         provideZonelessChangeDetection(),
         { provide: LOUNGE_ADMIN_REPOSITORY, useValue: repo },
         { provide: ToastService, useValue: toast },
       ],
     }).compileComponents();
+
+    settings = TestBed.inject(SettingsService);
+    httpMock = TestBed.inject(HttpTestingController);
+    for (const req of httpMock.match((r) => r.url.endsWith('/settings') && r.method === 'GET')) {
+      req.flush({ data: { timezone: 'Asia/Tokyo', language: 'ja' } });
+    }
   });
 
   afterEach(() => {
+    for (const req of httpMock.match((r) => r.url.endsWith('/settings'))) {
+      req.flush({ success: true });
+    }
     localStorage.clear();
     jest.useRealTimers();
   });
@@ -309,6 +322,10 @@ describe('LoungeAccountsTabComponent', () => {
     expect(rows[0].querySelector('.ticket-badge')).not.toBeNull();
     expect(rows[1].querySelector('.ticket-badge')).toBeNull();
 
+    const lastLoginSpan = rows[0].querySelector('.last-login-cell span');
+    expect(lastLoginSpan?.textContent?.trim()).toBe('2026-12-26 09:00');
+    expect(lastLoginSpan?.getAttribute('title')).toBe('2026-12-26T00:00:00.000Z');
+
     comp.selectedUser.set(
       makeDetail({
         status: 'SUSPENDED',
@@ -364,10 +381,31 @@ describe('LoungeAccountsTabComponent', () => {
     );
     comp.isDrawerOpen.set(true);
     fixture.detectChanges();
+    const getKvPairs = () =>
+      Array.from(root.querySelectorAll('.detail-kv-row')).map((row) => ({
+        label: row.querySelector('dt')?.textContent?.trim() ?? '',
+        value: row.querySelector('dd')?.textContent?.replace(/\s+/g, ' ').trim() ?? '',
+        title: row.querySelector('dd')?.getAttribute('title'),
+      }));
+
+    const jstPairs = getKvPairs();
+    expect(jstPairs).toContainEqual({
+      label: '期間末で解約予定',
+      value: 'あり',
+      title: null,
+    });
+    expect(jstPairs).toContainEqual({
+      label: '現在期間満了',
+      value: '2099-03-15 21:00',
+      title: '2099-03-15T12:00:00.000Z',
+    });
+    expect(jstPairs).toContainEqual({
+      label: 'ギャラリー',
+      value: '4',
+      title: null,
+    });
     const drawerText = root.querySelector('.drawer-content')?.textContent ?? '';
-    expect(drawerText).toContain('2099-03-15 12:00');
     expect(drawerText).toContain('解約予定');
-    expect(drawerText).toContain('あり');
     expect(drawerText).toContain('法令・コンプライアンス調査');
     expect(drawerText).toContain('Stripe チャージバック');
     expect(drawerText).toContain('チャージチケット（100回）');
@@ -375,9 +413,49 @@ describe('LoungeAccountsTabComponent', () => {
     expect(drawerText).toContain('初回ボーナス（20回）');
     expect(drawerText).toContain('39 / 100');
     expect(drawerText).toContain('0 / 50');
-    expect(drawerText).toContain('有効期限: 2027-01-30 14:42');
+    expect(drawerText).toContain('有効期限: 2027-01-30 23:42');
     expect(drawerText).not.toContain('CHARGE_TICKET_100');
     expect(drawerText).not.toContain('COMPLIANCE_INVESTIGATION');
+    expect(root.querySelector('.lot-expiry')?.getAttribute('title')).toBe(
+      '2027-01-30T14:42:00.000Z',
+    );
+    expect(root.querySelectorAll('.turns-chip')).toHaveLength(2);
+    expect(root.querySelector('.plan-tier-badge')?.getAttribute('data-tier')).toBe('STANDARD');
+    expect(root.querySelector('.sub-status-badge')?.getAttribute('data-sub-status')).toBe('CANCELING');
+    expect(root.querySelector('.cancel-flag-badge')?.getAttribute('data-canceling')).toBe('true');
+
+    // Timezone reactivity via pure TzDatePipe + SettingsService.selectedTz signal.
+    settings.selectedTz.set('UTC');
+    fixture.detectChanges();
+    expect(rows[0].querySelector('.last-login-cell span')?.textContent?.trim()).toBe(
+      '2026-12-26 00:00',
+    );
+    expect(rows[0].querySelector('.last-login-cell span')?.getAttribute('title')).toBe(
+      '2026-12-26T00:00:00.000Z',
+    );
+    const utcPairs = getKvPairs();
+    expect(utcPairs).toContainEqual({
+      label: '現在期間満了',
+      value: '2099-03-15 12:00',
+      title: '2099-03-15T12:00:00.000Z',
+    });
+    expect(root.querySelector('.drawer-content')?.textContent ?? '').toContain(
+      '有効期限: 2027-01-30 14:42',
+    );
+
+    // FREE / NONE omits subscription-only cancellation & period-end rows cleanly.
+    comp.selectedUser.set(
+      makeDetail({
+        tier: 'FREE',
+        subscriptionStatus: 'NONE',
+        cancelAtPeriodEnd: false,
+        currentPeriodEnd: null,
+      }),
+    );
+    fixture.detectChanges();
+    const noneLabels = getKvPairs().map((p) => p.label);
+    expect(noneLabels).not.toContain('期間末で解約予定');
+    expect(noneLabels).not.toContain('現在期間満了');
     expect(comp.suspensionCategoryOptions().map((opt) => opt.value)).toEqual([
       'TOS_VIOLATION',
       'DISPUTE_HOLD',

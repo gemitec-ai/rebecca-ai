@@ -640,7 +640,6 @@ Document ID = Firebase Auth `uid`. Unique index invariant: `xUserId` is 1:1 (dup
 | `suspensionSource` | `'ADMIN' \| 'STRIPE_DISPUTE' \| undefined` | Server-only originator of the suspension. |
 | `suspensionReason` | `string \| undefined` | Server-only internal operational note (`<= 300 chars`, zero PII/chat excerpts). |
 | `deletionHoldUntil` | `Timestamp \| undefined` | Server-only optional bounded hold deadline (`+90 days` for dispute/compliance holds). |
-| `unlockedGalleryCount` | `number \| undefined` | Denormalized count of unlocked `lounge_gallery` items maintained atomically on unlock (with `.count()` fallback on legacy docs). |
 | `language` | `LoungeLanguage` | Selected UI & AI reply language (`ja \| en \| de \| pt \| es \| zh-HK \| vi \| th`). |
 | `timezone` | `string` | User's IANA timezone identifier (e.g. `Asia/Tokyo`) for day/night time-of-day awareness and local midnight quota resets. |
 | `onboardingCompleted` | `boolean` | `false` on X sign-up until the user confirms Language & Timezone on `ONBOARDING` (`true`). Resumes onboarding automatically on re-entry if incomplete. |
@@ -672,7 +671,7 @@ Document ID = Firebase Auth `uid`. Single-field default index on `stripeCustomer
 | `lastDailyResetAt` | `Timestamp` (ISO 8601) | Timestamp of last daily quota reset. |
 | `lastQuotaResetTimezone` | `string` | IANA timezone active during `lastDailyResetAt` (used to clamp timezone switches to >= 24h without drift). |
 | `nextDailyResetAt` | `Timestamp` (ISO 8601) | Monotonic next local-midnight reset anchor. |
-| `currentPeriodEnd` | `Timestamp` (ISO 8601) | Stripe period end sourced from `subscription.items.data[0].current_period_end`. |
+| `currentPeriodEnd` | `Timestamp \| null` (ISO 8601) | Stripe period end sourced from `subscription.items.data[0].current_period_end`, or `null` for never-subscribed (`NONE`) accounts. |
 | `trialTicketUsed` | `boolean` | Cached eligibility flag for the one-time trial ticket. |
 | `cancelAtPeriodEnd` | `boolean` | True when subscription cancels at `currentPeriodEnd` (`CANCELING`). |
 | `stripeCustomerId` | `string \| undefined` | Server-only pre-created Stripe Customer ID (`cus_...`). |

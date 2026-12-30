@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing';
 import { provideZonelessChangeDetection } from '@angular/core';
 import type { LoungeAdminAnnouncementItemDto } from '@rebecca/types';
 import {
@@ -7,9 +8,9 @@ import {
   type LoungeAdminErrorCode,
   type LoungeAdminRepository,
 } from '../../../core/ports/lounge-admin.repository';
+import { SettingsService } from '../../../core/services/settings.service';
 import { TranslationService } from '../../../core/services/translation.service';
 import { ToastService } from '../../../shared/services/toast.service';
-import { formatLoungeAdminDate } from '../lounge-admin.helpers';
 import { LoungeAnnouncementsTabComponent } from './lounge-announcements-tab.component';
 
 function makeAnn(
@@ -41,8 +42,11 @@ function makeAnn(
 describe('LoungeAnnouncementsTabComponent', () => {
   let repo: jest.Mocked<LoungeAdminRepository>;
   let toast: { show: jest.Mock };
+  let settings: SettingsService;
+  let httpMock: HttpTestingController;
 
   beforeEach(async () => {
+    localStorage.clear();
     repo = {
       listUsers: jest.fn(),
       getUserDetail: jest.fn(),
@@ -66,13 +70,26 @@ describe('LoungeAnnouncementsTabComponent', () => {
     toast = { show: jest.fn() };
 
     await TestBed.configureTestingModule({
-      imports: [LoungeAnnouncementsTabComponent],
+      imports: [LoungeAnnouncementsTabComponent, HttpClientTestingModule],
       providers: [
         provideZonelessChangeDetection(),
         { provide: LOUNGE_ADMIN_REPOSITORY, useValue: repo },
         { provide: ToastService, useValue: toast },
       ],
     }).compileComponents();
+
+    settings = TestBed.inject(SettingsService);
+    httpMock = TestBed.inject(HttpTestingController);
+    for (const req of httpMock.match((r) => r.url.endsWith('/settings') && r.method === 'GET')) {
+      req.flush({ data: { timezone: 'Asia/Tokyo', language: 'ja' } });
+    }
+  });
+
+  afterEach(() => {
+    for (const req of httpMock.match((r) => r.url.endsWith('/settings'))) {
+      req.flush({ success: true });
+    }
+    localStorage.clear();
   });
 
   it('manages 8-language CRUD, AI batch translation, overwrite modal, stale-response guard, and delete modal', async () => {
@@ -288,9 +305,6 @@ describe('LoungeAnnouncementsTabComponent', () => {
     const expectedDisplayTitle =
       existing.translations[i18n.currentLang()]?.title ?? existing.translations[existing.sourceLocale]?.title;
     expect(comp.getAnnouncementDisplayTitle(existing)).toBe(expectedDisplayTitle);
-    expect(formatLoungeAdminDate(null)).toBe('—');
-    expect(formatLoungeAdminDate('not-a-date')).toBe('not-a-date');
-    expect(formatLoungeAdminDate('2026-12-27T05:30:00.000Z')).toBe('2026-12-27 05:30');
   });
 
   it('renders WAI-ARIA tabs, markdown preview class, and responsive data-labels', async () => {
@@ -342,5 +356,10 @@ describe('LoungeAnnouncementsTabComponent', () => {
     expect(annCells[2].querySelector('.status-badge')?.getAttribute('data-audience')).toBe(
       'EXISTING_ONLY',
     );
+    expect(annCells[4].textContent?.trim()).toBe('2026-12-20 09:00');
+    expect(annCells[4].getAttribute('title')).toBe('2026-12-20T00:00:00.000Z');
+    settings.selectedTz.set('UTC');
+    fixture.detectChanges();
+    expect(annCells[4].textContent?.trim()).toBe('2026-12-20 00:00');
   });
 });

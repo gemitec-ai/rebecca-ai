@@ -4,7 +4,10 @@ import {
   loungeAnnouncementConverter,
   loungeAnnouncementReadConverter,
 } from '../../src/converters/lounge/loungeAnnouncement.converters';
-import { loungeUserConverter } from '../../src/converters/lounge/loungeAccount.converters';
+import {
+  loungeSubscriptionConverter,
+  loungeUserConverter,
+} from '../../src/converters/lounge/loungeAccount.converters';
 import { loungeTrialGrantConverter } from '../../src/converters/lounge/loungeBilling.converters';
 import {
   LOUNGE_ANNOUNCEMENT_CONTENT_MAX_LENGTH,
@@ -15,6 +18,7 @@ import {
 import type {
   LoungeAnnouncementDoc,
   LoungeAnnouncementReadDoc,
+  LoungeSubscriptionDoc,
   LoungeTrialGrantDoc,
   LoungeUserDoc,
 } from '../../src/schema';
@@ -27,7 +31,7 @@ function makeSnap(id: string, data: Record<string, unknown>): QueryDocumentSnaps
 }
 
 describe('@rebecca/db Lounge #611 & #612 converters', () => {
-  it('round-trips suspension metadata and unlockedGalleryCount in loungeUserConverter', () => {
+  it('round-trips suspension metadata in loungeUserConverter and ignores retired unlockedGalleryCount', () => {
     const user: LoungeUserDoc = {
       uid: 'user_001',
       xUserId: '100001',
@@ -52,7 +56,6 @@ describe('@rebecca/db Lounge #611 & #612 converters', () => {
       suspensionSource: 'STRIPE_DISPUTE',
       suspensionReason: 'Chargeback hold',
       deletionHoldUntil: '2027-03-27T00:00:00.000Z',
-      unlockedGalleryCount: 5,
       createdAt: '2026-01-01T00:00:00.000Z',
       updatedAt: '2026-12-27T00:00:00.000Z',
       lastLoginAt: '2026-12-26T00:00:00.000Z',
@@ -62,15 +65,55 @@ describe('@rebecca/db Lounge #611 & #612 converters', () => {
     expect(serialized['suspensionCategory']).toBe('DISPUTE_HOLD');
     expect(serialized['suspensionSource']).toBe('STRIPE_DISPUTE');
     expect(serialized['suspensionReason']).toBe('Chargeback hold');
-    expect(serialized['unlockedGalleryCount']).toBe(5);
+    expect('unlockedGalleryCount' in serialized).toBe(false);
     expect(serialized['suspendedAt']).toBeInstanceOf(Timestamp);
     expect(serialized['deletionHoldUntil']).toBeInstanceOf(Timestamp);
 
-    const parsed = loungeUserConverter.fromFirestore(makeSnap('user_001', serialized));
+    const parsed = loungeUserConverter.fromFirestore(
+      makeSnap('user_001', { ...serialized, unlockedGalleryCount: 42 }),
+    );
     expect(parsed.suspensionCategory).toBe('DISPUTE_HOLD');
     expect(parsed.suspensionSource).toBe('STRIPE_DISPUTE');
     expect(parsed.suspensionReason).toBe('Chargeback hold');
-    expect(parsed.unlockedGalleryCount).toBe(5);
+    expect('unlockedGalleryCount' in parsed).toBe(false);
+  });
+
+  it('round-trips nullable currentPeriodEnd for NONE subscriptions while reading legacy Timestamps', () => {
+    const noneSub: LoungeSubscriptionDoc = {
+      uid: 'user_none_1',
+      tier: 'FREE',
+      status: 'NONE',
+      dailyTurnQuota: 3,
+      dailyRemainingTurns: 3,
+      purchasedRemainingTurns: 0,
+      remainingChatTurns: 3,
+      earliestLotExpiresAt: null,
+      lastDailyResetAt: '2026-12-27T00:00:00.000Z',
+      lastQuotaResetTimezone: 'Asia/Tokyo',
+      nextDailyResetAt: '2026-12-28T00:00:00.000Z',
+      currentPeriodEnd: null,
+      trialTicketUsed: false,
+      cancelAtPeriodEnd: false,
+      todaysConsumedDailyTurns: 0,
+      updatedAt: '2026-12-27T00:00:00.000Z',
+    };
+    const serializedNull = loungeSubscriptionConverter.toFirestore(noneSub);
+    expect(serializedNull['currentPeriodEnd']).toBeNull();
+    expect(
+      loungeSubscriptionConverter.fromFirestore(makeSnap('user_none_1', serializedNull)),
+    ).toEqual(noneSub);
+
+    const legacyTs = Timestamp.fromDate(new Date('2026-12-27T00:00:00.000Z'));
+    const parsedLegacy = loungeSubscriptionConverter.fromFirestore(
+      makeSnap('user_legacy_none', { ...serializedNull, currentPeriodEnd: legacyTs }),
+    );
+    expect(parsedLegacy.currentPeriodEnd).toBe('2026-12-27T00:00:00.000Z');
+
+    expect(() =>
+      loungeSubscriptionConverter.fromFirestore(
+        makeSnap('user_bad_period', { ...serializedNull, currentPeriodEnd: 'not-a-date' }),
+      ),
+    ).toThrow(/Invalid or missing datetime field "currentPeriodEnd"/);
   });
 
   it('supports SUSPENDED_BLOCKED riskStatus in loungeTrialGrantConverter', () => {

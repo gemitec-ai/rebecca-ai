@@ -609,6 +609,7 @@ export const DASHBOARD_TRANSLATIONS_JA: Readonly<Record<string, string>> = {
     'lounge.pagination_users': '件のアカウント',
     'lounge.pagination_announcements': '件のお知らせ',
     'lounge.btn_cancel': 'キャンセル',
+    'lounge.detail_plan_tier': 'プラン',
     'lounge.detail_cancel_at_end': '期間末で解約予定',
     'lounge.detail_current_period_end': '現在期間満了',
     'lounge.badge_tickets_held': 'チケット保有',

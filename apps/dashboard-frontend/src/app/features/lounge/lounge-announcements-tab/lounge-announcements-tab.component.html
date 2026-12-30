@@ -276,8 +276,8 @@
                   }
                 </div>
               </td>
-              <td [attr.data-label]="'lounge.ann_col_published' | translate">
-                {{ formatDate(item.publishedAt) }}
+              <td [attr.data-label]="'lounge.ann_col_published' | translate" [attr.title]="item.publishedAt">
+                {{ item.publishedAt | tzDate:'—':'short':selectedTz() }}
               </td>
               <td [attr.data-label]="'lounge.ann_col_actions' | translate">
                 <div class="row-actions">
