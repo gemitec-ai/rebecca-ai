@@ -31,7 +31,6 @@ export const LOUNGE_COPY_ES: LoungeLocaleCopy = {
   consentLabel: 'He leído todos los avisos (carácter de IA, uso de Gemini/EE. UU., sin PII, memoria aislada y borrado) y acepto los Términos de Servicio y la Política de Privacidad',
   signUpCta: 'Aceptar y registrarse con X',
   loginCalloutTitle: 'Inicia sesión con tu cuenta X',
-  loginCalloutBody: 'Recupera tus conversaciones privadas, tu Galería y los turnos restantes de hoy.',
   loginCta: 'Entrar con cuenta X',
   scrollRequiredError: 'Desplázate hasta el final del aviso y marca todas las casillas obligatorias.',
   disclaimerVersionLabel: 'Versión de Términos',

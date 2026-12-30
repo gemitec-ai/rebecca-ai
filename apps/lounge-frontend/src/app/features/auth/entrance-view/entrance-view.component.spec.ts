@@ -56,6 +56,19 @@ describe('EntranceViewComponent', () => {
     expect(document.activeElement).toBe(loginTab);
   });
 
+  it('renders a concise login callout with heading and CTA only and omits removed body copy', () => {
+    const root = fixture.nativeElement as HTMLElement;
+    const callout = queryRequired<HTMLElement>(fixture, '.login-callout');
+    expect(callout.querySelector('.login-callout-body')).toBeNull();
+    expect(queryRequired<HTMLElement>(fixture, '.login-callout-title').textContent?.trim()).toBe(
+      LOUNGE_COPY_JA.loginCalloutTitle,
+    );
+    expect(queryRequired<HTMLButtonElement>(fixture, '#btn-x-login').textContent?.trim()).toBe(
+      LOUNGE_COPY_JA.loginCta,
+    );
+    expect(root.querySelector('.login-panel-body')?.textContent ?? '').not.toContain('復元');
+  });
+
   it('renders 6 disclaimer clauses, 3 safe legal links, and omits native select or forbidden UI text', async () => {
     queryRequired<HTMLButtonElement>(fixture, '#btn-switch-to-signup').click();
     await fixture.whenStable();

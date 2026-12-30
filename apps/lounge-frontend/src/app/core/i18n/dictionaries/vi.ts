@@ -31,7 +31,6 @@ export const LOUNGE_COPY_VI: LoungeLocaleCopy = {
   consentLabel: 'Tôi đã đọc hết các điều khoản miễn trừ (bản chất AI, Gemini/Hoa Kỳ, không gửi PII, tách biệt bộ nhớ & xóa dữ liệu) và đồng ý Điều khoản Dịch vụ cùng Chính sách Bảo mật',
   signUpCta: 'Đồng ý & Đăng ký với X',
   loginCalloutTitle: 'Đăng nhập bằng tài khoản X đã liên kết',
-  loginCalloutBody: 'Khôi phục lịch sử phiên riêng, Bộ sưu tập tranh và số lượt chat còn lại.',
   loginCta: 'Đăng nhập bằng X',
   scrollRequiredError: 'Vui lòng cuộn hết điều khoản và tích đủ các ô xác nhận bắt buộc.',
   disclaimerVersionLabel: 'Phiên bản điều khoản',

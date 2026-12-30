@@ -31,7 +31,6 @@ export const LOUNGE_COPY_DE: LoungeLocaleCopy = {
   consentLabel: 'Ich habe alle Hinweise (KI-Natur, Gemini-Training/US-Verarbeitung, keine PII, Speichertrennung & Löschung) bis zum Ende gelesen und stimme Nutzungsbedingungen & Datenschutz zu',
   signUpCta: 'Zustimmen & mit X registrieren',
   loginCalloutTitle: 'Mit verknüpftem X-Konto anmelden',
-  loginCalloutBody: 'Stelle deinen fortlaufenden Chat, deine Galerie und verbleibende Nachrichten wieder her.',
   loginCta: 'Mit X-Konto anmelden',
   scrollRequiredError: 'Bitte scrolle bis zum Ende des Hinweises und hake beide Pflichtfelder an.',
   disclaimerVersionLabel: 'Hinweisversion',

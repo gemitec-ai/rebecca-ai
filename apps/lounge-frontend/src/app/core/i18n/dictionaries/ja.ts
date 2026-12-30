@@ -31,7 +31,6 @@ export const LOUNGE_COPY_JA: LoungeLocaleCopy = {
   consentLabel: '上記の免責事項（AIの性質・Gemini学習利用と米国越境処理・個人情報入力禁止・記憶の分離と退会時消去等）および利用規約・プライバシーポリシーを最後まで読み、同意します',
   signUpCta: 'Xアカウントで同意して新規登録',
   loginCalloutTitle: 'Xアカウントでラウンジにサインイン',
-  loginCalloutBody: '連携済みのXアカウントでログインし、これまでの会話セッションやギャラリー、残り利用回数を復元します。',
   loginCta: 'Xアカウントでログイン',
   scrollRequiredError: '免責事項を最後までスクロールして同意・確認チェックを行ってください。',
   disclaimerVersionLabel: '規約バージョン',

@@ -31,7 +31,6 @@ export const LOUNGE_COPY_EN: LoungeLocaleCopy = {
   consentLabel: 'I have read all disclaimer clauses (AI nature, Gemini training/US processing, zero-PII, memory isolation & deletion) and agree to the Terms of Service and Privacy Policy',
   signUpCta: 'Agree & Sign Up with X',
   loginCalloutTitle: 'Sign in with your linked X account',
-  loginCalloutBody: 'Reconnect with your linked X account to restore your ongoing conversation, collected Gallery artwork, and remaining daily turns.',
   loginCta: 'Sign In with X Account',
   scrollRequiredError: 'Please scroll to the bottom of the disclaimer and accept all required confirmations.',
   disclaimerVersionLabel: 'Terms Version',
