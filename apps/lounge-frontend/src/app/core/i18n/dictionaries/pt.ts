@@ -31,7 +31,6 @@ export const LOUNGE_COPY_PT: LoungeLocaleCopy = {
   consentLabel: 'Li todos os avisos (natureza de IA, Gemini/EUA, zero PII, memória isolada e exclusão) e concordo com os Termos de Serviço e Política de Privacidade',
   signUpCta: 'Concordar e Cadastrar com X',
   loginCalloutTitle: 'Entrar com conta X vinculada',
-  loginCalloutBody: 'Recupere sua conversa contínua, sua Galeria e turnos disponíveis.',
   loginCta: 'Entrar com conta X',
   scrollRequiredError: 'Role os termos até o final e marque todas as caixas obrigatórias.',
   disclaimerVersionLabel: 'Versão dos Termos',
