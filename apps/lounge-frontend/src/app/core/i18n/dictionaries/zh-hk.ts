@@ -31,7 +31,6 @@ export const LOUNGE_COPY_ZH_HK: LoungeLocaleCopy = {
   consentLabel: '我已完整閱讀以上免責聲明（AI 性質、Gemini 訓練及美國處理、禁輸 PII、記憶隔離與註銷刪除等）並同意使用條款及私隱政策',
   signUpCta: '同意並以 X 帳號註冊',
   loginCalloutTitle: '使用已連結嘅 X 帳號登入',
-  loginCalloutBody: '恢復你嘅私人對話、已收集畫廊插圖以及今日剩餘對話次數。',
   loginCta: '以 X 帳號登入',
   scrollRequiredError: '請先將條款捲動至最底並剔選所有必填同意方塊。',
   disclaimerVersionLabel: '條款版本',

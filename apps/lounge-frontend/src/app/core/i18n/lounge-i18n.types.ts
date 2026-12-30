@@ -31,7 +31,6 @@ export interface LoungeLocaleCopy {
   readonly consentLabel: string;
   readonly signUpCta: string;
   readonly loginCalloutTitle: string;
-  readonly loginCalloutBody: string;
   readonly loginCta: string;
   readonly scrollRequiredError: string;
   readonly disclaimerVersionLabel: string;

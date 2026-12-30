@@ -98,6 +98,9 @@ describe('lounge-locale.utils', () => {
       for (const value of Object.values(dict)) {
         expect(value.trim().length).toBeGreaterThan(0);
       }
+      expect('loginCalloutBody' in dict).toBe(false);
+      expect(dict.loginCalloutTitle.trim().length).toBeGreaterThan(0);
+      expect(dict.loginCta.trim().length).toBeGreaterThan(0);
       expect(dict.billingStandardDesc).toMatch(/50/);
       expect(dict.subExpiringSoonWarning).toContain('{name}');
       expect(dict.clause2Body).toContain('X Corp.');
