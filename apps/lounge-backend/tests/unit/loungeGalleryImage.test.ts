@@ -714,5 +714,112 @@ describe('Authenticated BFF Gallery Illustration Streaming & Fail-Fast Isolation
         code: 'AUTH_SERVICE_UNAVAILABLE',
       });
     });
+
+    it('deduplicates concurrent cache misses for the same asset via single-flight', async () => {
+      const { originalJpeg } = setupGalleryApp();
+      let releaseRead!: () => void;
+      const readGate = new Promise<void>((resolve) => {
+        releaseRead = resolve;
+      });
+      let markReadStarted!: () => void;
+      const readStarted = new Promise<void>((resolve) => {
+        markReadStarted = resolve;
+      });
+      const readOriginalObject = jest.fn(async () => {
+        markReadStarted();
+        await readGate;
+        return { buffer: originalJpeg, contentType: 'image/jpeg' as const };
+      });
+      const useCase = new LoungeGalleryUseCase(
+        {
+          findUnlockedGalleryItem: async (_uid: string, assetId: string) => ({
+            id: `uid_owner_${assetId}`,
+            uid: 'uid_owner',
+            assetId,
+            unlocked: true,
+          }),
+          findReadyBotImageUrl: async (assetId: string) =>
+            `gs://demo-bot-images-bucket/images/${assetId}`,
+        } as unknown as LoungeGalleryRepository,
+        { async findUserByUid() { return makeActiveUser('uid_owner'); } } as never,
+        { phase2EeaEnabled: false, allowDefaultGeoFallback: true },
+        { readPreCachedThumbnail: async () => null, readOriginalObject },
+        new BotImageThumbnailMemoryCache(),
+        { allowedBucketName: 'demo-bot-images-bucket' },
+      );
+
+      const p1 = useCase.getGalleryImage('uid_owner', 'img_singleflight_01', 'thumbnail');
+      const p2 = useCase.getGalleryImage('uid_owner', 'img_singleflight_01', 'thumbnail');
+      const p3 = useCase.getGalleryImage('uid_owner', 'img_singleflight_01', 'thumbnail');
+
+      await readStarted;
+      releaseRead();
+
+      const [r1, r2, r3] = await Promise.all([p1, p2, p3]);
+      expect(readOriginalObject).toHaveBeenCalledTimes(1);
+      expect(r1.mimeType).toBe('image/webp');
+      expect(r2.buffer).toEqual(r1.buffer);
+      expect(r3.buffer).toEqual(r1.buffer);
+    });
+
+    it('serializes distinct cache misses to max concurrency 1 and releases lock on error', async () => {
+      const { originalJpeg } = setupGalleryApp();
+      let active = 0;
+      let maxObservedConcurrency = 0;
+      const events: string[] = [];
+
+      const readOriginalObject = jest.fn(async (objectPath: string) => {
+        active += 1;
+        maxObservedConcurrency = Math.max(maxObservedConcurrency, active);
+        events.push(`start:${objectPath}`);
+        await new Promise((resolve) => setTimeout(resolve, 15));
+        events.push(`end:${objectPath}`);
+        active -= 1;
+        if (objectPath.endsWith('asset_fail')) {
+          throw new Error('simulated GCS read failure');
+        }
+        return { buffer: originalJpeg, contentType: 'image/jpeg' as const };
+      });
+
+      const useCase = new LoungeGalleryUseCase(
+        {
+          findUnlockedGalleryItem: async (_uid: string, assetId: string) => ({
+            id: `uid_owner_${assetId}`,
+            uid: 'uid_owner',
+            assetId,
+            unlocked: true,
+          }),
+          findReadyBotImageUrl: async (assetId: string) =>
+            `gs://demo-bot-images-bucket/images/${assetId}`,
+        } as unknown as LoungeGalleryRepository,
+        { async findUserByUid() { return makeActiveUser('uid_owner'); } } as never,
+        { phase2EeaEnabled: false, allowDefaultGeoFallback: true },
+        { readPreCachedThumbnail: async () => null, readOriginalObject },
+        new BotImageThumbnailMemoryCache(),
+        { allowedBucketName: 'demo-bot-images-bucket' },
+      );
+
+      const failCall = useCase.getGalleryImage('uid_owner', 'asset_fail', 'thumbnail');
+      const coalescedFailCall = useCase.getGalleryImage('uid_owner', 'asset_fail', 'thumbnail');
+      const queuedOkCall = useCase.getGalleryImage('uid_owner', 'asset_ok', 'thumbnail');
+
+      await expect(failCall).rejects.toThrow('simulated GCS read failure');
+      await expect(coalescedFailCall).rejects.toThrow('simulated GCS read failure');
+      const okRes = await queuedOkCall;
+
+      expect(maxObservedConcurrency).toBe(1);
+      expect(events).toEqual([
+        'start:images/asset_fail',
+        'end:images/asset_fail',
+        'start:images/asset_ok',
+        'end:images/asset_ok',
+      ]);
+      expect(okRes.mimeType).toBe('image/webp');
+
+      // Single-flight entry must have been cleared after rejection so a retry executes cleanly.
+      const retryCall = useCase.getGalleryImage('uid_owner', 'asset_fail', 'thumbnail');
+      await expect(retryCall).rejects.toThrow('simulated GCS read failure');
+      expect(readOriginalObject).toHaveBeenCalledTimes(3);
+    });
   });
 });

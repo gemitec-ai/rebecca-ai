@@ -13,7 +13,10 @@ import {
   LoungeAttachmentMemoryCache,
 } from '../../src/features/attachments/adapters/gcsLoungeAttachmentStorage.adapter';
 import {
+  BOT_CATALOG_MAX_PIXELS,
+  BOT_CATALOG_MAX_PIXEL_EDGE,
   extractJpegExifOrientation,
+  generateBotImageThumbnailWebp,
   validateAndConvertUserAttachmentToWebp,
 } from '../../src/utils/loungeImage.utils';
 import {
@@ -170,9 +173,52 @@ describe('Private Lounge Attachment Image Processing & Storage Isolation', () =>
         payload: makeFakeJpegSofHeader(100, 6001),
         code: LOUNGE_ERROR_CODE_ATTACHMENT_DIMENSIONS_EXCEEDED,
       },
+      {
+        label: 'PNG user attachment at Bot catalog dimensions (4224x7552 > 6000px)',
+        payload: makeFakePngHeader(4224, 7552),
+        code: LOUNGE_ERROR_CODE_ATTACHMENT_DIMENSIONS_EXCEEDED,
+      },
     ])('rejects $label with $code', ({ payload, code }) => {
       expect(() => validateAndConvertUserAttachmentToWebp(payload)).toThrow(
         expect.objectContaining({ code }),
+      );
+    });
+
+    it('decouples trusted Bot catalog limits from strict user attachment bounds', () => {
+      expect(BOT_CATALOG_MAX_PIXEL_EDGE).toBe(10_000);
+      expect(BOT_CATALOG_MAX_PIXELS).toBe(64_000_000);
+
+      // Untrusted user attachment still rejects >6000px portrait images.
+      const tallBotPng = makeSolidImageBuffer(200, 6100, 'png');
+      expect(() => validateAndConvertUserAttachmentToWebp(tallBotPng)).toThrow(
+        expect.objectContaining({ code: LOUNGE_ERROR_CODE_ATTACHMENT_DIMENSIONS_EXCEEDED }),
+      );
+
+      // Trusted Bot catalog accepts >6000px portrait images up to 10000px / 64MP and downscales <=400px.
+      const botThumb = generateBotImageThumbnailWebp(tallBotPng, 400);
+      expect(botThumb.subarray(8, 12).toString('ascii')).toBe('WEBP');
+      const webpInfo = validateAndConvertUserAttachmentToWebp(botThumb);
+      expect(Math.max(webpInfo.width, webpInfo.height)).toBe(400);
+      expect(webpInfo.width).toBe(13);
+      expect(webpInfo.height).toBe(400);
+
+      // 4224x7552 passes Bot catalog pre-decode limit check across PNG/WebP/JPEG (fails only at decode for header-only stubs).
+      for (const stub of [
+        makeFakePngHeader(4224, 7552),
+        makeFakeWebpVp8xHeader(4224, 7552),
+        makeFakeJpegSofHeader(4224, 7552),
+      ]) {
+        expect(() => generateBotImageThumbnailWebp(stub, 400)).toThrow(
+          expect.objectContaining({ code: LOUNGE_ERROR_CODE_ATTACHMENT_CORRUPT }),
+        );
+      }
+
+      // Bot catalog still rejects decompression bombs beyond 10000px edge or 64MP.
+      expect(() => generateBotImageThumbnailWebp(makeFakePngHeader(10_001, 100), 400)).toThrow(
+        expect.objectContaining({ code: LOUNGE_ERROR_CODE_ATTACHMENT_DIMENSIONS_EXCEEDED }),
+      );
+      expect(() => generateBotImageThumbnailWebp(makeFakePngHeader(8100, 8100), 400)).toThrow(
+        expect.objectContaining({ code: LOUNGE_ERROR_CODE_ATTACHMENT_DIMENSIONS_EXCEEDED }),
       );
     });
   });
