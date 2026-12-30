@@ -66,7 +66,8 @@ Security rule: **Never check in credentials or service account keys to version c
   ```
   - **Custom Role for Private Lounge Auth (`rebeccaLoungeAuthOperator`)**:
     Replace project-wide `roles/identityplatform.admin` / `roles/firebase.admin` on `rebecca-lounge-sa` with a custom role granting strictly:
-    `firebaseauth.users.get`, `firebaseauth.users.update`, `firebaseauth.users.delete`, `identitytoolkit.tenants.get`.
+    `firebaseauth.users.get`, `firebaseauth.users.update`, `firebaseauth.users.delete`, `identitytoolkit.tenants.get`, `identitytoolkit.tenants.update`.
+    `identitytoolkit.tenants.update` is required by `AccountManagementService.SetAccountInfo` for Identity Platform multi-tenant `revokeRefreshTokens` and account mutations.
   - **Project-Level Roles (Minimal per Service)**:
     - `rebecca-bot-sa`: `roles/datastore.user`, `roles/cloudtasks.enqueuer`, `roles/logging.logWriter`
     - `rebecca-dashboard-sa`: `roles/datastore.user`, `roles/firebaseauth.viewer`, `roles/logging.logWriter`
