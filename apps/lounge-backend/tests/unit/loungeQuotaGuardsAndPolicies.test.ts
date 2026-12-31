@@ -296,10 +296,14 @@ describe('Private Lounge Quota Guards, Boundary Helpers & Access Policies', () =
       );
     });
 
-    it('maps upstream AI 503 errors to WARNING logs without ERROR alert fatigue', () => {
+    it('maps upstream AI 503 errors to WARNING logs with Retry-After: 3 and exposes header via CORS', async () => {
       const warnSpy = jest.spyOn(loungeLogger, 'warn').mockImplementation(() => undefined);
       const errorSpy = jest.spyOn(loungeLogger, 'error').mockImplementation(() => undefined);
-      const res = { status: jest.fn().mockReturnThis(), json: jest.fn() } as unknown as Response;
+      const res = {
+        status: jest.fn().mockReturnThis(),
+        json: jest.fn(),
+        setHeader: jest.fn(),
+      } as unknown as Response;
 
       handleLoungeControllerError(
         res,
@@ -307,6 +311,7 @@ describe('Private Lounge Quota Guards, Boundary Helpers & Access Policies', () =
         'POST /session/messages',
       );
 
+      expect(res.setHeader).toHaveBeenCalledWith('Retry-After', '3');
       expect(res.status).toHaveBeenCalledWith(503);
       expect(res.json).toHaveBeenCalledWith({
         error: 'AI temporarily overloaded',
@@ -314,6 +319,21 @@ describe('Private Lounge Quota Guards, Boundary Helpers & Access Policies', () =
       });
       expect(warnSpy).toHaveBeenCalledTimes(1);
       expect(errorSpy).not.toHaveBeenCalled();
+
+      const non503Res = {
+        status: jest.fn().mockReturnThis(),
+        json: jest.fn(),
+        setHeader: jest.fn(),
+      } as unknown as Response;
+      handleLoungeControllerError(non503Res, new Error('Unexpected'), 'GET /session');
+      expect(non503Res.setHeader).not.toHaveBeenCalled();
+
+      const fake = buildFakeLoungeAppDeps();
+      const allowedOrigin = fake.deps.allowedOrigins[0] ?? 'http://localhost:4300';
+      const corsRes = await request(createLoungeApp(fake.deps))
+        .get('/api/v1/lounge/health')
+        .set('Origin', allowedOrigin);
+      expect(corsRes.headers['access-control-expose-headers']).toContain('Retry-After');
     });
 
     it('returns 401 when logout controller lacks identity, sanitizes CRLF logs, and masks 502 details', async () => {

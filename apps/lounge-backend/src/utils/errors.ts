@@ -252,6 +252,9 @@ export function handleLoungeControllerError(
       logMeta['code'] = err.code;
     }
     loungeLogger.warn(`Transient upstream AI unavailability in ${safeOperation}`, logMeta, traceHeader);
+    if (err.statusCode === 503) {
+      res.setHeader('Retry-After', '3');
+    }
     res.status(err.statusCode).json(responseBody);
     return;
   }
@@ -289,6 +292,9 @@ export function handleLoungeControllerError(
       },
       traceHeader,
     );
+    if (err.statusCode === 503) {
+      res.setHeader('Retry-After', '3');
+    }
     res.status(err.statusCode).json({
       error: err.statusCode === 503 ? 'Service temporarily unavailable' : 'Internal server error',
       ...(err.code ? { code: err.code } : {}),

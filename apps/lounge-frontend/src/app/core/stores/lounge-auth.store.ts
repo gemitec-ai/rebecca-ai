@@ -68,7 +68,10 @@ export class LoungeAuthStore {
   private readonly shell = inject(LoungeShellStore);
   private readonly accountStore = inject(LoungeAccountOptionsStore);
 
-  public readonly authMode = signal<LoungeAuthMode>('LOGIN');
+  public readonly authMode = signal<LoungeAuthMode>(
+    this.authService.getDefaultAuthMode(),
+  );
+  public readonly showAccountNotFoundSignUpBanner = signal<boolean>(false);
   public readonly isReconsentRequired = signal<boolean>(false);
   public readonly disclaimerScrollProgress = signal<number>(0);
   public readonly disclaimerScrolledToBottom = signal<boolean>(false);
@@ -122,17 +125,26 @@ export class LoungeAuthStore {
             pendingIntent.disclaimerConsent,
             this.shell.phase2EeaEnabled(),
           );
-          return await this.authPort.signUpWithX({
+          const session = await this.authPort.signUpWithX({
             idToken: customCred.idToken,
             language: pendingIntent.language,
             timezone: pendingIntent.timezone,
             disclaimerConsent: pendingIntent.disclaimerConsent,
           });
+          this.showAccountNotFoundSignUpBanner.set(false);
+          return session;
         }
         return await this.authPort.loginWithX({ idToken: customCred.idToken });
       } catch (err) {
         await this.authService.signOutFirebase().catch(() => undefined);
-        throw pendingIntent.mode === 'SIGNUP' ? err : mapExplicitLoginFailure(err);
+        if (pendingIntent.mode === 'SIGNUP') {
+          throw err;
+        }
+        const mappedErr = mapExplicitLoginFailure(err);
+        if (mappedErr instanceof LoungeClientApiError && mappedErr.code === 'ACCOUNT_NOT_FOUND') {
+          this.switchToSignUpForMissingAccount();
+        }
+        throw mappedErr;
       }
     }
 
@@ -178,6 +190,7 @@ export class LoungeAuthStore {
   public setAuthMode(mode: LoungeAuthMode): void {
     if (this.authMode() !== mode) {
       this.resetDisclaimerScrollState();
+      this.showAccountNotFoundSignUpBanner.set(false);
     }
     this.authMode.set(mode);
     this.shell.errorMessage.set(null);
@@ -259,7 +272,12 @@ export class LoungeAuthStore {
           throw err;
         }
         await this.authService.signOutFirebase().catch(() => undefined);
-        throw mapExplicitLoginFailure(err);
+        const mappedErr = mapExplicitLoginFailure(err);
+        if (mappedErr instanceof LoungeClientApiError && mappedErr.code === 'ACCOUNT_NOT_FOUND') {
+          this.switchToSignUpForMissingAccount();
+          return;
+        }
+        throw mappedErr;
       }
 
       await onAuthenticated(authSession.user);
@@ -343,6 +361,7 @@ export class LoungeAuthStore {
         throw err;
       }
 
+      this.showAccountNotFoundSignUpBanner.set(false);
       await onAuthenticated(authSession.user);
       this.shell.isSidebarOpen.set(false);
     } catch (err) {
@@ -446,8 +465,16 @@ export class LoungeAuthStore {
   /** Resets auth mode and re-consent overlay state on session termination. */
   public reset(nextAuthMode: LoungeAuthMode): void {
     this.resetDisclaimerScrollState();
+    this.showAccountNotFoundSignUpBanner.set(false);
     this.isReconsentRequired.set(false);
     this.authMode.set(nextAuthMode);
+  }
+
+  private switchToSignUpForMissingAccount(): void {
+    this.resetDisclaimerScrollState();
+    this.authMode.set('SIGNUP');
+    this.showAccountNotFoundSignUpBanner.set(true);
+    this.shell.errorMessage.set(null);
   }
 
   private markDisclaimerScrolledToBottom(): void {
