@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.59.0](https://github.com/gemitec-ai/rebecca-ai/compare/v1.58.0...v1.59.0) (2026-12-31)
+
+
+### Features
+
+* **lounge:** expand user-facing help FAQ, unify footer version label, and harden persona helpers ([#677](https://github.com/gemitec-ai/rebecca-ai/issues/677)) ([1c99d68](https://github.com/gemitec-ai/rebecca-ai/commit/1c99d68836a93da086b2deeb836f0f87bd7994d6))
+
 ## [1.58.0](https://github.com/gemitec-ai/rebecca-ai/compare/v1.57.2...v1.58.0) (2026-12-31)
 
 
