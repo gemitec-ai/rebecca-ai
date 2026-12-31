@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.60.1](https://github.com/gemitec-ai/rebecca-ai/compare/v1.60.0...v1.60.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **portal:** refine Japanese supporter thank-you copy ([#683](https://github.com/gemitec-ai/rebecca-ai/issues/683)) ([a7d7352](https://github.com/gemitec-ai/rebecca-ai/commit/a7d73529b2f28c3dabc766323e6844d034419405))
+
 ## [1.60.0](https://github.com/gemitec-ai/rebecca-ai/compare/v1.59.0...v1.60.0) (2026-12-31)
 
 
