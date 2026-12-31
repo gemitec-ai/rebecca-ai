@@ -640,7 +640,7 @@ Document ID = Firebase Auth `uid`. Unique index invariant: `xUserId` is 1:1 (dup
 | `suspensionSource` | `'ADMIN' \| 'STRIPE_DISPUTE' \| undefined` | Server-only originator of the suspension. |
 | `suspensionReason` | `string \| undefined` | Server-only internal operational note (`<= 300 chars`, zero PII/chat excerpts). |
 | `deletionHoldUntil` | `Timestamp \| undefined` | Server-only optional bounded hold deadline (`+90 days` for dispute/compliance holds). |
-| `language` | `LoungeLanguage` | Selected UI & AI reply language (`ja \| en \| de \| pt \| es \| zh-HK \| vi \| th`). |
+| `language` | `LoungeLanguage` | Selected UI & AI reply language (`ja \| en \| de \| pt \| es \| zh-HK \| vi \| th \| ko`). |
 | `timezone` | `string` | User's IANA timezone identifier (e.g. `Asia/Tokyo`) for day/night time-of-day awareness and local midnight quota resets. |
 | `onboardingCompleted` | `boolean` | `false` on X sign-up until the user confirms Language & Timezone on `ONBOARDING` (`true`). Resumes onboarding automatically on re-entry if incomplete. |
 | `countryCode` | `string \| undefined` | Server-derived ISO 3166-1 alpha-2 country code from Geo-IP / Stripe Checkout. |

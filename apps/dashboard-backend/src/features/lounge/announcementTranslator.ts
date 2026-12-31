@@ -43,6 +43,7 @@ const LANGUAGE_DISPLAY_NAMES: Readonly<Record<LoungeLanguage, string>> = {
   'zh-HK': 'Traditional Chinese (Hong Kong / Cantonese-compatible formal written register)',
   vi: 'Vietnamese (polite standard Vietnamese)',
   th: 'Thai (polite formal Thai)',
+  ko: 'Korean (polite haeyoche/hasipsioche register)',
 };
 
 function stripTitleControlChars(input: string): string {

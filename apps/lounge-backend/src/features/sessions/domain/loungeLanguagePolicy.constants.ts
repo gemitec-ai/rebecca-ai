@@ -11,6 +11,8 @@ const SYNTHESIS_EXTRA_LOCKS: Partial<Record<LoungeLanguage, string>> = {
     'Keep user gender neutral unless explicitly stated and avoid English parenthetical glosses.',
   th:
     'Output Thai script only with zero Japanese characters, matching the active persona register naturally.',
+  ko:
+    'Output Korean Hangul only with zero Japanese characters, matching the active persona register naturally.',
 };
 
 /**

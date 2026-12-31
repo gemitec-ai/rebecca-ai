@@ -10,7 +10,7 @@ This file defines repository-wide invariants for AI coding agents and contributo
   - `apps/dashboard-backend`: Express 5 Backend-for-Frontend (BFF) REST API secured by Firebase Auth, Helmet, CORS allowlisting, and rate limiting.
   - `apps/dashboard-frontend`: Angular 22 Zoneless administration SPA (**Hexagonal ports/adapters**, **Atomic Design** UI hierarchy, Signals).
   - `apps/lounge-backend`: Isolated Rebecca Private Lounge Express 5 BFF (`lounge_*` collections, read-only Public X memory port, ReAct web search & structured LLM emotion classification, Stripe SAQ-A billing, Phase 1 EEA geo-blocking).
-  - `apps/lounge-frontend`: Rebecca Private Lounge Angular 22 Zoneless SPA (scroll-gated X sign-up + onboarding, singleton chat HUD, slide-over sidebar, artwork gallery, 3-tab Billing Hub, pre-checkout disclosure dialog, 8-language/timezone options & multi-step withdrawal).
+  - `apps/lounge-frontend`: Rebecca Private Lounge Angular 22 Zoneless SPA (scroll-gated X sign-up + onboarding, singleton chat HUD, slide-over sidebar, artwork gallery, 3-tab Billing Hub, pre-checkout disclosure dialog, 9-language/timezone options & multi-step withdrawal).
   - `apps/dashboard-e2e`: Playwright end-to-end test suite for Dashboard against local emulators and services.
   - `apps/lounge-e2e`: Playwright end-to-end test suite for Rebecca Private Lounge against local emulators and services.
   - `apps/functions`: Firebase Cloud Functions (Gen 2) asynchronous event and auth-blocking triggers.

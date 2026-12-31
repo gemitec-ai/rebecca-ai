@@ -22,6 +22,7 @@ describe('lounge-locale.utils', () => {
       [['pt-BR'], '', 'pt'],
       [['vi-VN'], '', 'vi'],
       [['th-TH'], '', 'th'],
+      [['ko-KR'], '', 'ko'],
       [['fr-FR'], '', 'en'],
       [[], '', 'en'],
     ])('resolves languages=%j language=%j to %s', (languages, language, expected) => {
@@ -43,9 +44,9 @@ describe('lounge-locale.utils', () => {
   });
 
   describe('buildLoungeTimezoneOptions', () => {
-    it('returns the curated 29-zone preset list for aliases and invalid zones', () => {
+    it('returns the curated 30-zone preset list for aliases and invalid zones', () => {
       expect(buildLoungeTimezoneOptions('Etc/GMT-9')).toEqual(LOUNGE_TIMEZONE_OPTIONS);
-      expect(buildLoungeTimezoneOptions('Invalid/Not_A_Zone')).toHaveLength(29);
+      expect(buildLoungeTimezoneOptions('Invalid/Not_A_Zone')).toHaveLength(30);
     });
 
     it('prepends an offset-labeled option for valid non-preset IANA zones', () => {
@@ -91,7 +92,7 @@ describe('lounge-locale.utils', () => {
   });
 
   describe('loadLoungeDictionary', () => {
-    const locales: readonly LoungeLanguage[] = ['ja', 'en', 'de', 'pt', 'es', 'zh-HK', 'vi', 'th'];
+    const locales: readonly LoungeLanguage[] = ['ja', 'en', 'de', 'pt', 'es', 'zh-HK', 'vi', 'th', 'ko'];
 
     it.each(locales)('ships non-empty localized copy and required tokens for %s', async (locale) => {
       const dict = await loadLoungeDictionary(locale);

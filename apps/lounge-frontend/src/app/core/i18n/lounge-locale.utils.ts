@@ -2,7 +2,7 @@ import type { LoungeLanguage } from '@rebecca/types';
 import type { LoungeSelectOption } from './lounge-i18n.types';
 
 /**
- * Eight supported UI and conversational AI response languages.
+ * Nine supported UI and conversational AI response languages.
  */
 export const LOUNGE_LANGUAGE_OPTIONS: readonly LoungeSelectOption<LoungeLanguage>[] = [
   { label: '日本語 (JA)', value: 'ja' },
@@ -13,10 +13,11 @@ export const LOUNGE_LANGUAGE_OPTIONS: readonly LoungeSelectOption<LoungeLanguage
   { label: '繁體中文・香港 (ZH-HK)', value: 'zh-HK' },
   { label: 'Tiếng Việt (VI)', value: 'vi' },
   { label: 'ภาษาไทย (TH)', value: 'th' },
+  { label: '한국어 (KO)', value: 'ko' },
 ];
 
 /**
- * Standard 29 global IANA timezone options synchronized with Dashboard settings so morning/night context
+ * Standard 30 global IANA timezone options synchronized with Dashboard settings so morning/night context
  * aligns between the user's local clock and the AI companion.
  */
 export const LOUNGE_TIMEZONE_OPTIONS: readonly LoungeSelectOption<string>[] = [
@@ -42,7 +43,8 @@ export const LOUNGE_TIMEZONE_OPTIONS: readonly LoungeSelectOption<string>[] = [
   { label: '(UTC+06:00) Dhaka, Almaty, Astana, Omsk (Asia/Dhaka)', value: 'Asia/Dhaka' },
   { label: '(UTC+07:00) Bangkok, Jakarta, Hanoi, Novosibirsk (Asia/Bangkok)', value: 'Asia/Bangkok' },
   { label: '(UTC+08:00) Singapore, Hong Kong, Beijing, Taipei, Perth (Asia/Singapore)', value: 'Asia/Singapore' },
-  { label: '(UTC+09:00) Tokyo, Seoul, Osaka, Kyoto (Asia/Tokyo)', value: 'Asia/Tokyo' },
+  { label: '(UTC+09:00) Tokyo, Osaka, Kyoto (Asia/Tokyo)', value: 'Asia/Tokyo' },
+  { label: '(UTC+09:00) Seoul (Asia/Seoul)', value: 'Asia/Seoul' },
   { label: '(UTC+09:30) Adelaide, Darwin (Australia/Adelaide)', value: 'Australia/Adelaide' },
   { label: '(UTC+10:00) Sydney, Melbourne, Brisbane, Guam (Australia/Sydney)', value: 'Australia/Sydney' },
   { label: '(UTC+11:00) Solomon Islands, New Caledonia, Vladivostok (Pacific/Guadalcanal)', value: 'Pacific/Guadalcanal' },
@@ -108,7 +110,7 @@ export function normalizeLoungeTimezoneId(rawTimezone: string): string {
 
 /**
  * Returns the standard timezone dropdown list, prepending an offset-labeled option when
- * `currentTimezone` is a valid IANA identifier outside the curated 29-zone preset list.
+ * `currentTimezone` is a valid IANA identifier outside the curated 30-zone preset list.
  */
 export function buildLoungeTimezoneOptions(
   currentTimezone: string,
@@ -175,7 +177,8 @@ export function detectInitialLoungeLanguage(nav?: {
       base === 'pt' ||
       base === 'es' ||
       base === 'vi' ||
-      base === 'th'
+      base === 'th' ||
+      base === 'ko'
     ) {
       return base;
     }

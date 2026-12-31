@@ -52,7 +52,7 @@ Bot実行基盤 (`bot-backend`) は、Cloud SchedulerやBFFトリガーから呼
 | `/batch/soliloquy-post` | `GET` | 21:00 (毎日) | 180秒 | タイムライン要約、自己進化プロンプト、時間帯を反映した自律独り言ポストを生成・投稿。 |
 | `/batch/asset-embeddings` | `GET` | 03:30, 09:30, 15:30, 21:30 (計4回/日) | 300秒 | アップロードされた画像のうち、埋め込み未生成の画像アセットに対してベクトルをバッチ自己修復生成。 |
 | `/batch/campaign-post` | `GET` | 毎時00分 (1時間刻み) | 180秒 | **キャンペーン投稿バッチ**: 進行中キャンペーンの当日スロットを判定し、世界観・演出ヒントに基づいたストーリー投稿をXへ自動パブリッシュ。 |
-| `/worker/reply` | `POST` | Cloud Tasks (1〜3分遅延) | - | 1パス8言語構造化生成（`{ detectedLanguage, thought, reply, imageSummary? }`）で返信文を生成し、Xへ投稿。 |
+| `/worker/reply` | `POST` | Cloud Tasks (1〜3分遅延) | - | 1パス9言語構造化生成（`{ detectedLanguage, thought, reply, imageSummary? }`）で返信文を生成し、Xへ投稿。 |
 
 ## 2. キャラクター仕様・ペルソナ (Persona Specification)
 レベッカは **Gemitec** 製の自律型パーソナルAI（フラッグシップ機「**Unit-001**」）という公式設定のキャラクターです。
@@ -75,16 +75,16 @@ Bot実行基盤 (`bot-backend`) は、Cloud SchedulerやBFFトリガーから呼
 - **動的Few-Shotペルソナアンカー (Dynamic Few-Shot Anchoring)**:
   - 120パターンの状況別マスターデータ（状況、内省、行動指針、発話例）を内包。
   - ユーザーの入力テキストのベクトルとトリガーの埋め込みベクトルのコサイン類似度に基づき、関連性の高い上位3パターンを抽出してシステムプロンプトに動的注入します。
-- **構造化出力・8言語1パス判定 (Structured Internal Monologue, Multilingual Auto-Detect & Reply)**:
-  - Gemini API の Structured Outputs (`{ detectedLanguage, thought, reply, selectedIllustrationKey?, imageSummary? }`) を使用し、`@rebecca/prompt` のゼロコールUnicodeスクリプト事前ルーター (`routePromptScript`) と `detectedLanguage` 先頭配置スキーマにより、8言語（`ja` / `en` / `de` / `pt` / `es` / `zh-HK` / `vi` / `th`、未対応言語は `en` 統一）で1回生成します。Bot・Lounge 共通ルールとして、内省（`thought`）はベースプロンプト言語（日本語会話では `ja`、それ以外は性別中立の `en`）、返答（`reply`）は対象言語のみで厳格に出力します。
+- **構造化出力・9言語1パス判定 (Structured Internal Monologue, Multilingual Auto-Detect & Reply)**:
+  - Gemini API の Structured Outputs (`{ detectedLanguage, thought, reply, selectedIllustrationKey?, imageSummary? }`) を使用し、`@rebecca/prompt` のゼロコールUnicodeスクリプト事前ルーター (`routePromptScript`) と `detectedLanguage` 先頭配置スキーマにより、9言語（`ja` / `en` / `de` / `pt` / `es` / `zh-HK` / `vi` / `th` / `ko`、未対応言語は `en` 統一）で1回生成します。Bot・Lounge 共通ルールとして、内省（`thought`）はベースプロンプト言語（日本語会話では `ja`、それ以外は性別中立の `en`）、返答（`reply`）は対象言語のみで厳格に出力します。
   - ユーザーやエンゲージ対象の添付画像は別LLMを挟まず当ターンでマルチモーダル入力し、`imageSummary` を記憶・ログへ保存します。また RAG 検索はクエリ書き換えLLMを廃し、直近会話ウィンドウを直接ベクトル化して高速・高精度に取得します。
   - X（Twitter）には `reply` のみを投稿し、Firestore には `thought` や `imageSummary` を記録して分析やメモリ進化に活用します。
 - **Xプラットフォーム制約（リプライ時のみ適用）**:
   1. URLの出力禁止
-  2. 【重要】文字数・テンポ感の維持（1〜2文のテンポよい短さで、日本語・広東語 `ja`/`zh-HK` は110文字以内、ラテン・タイ文字圏 `en`/`de`/`pt`/`es`/`vi`/`th` は150文字以内。なお `search_web` 使用時の英語回答もテンポ良く簡潔に保つ）
+  2. 【重要】文字数・テンポ感の維持（1〜2文のテンポよい短さで、日本語・広東語・韓国語 `ja`/`zh-HK`/`ko` は110文字以内、ラテン・タイ文字圏 `en`/`de`/`pt`/`es`/`vi`/`th` は150文字以内。なお `search_web` 使用時の英語回答もテンポ良く簡潔に保つ）
   3. 過度な性表現・R-18・過激な肉体的スキンシップの拒否（公開SNSであることを理由に可愛く毅然と拒否）
   4. お疲れ・疲弊検知時は、一切の建前を無視した1200%全肯定の激甘擁護モードへ移行
-  5. 共有マルチリンガルポリシー（`@rebecca/prompt`）により、全8言語で性別中立性とキャラクターの口調を維持する。
+  5. 共有マルチリンガルポリシー（`@rebecca/prompt`）により、全9言語で性別中立性とキャラクターの口調を維持する。
 - **1対1プライベート対話コンテキスト（`chat`）**:
   - X（Twitter）の公開SNS制約（130文字制限、過度な防衛バリア等）を課さず、親愛と包容力に満ちた1対1の対話を行うためのコンテキスト。
   - 対話履歴（Contents）の往復ペア単位での認識と、RAGエピソード記憶の自然な統合、テンポの良い返答目安（100〜180文字）を規定。
@@ -97,7 +97,7 @@ Bot実行基盤 (`bot-backend`) は、Cloud SchedulerやBFFトリガーから呼
 2. **ステルスオンボーディング機能 (Stealth Onboarding)**
    - レベッカを新規フォローしたユーザーを自動で「特別扱い」リストに追加する。
 3. **ランダムエンゲージメント機能 (Random Engagement)**
-   - 「特別扱い」リストのメンバーからユーザーを選び、最新の公開プロフィール文（`safeDescription`）と添付画像を、ReAct `find_illustration` ツール対応の8言語マルチモーダル構造化出力で処理し、不意打ちのメンションを送る。
+   - 「特別扱い」リストのメンバーからユーザーを選び、最新の公開プロフィール文（`safeDescription`）と添付画像を、ReAct `find_illustration` ツール対応の9言語マルチモーダル構造化出力で処理し、不意打ちのメンションを送る。
 4. **記憶統合・ドリーミング (Dreaming Batch)**
    - 日々の会話ログ（Episodic Buffer）を統合し、ユーザーごとの長期記憶（Core Profile）を自動更新する。ユーザー間の連続呼び出しによるGemini APIレートリミット（15 RPM）枯渇を防ぐため、ユーザー処理間に4,500msのスロットリングを導入。個別ユーザーの処理失敗が他ユーザーに波及しないトランザクション隔離と部分成功（partial_success）のステータス管理を実施。
 5. **自己内省・タイムライン要約 (Self-Reflection Batch)**
@@ -415,8 +415,8 @@ Private Lounge の永続化データはすべて専用の `lounge_*` 12コレク
   - 2段階アクセスガードにより、`SUSPENDED` ユーザーは停止状況・過去履歴・解放済みギャラリー・領収書・お知らせ・言語設定・解約専用ポータル（`subscription_cancel`）のみ閲覧/利用でき、チャット・画像添付・新規購入・その他ポータルは `403 ACCOUNT_SUSPENDED` で遮断されます。
   - 退会（`DELETE /api/v1/lounge/account`）はリスク別に制御され、`DISPUTE_HOLD` / `COMPLIANCE_INVESTIGATION` / `STRIPE_DISPUTE` は `403 ACCOUNT_DELETION_HELD` で保留、`TOS_VIOLATION` は非PII `lounge_trial_grants` に `riskStatus: 'SUSPENDED_BLOCKED'` を記録したうえで退会を許可します。
 - **アプリ内お知らせ機能（`lounge_announcements`, `lounge_announcement_reads`）**:
-  - 8言語（`ja`, `en`, `de`, `pt`, `es`, `zh-HK`, `vi`, `th`）対応の `sourceLocale`（`'ja' | 'en'`）＋ `translations` マップ構造を採用。Lounge BFF は `user.language` → `'en'` → `sourceLocale` の優先順で本文を解決し、実際に採用した言語タグを `contentLocale`（HTML `lang` 属性 / WCAG 3.1.2）として返却します。
-  - 管理画面 `/lounge` に 8言語タブエディタ（入力済み／入力途中／未入力／AI下書き状態表示）、新規作成・編集の両方で切り替え可能な `targetAudience` 対象ユーザー指定（`ALL`: 90日ウィンドウ内の新規登録ユーザーにも表示、`EXISTING_ONLY`: `publishedAt >= user.createdAt` の既存ユーザーのみ・レガシー欠損時の既定値）、およびレート制限付き（15分20回）の Gemini Structured Output 一括翻訳 API（`POST /api/v1/lounge/announcements/translate`）を搭載。翻訳結果は編集フォームの下書きに反映するだけで自動公開しません（HITL）。
+  - 9言語（`ja`, `en`, `de`, `pt`, `es`, `zh-HK`, `vi`, `th`, `ko`）対応の `sourceLocale`（`'ja' | 'en'`）＋ `translations` マップ構造を採用。Lounge BFF は `user.language` → `'en'` → `sourceLocale` の優先順で本文を解決し、実際に採用した言語タグを `contentLocale`（HTML `lang` 属性 / WCAG 3.1.2）として返却します。
+  - 管理画面 `/lounge` に 9言語タブエディタ（入力済み／入力途中／未入力／AI下書き状態表示）、新規作成・編集の両方で切り替え可能な `targetAudience` 対象ユーザー指定（`ALL`: 90日ウィンドウ内の新規登録ユーザーにも表示、`EXISTING_ONLY`: `publishedAt >= user.createdAt` の既存ユーザーのみ・レガシー欠損時の既定値）、およびレート制限付き（15分20回）の Gemini Structured Output 一括翻訳 API（`POST /api/v1/lounge/announcements/translate`）を搭載。翻訳結果は編集フォームの下書きに反映するだけで自動公開しません（HITL）。
   - 決定論的ドキュメントID `${uid}_${announcementId}` により、履歴一覧および直近90日・最新50件（事前取得上限）の未読判定（`targetAudience` フィルタ適用・`IMPORTANT` 優先・公開日時降順。90日間に50件超の公開がある場合は古い項目が上限外となる）を定数2 RPCで実行します。
   - Lounge 表示と管理画面プレビューで同一の厳格な `DOMPurify` ホワイトリスト（`<img>`/`<form>`/`<style>`/`style`/`on*` 禁止、`https:`/`mailto:` のみ＋`target="_blank" rel="noopener noreferrer"`、見出しレベルシフト `#` -> `<h3>`、表の横スクロールラップ）を適用します。
   - 起動時の未読 `<dialog>.showModal()` ステッパーは `!isReconsentRequired() && deleteAccountStep() === 0` の後にのみ表示され、主要ボタンのみ既読登録し、「あとで読む」・`×`・`Escape`・背景クリックはすべて未読維持のまま安全に閉じます。
