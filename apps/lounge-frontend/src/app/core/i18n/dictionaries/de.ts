@@ -33,7 +33,7 @@ export const LOUNGE_COPY_DE: LoungeLocaleCopy = {
   loginCalloutTitle: 'Anmeldung für registrierte Mitglieder',
   loginCta: 'Mit registriertem X-Konto anmelden',
   scrollRequiredError: 'Bitte scrolle bis zum Ende des Hinweises und hake beide Pflichtfelder an.',
-  disclaimerVersionLabel: 'Hinweisversion',
+  appVersionLabel: 'Version',
   openMenuAria: 'Menü öffnen',
   closeMenuAria: 'Menü schließen',
   dismissErrorAria: 'Fehler schließen',

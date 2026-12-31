@@ -9,11 +9,14 @@ export const MAX_LOOKUP_LOUNGE_HELP_ENTRIES = 3;
 /** Supported filter categories for Private Lounge help, policy, and guideline lookup. */
 export const LOUNGE_HELP_CATEGORIES = [
   'guidelines',
+  'legal',
   'quota',
   'billing',
   'access',
   'privacy',
   'gallery',
+  'features',
+  'portal',
   'all',
 ] as const;
 
@@ -97,20 +100,20 @@ export interface LookupLoungeHelpToolOptions {
 export const LOOKUP_LOUNGE_HELP_TOOL_DECLARATION: ToolDeclaration = {
   name: LOOKUP_LOUNGE_HELP_TOOL_NAME,
   description:
-    'Looks up authoritative Private Lounge help, rules, policies, and Creative/Derivative Works Guidelines (plus the user\'s dynamic quota/reset snapshot when available). Call this tool BEFORE answering whenever the user asks about daily quota reset timing, remaining turns/tickets/expiry, plans/billing/Stripe checkout/cancellation, X login or follow requirements, privacy/memory isolation/message deletion/account withdrawal, gallery unlocks, or fan-art/AI LoRA/copyright/merch/monetization/clone-bot/commercial-inquiry guidelines. Do NOT invent prices, reset hours, blanket expiry windows, or legal permissions from memory.',
+    'Looks up authoritative Private Lounge help, features, legal policies, official portal/external links, and Creative/Derivative Works Guidelines (plus the user\'s dynamic quota/reset snapshot when available). Call this tool BEFORE answering whenever the user asks about supported languages/timezones, image attachments/announcements/503 retries, daily quota reset timing, remaining turns/tickets/expiry, plans/billing/Stripe checkout/cancellation, X login/multi-device login or follow requirements, Terms of Service (/tos), Privacy Policy (/privacy), Legal Notice/contact (/legal), Supporter Program (/supporters), GitHub/PixAI/pixiv/YouTube/X links, privacy/memory isolation/message deletion/account withdrawal, gallery unlocks, or fan-art/AI LoRA/copyright/merch/monetization/clone-bot/commercial-inquiry guidelines. Do NOT invent prices, supported language counts, reset hours, links, or legal terms from memory.',
   parameters: {
     type: 'object',
     properties: {
       query: {
         type: 'string',
         description:
-          'Concise natural-language question describing the Lounge rule, policy, billing/quota question, or creative guideline clause to retrieve.',
+          'Concise natural-language question describing the Lounge rule, feature, legal document, portal/external link, billing/quota question, or creative guideline clause to retrieve.',
       },
       category: {
         type: 'string',
         enum: [...LOUNGE_HELP_CATEGORIES],
         description:
-          'Optional topic filter narrowing retrieval to guidelines, quota, billing, access, privacy, gallery, or all (default: all).',
+          'Optional topic filter narrowing retrieval to guidelines, legal, quota, billing, access, privacy, gallery, features, portal, or all (default: all).',
       },
     },
     required: ['query'],

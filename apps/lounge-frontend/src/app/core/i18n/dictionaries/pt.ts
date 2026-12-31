@@ -33,7 +33,7 @@ export const LOUNGE_COPY_PT: LoungeLocaleCopy = {
   loginCalloutTitle: 'Acesso para membros cadastrados',
   loginCta: 'Entrar com conta X cadastrada',
   scrollRequiredError: 'Role os termos até o final e marque todas as caixas obrigatórias.',
-  disclaimerVersionLabel: 'Versão dos Termos',
+  appVersionLabel: 'Versão',
   openMenuAria: 'Abrir menu',
   closeMenuAria: 'Fechar menu',
   dismissErrorAria: 'Dispensar erro',

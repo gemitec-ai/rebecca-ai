@@ -20,10 +20,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import dotenv from 'dotenv';
 import { GoogleGenAI } from '@google/genai';
-import { getActivePersona, REBECCA_PORTAL_CONFIG } from '@rebecca/persona';
-
-const FAQ_EMBEDDING_MODEL = 'gemini-embedding-001';
-const FAQ_EMBEDDING_DIMENSIONS = 768;
+import { getActivePersona, getActivePortalConfig } from '@rebecca/persona';
+import {
+  dotProduct,
+  FAQ_EMBEDDING_DIMENSIONS,
+  FAQ_EMBEDDING_MODEL,
+  interpolatePersonaPlaceholders,
+  l2NormalizeVector,
+  parseRawLoungeFaqEntries,
+  resolveLoungePersonaPlaceholders,
+} from '../src/features/sessions/domain/loungeHelpPlaceholders.helpers';
 
 const ENTRIES_PATH = path.resolve(
   __dirname,
@@ -44,14 +50,6 @@ const VECTORS_OUTPUT_PATH = path.resolve(
   'loungeFaqVectors.json',
 );
 
-interface RawFaqEntry {
-  readonly id: string;
-  readonly category: string;
-  readonly authoritativePath: string;
-  readonly title: string;
-  readonly summary: string;
-}
-
 function loadEnvQuietly(): void {
   const localEnvPath = path.resolve(__dirname, '..', '.env');
   const rootEnvPath = path.resolve(__dirname, '..', '..', '..', '.env');
@@ -61,84 +59,6 @@ function loadEnvQuietly(): void {
   if (!process.env['GEMINI_API_KEY'] && fs.existsSync(rootEnvPath)) {
     dotenv.config({ path: rootEnvPath, quiet: true });
   }
-}
-
-function l2Normalize(values: readonly number[]): number[] {
-  if (values.length === 0) {
-    throw new Error('Cannot L2-normalize an empty embedding vector');
-  }
-  let sumSquares = 0;
-  for (let i = 0; i < values.length; i += 1) {
-    const val = values[i];
-    if (typeof val !== 'number' || !Number.isFinite(val)) {
-      throw new Error(`Non-finite embedding value at index ${i}`);
-    }
-    sumSquares += val * val;
-  }
-  const norm = Math.sqrt(sumSquares);
-  if (!Number.isFinite(norm) || norm === 0) {
-    throw new Error('Cannot L2-normalize a zero-norm embedding vector');
-  }
-  return values.map((val) => val / norm);
-}
-
-function parseEntries(raw: unknown): RawFaqEntry[] {
-  if (!Array.isArray(raw) || raw.length === 0) {
-    throw new Error('loungeFaqEntries.json must be a non-empty array');
-  }
-  return raw.map((item, idx) => {
-    if (typeof item !== 'object' || item === null || Array.isArray(item)) {
-      throw new Error(`loungeFaqEntries.json[${idx}] must be an object`);
-    }
-    const obj = item as Record<string, unknown>;
-    if (
-      typeof obj['id'] !== 'string' ||
-      typeof obj['category'] !== 'string' ||
-      typeof obj['authoritativePath'] !== 'string' ||
-      typeof obj['title'] !== 'string' ||
-      typeof obj['summary'] !== 'string'
-    ) {
-      throw new Error(`loungeFaqEntries.json[${idx}] is missing required string fields`);
-    }
-    return {
-      id: obj['id'],
-      category: obj['category'],
-      authoritativePath: obj['authoritativePath'],
-      title: obj['title'],
-      summary: obj['summary'],
-    };
-  });
-}
-
-function buildPlaceholderMap(personaId: string): Readonly<Record<string, string>> {
-  const persona = getActivePersona(personaId);
-  const portalOrigin = persona.metadata.lounge.portalOrigin.replace(/\/+$/, '');
-  const matchingPortalConfig =
-    persona.metadata.id === REBECCA_PORTAL_CONFIG.characterId ? REBECCA_PORTAL_CONFIG : undefined;
-  return {
-    CHARACTER_ENGLISH_NAME: persona.metadata.englishName,
-    CHARACTER_NAME: persona.metadata.displayName,
-    DEFAULT_HASHTAG: persona.metadata.defaultHashtag,
-    X_HANDLE: persona.metadata.socialHandle,
-    PIXAI_URL: matchingPortalConfig?.social.pixaiUrl ?? `${portalOrigin}/guidelines`,
-    ORG_NAME: persona.metadata.profile.developer,
-    PORTAL_ORIGIN: portalOrigin,
-  };
-}
-
-function interpolate(template: string, tokens: Readonly<Record<string, string>>): string {
-  return template.replace(
-    /\{\{(CHARACTER_ENGLISH_NAME|CHARACTER_NAME|DEFAULT_HASHTAG|X_HANDLE|PIXAI_URL|ORG_NAME|PORTAL_ORIGIN)\}\}/g,
-    (_, token: string) => tokens[token] ?? '',
-  );
-}
-
-function dot(vecA: readonly number[], vecB: readonly number[]): number {
-  let sum = 0;
-  for (let i = 0; i < vecA.length; i += 1) {
-    sum += vecA[i] * vecB[i];
-  }
-  return sum;
 }
 
 async function embedDocument(
@@ -161,7 +81,7 @@ async function embedDocument(
       `Expected ${FAQ_EMBEDDING_DIMENSIONS}-dim embedding for "${title}", received ${values?.length ?? 0}`,
     );
   }
-  return l2Normalize(values);
+  return l2NormalizeVector(values);
 }
 
 async function embedQuery(ai: GoogleGenAI, query: string): Promise<number[]> {
@@ -179,7 +99,7 @@ async function embedQuery(ai: GoogleGenAI, query: string): Promise<number[]> {
       `Expected ${FAQ_EMBEDDING_DIMENSIONS}-dim query embedding, received ${values?.length ?? 0}`,
     );
   }
-  return l2Normalize(values);
+  return l2NormalizeVector(values);
 }
 
 async function main(): Promise<void> {
@@ -194,8 +114,9 @@ async function main(): Promise<void> {
   const rawPersonaId = process.env['ACTIVE_PERSONA_ID']?.trim();
   const personaId = rawPersonaId && rawPersonaId.length > 0 ? rawPersonaId : undefined;
   const persona = getActivePersona(personaId);
-  const tokens = buildPlaceholderMap(persona.metadata.id);
-  const rawEntries = parseEntries(
+  const portalConfig = getActivePortalConfig(persona.metadata.id);
+  const tokens = resolveLoungePersonaPlaceholders(persona, portalConfig);
+  const rawEntries = parseRawLoungeFaqEntries(
     JSON.parse(fs.readFileSync(ENTRIES_PATH, 'utf8')) as unknown,
   );
 
@@ -203,12 +124,12 @@ async function main(): Promise<void> {
   const vectors: Array<{ id: string; values: number[] }> = [];
 
   for (const entry of rawEntries) {
-    const title = interpolate(entry.title, tokens);
-    const summary = interpolate(entry.summary, tokens);
+    const title = interpolatePersonaPlaceholders(entry.title, tokens);
+    const summary = interpolatePersonaPlaceholders(entry.summary, tokens);
     const normalizedValues = await embedDocument(ai, title, `${title}\n${summary}`);
     // Round to 6 decimals and re-normalize so stored JSON stays compact and unit-norm.
     const rounded = normalizedValues.map((value) => Number(value.toFixed(6)));
-    const renormalized = l2Normalize(rounded).map((value) => Number(value.toFixed(6)));
+    const renormalized = l2NormalizeVector(rounded).map((value) => Number(value.toFixed(6)));
     vectors.push({ id: entry.id, values: renormalized });
     console.log(`[embedded] ${entry.id} (${renormalized.length}-dim, L2-normalized)`);
   }
@@ -229,13 +150,21 @@ async function main(): Promise<void> {
   if (process.argv.includes('--verify')) {
     const probeQueries = [
       'It resets every 9 jtc right?',
+      '足りなくなったらどうしたらいい？',
+      'ここで何ヶ国語話せるの？韓国語は？',
+      '利用規約（Terms of Service）について教えて',
+      'プライバシーポリシーとデータの保持期間は？',
+      'お問い合わせ窓口や特定商取引法に基づく表記はどこ？',
+      '公式サポータープログラムってラウンジの課金と同じ？',
+      'GitHubのリポジトリやPixAIの公式LoRAのURLを教えて',
+      '別の端末やブラウザからログインするには？',
+      '画像を添付して送る時のサイズ制限はある？',
       `${persona.metadata.displayName}のイラストをXに投稿してもいいですか？`,
-      'フォローしてないと利用できませんか？',
     ];
     for (const query of probeQueries) {
       const qVec = await embedQuery(ai, query);
       const top3 = vectors
-        .map((v) => ({ id: v.id, score: Math.round(dot(qVec, v.values) * 10000) / 10000 }))
+        .map((v) => ({ id: v.id, score: Math.round(dotProduct(qVec, v.values) * 10000) / 10000 }))
         .sort((a, b) => b.score - a.score)
         .slice(0, 3);
       console.log(

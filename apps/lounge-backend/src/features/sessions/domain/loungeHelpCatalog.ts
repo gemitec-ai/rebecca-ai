@@ -1,33 +1,39 @@
+import { getActivePersona, getActivePortalConfig } from '@rebecca/persona';
 import {
-  getActivePersona,
-  REBECCA_PORTAL_CONFIG,
-  type IPersonaDefinition,
-} from '@rebecca/persona';
-import {
-  LOUNGE_HELP_CATEGORIES,
   MAX_LOOKUP_LOUNGE_HELP_ENTRIES,
   type LoungeHelpCategory,
-  type LoungeHelpEntryCategory,
   type LoungeHelpEntryResult,
   type LookupLoungeHelpResponse,
 } from '@rebecca/tools';
 import rawFaqEntries from '../data/loungeFaqEntries.json';
 import rawFaqVectors from '../data/loungeFaqVectors.json';
+import {
+  computeVectorNorm,
+  dotProduct,
+  FAQ_EMBEDDING_DIMENSIONS,
+  FAQ_EMBEDDING_MODEL,
+  interpolatePersonaPlaceholders,
+  l2NormalizeVector,
+  parseRawLoungeFaqEntries,
+  resolveLoungePersonaPlaceholders,
+  type LoungePersonaPlaceholderValues,
+  type RawLoungeFaqEntry,
+} from './loungeHelpPlaceholders.helpers';
 
-/** Canonical embedding model used strictly for Private Lounge FAQ / guidelines semantic search. */
-export const FAQ_EMBEDDING_MODEL = 'gemini-embedding-001';
+export {
+  computeVectorNorm,
+  dotProduct,
+  FAQ_EMBEDDING_DIMENSIONS,
+  FAQ_EMBEDDING_MODEL,
+  interpolatePersonaPlaceholders,
+  l2NormalizeVector,
+  parseRawLoungeFaqEntries,
+  resolveLoungePersonaPlaceholders,
+  type LoungePersonaPlaceholderValues,
+  type RawLoungeFaqEntry,
+};
 
-/** Target Matryoshka dimensionality for FAQ / guidelines embeddings (requires manual L2 normalization). */
-export const FAQ_EMBEDDING_DIMENSIONS = 768;
-
-/** Validated raw FAQ/guideline entry loaded from `loungeFaqEntries.json` with uninterpolated placeholders. */
-export interface RawLoungeFaqEntry {
-  readonly id: string;
-  readonly category: LoungeHelpEntryCategory;
-  readonly authoritativePath: string;
-  readonly title: string;
-  readonly summary: string;
-}
+const UNIT_NORM_TOLERANCE = 1e-3;
 
 /** Validated precomputed embedding vector record persisted in `loungeFaqVectors.json`. */
 export interface LoungeFaqVectorRecord {
@@ -44,107 +50,13 @@ export interface LoungeFaqVectorsDataset {
   readonly vectors: readonly LoungeFaqVectorRecord[];
 }
 
-/** Interpolation tokens resolved dynamically from the active persona definition. */
-export interface LoungePersonaPlaceholderValues {
-  readonly CHARACTER_ENGLISH_NAME: string;
-  readonly CHARACTER_NAME: string;
-  readonly DEFAULT_HASHTAG: string;
-  readonly X_HANDLE: string;
-  readonly PIXAI_URL: string;
-  readonly ORG_NAME: string;
-  readonly PORTAL_ORIGIN: string;
-}
-
-const VALID_ENTRY_CATEGORIES: ReadonlySet<string> = new Set(
-  LOUNGE_HELP_CATEGORIES.filter((cat) => cat !== 'all'),
-);
-
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;
 }
 
 /**
- * Manually L2-normalizes a numeric embedding vector to unit length.
- * Required for `gemini-embedding-001` when `outputDimensionality` is below 3072.
- *
- * @throws Error When vector is empty, contains non-finite numbers, or has zero Euclidean norm.
- */
-export function l2NormalizeVector(values: readonly number[]): number[] {
-  if (!Array.isArray(values) || values.length === 0) {
-    throw new Error('Cannot L2-normalize an empty embedding vector');
-  }
-  let sumSquares = 0;
-  for (let i = 0; i < values.length; i += 1) {
-    const val = values[i];
-    if (typeof val !== 'number' || !Number.isFinite(val)) {
-      throw new Error(`Embedding vector contains non-finite value at index ${i}`);
-    }
-    sumSquares += val * val;
-  }
-  const norm = Math.sqrt(sumSquares);
-  if (!Number.isFinite(norm) || norm === 0) {
-    throw new Error('Cannot L2-normalize a zero-norm embedding vector');
-  }
-  return values.map((val) => val / norm);
-}
-
-/**
- * Validates raw FAQ/guideline catalog JSON entries strictly at load time.
- *
- * @throws Error When dataset is empty, contains duplicate IDs, or lacks required fields.
- */
-export function parseRawLoungeFaqEntries(raw: unknown): readonly RawLoungeFaqEntry[] {
-  if (!Array.isArray(raw) || raw.length === 0) {
-    throw new Error('loungeFaqEntries.json must be a non-empty array');
-  }
-  const seenIds = new Set<string>();
-  return raw.map((entry, idx): RawLoungeFaqEntry => {
-    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
-      throw new Error(`loungeFaqEntries.json[${idx}] must be an object`);
-    }
-    const obj = entry as Record<string, unknown>;
-    const id = obj['id'];
-    const category = obj['category'];
-    const authoritativePath = obj['authoritativePath'];
-    const title = obj['title'];
-    const summary = obj['summary'];
-
-    if (!isNonEmptyString(id)) {
-      throw new Error(`loungeFaqEntries.json[${idx}].id must be a non-empty string`);
-    }
-    if (seenIds.has(id)) {
-      throw new Error(`loungeFaqEntries.json contains duplicate id "${id}"`);
-    }
-    seenIds.add(id);
-
-    if (typeof category !== 'string' || !VALID_ENTRY_CATEGORIES.has(category)) {
-      throw new Error(
-        `loungeFaqEntries.json entry "${id}" has invalid category "${String(category)}"`,
-      );
-    }
-    if (!isNonEmptyString(authoritativePath) || !authoritativePath.startsWith('/')) {
-      throw new Error(
-        `loungeFaqEntries.json entry "${id}".authoritativePath must start with "/"`,
-      );
-    }
-    if (!isNonEmptyString(title) || !isNonEmptyString(summary)) {
-      throw new Error(
-        `loungeFaqEntries.json entry "${id}" requires non-empty title and summary`,
-      );
-    }
-    return {
-      id,
-      category: category as LoungeHelpEntryCategory,
-      authoritativePath,
-      title,
-      summary,
-    };
-  });
-}
-
-/**
- * Validates the precomputed `loungeFaqVectors.json` dataset against expected model metadata
- * and entry IDs from `loungeFaqEntries.json`.
+ * Validates the precomputed `loungeFaqVectors.json` dataset against expected model metadata,
+ * entry IDs from `loungeFaqEntries.json`, and stored unit-norm integrity.
  *
  * @throws Error When metadata mismatches, vectors have invalid dimensions/norms, or IDs are missing/duplicated.
  */
@@ -210,8 +122,13 @@ export function parseLoungeFaqVectors(
         `loungeFaqVectors.json entry "${id}" must have length ${FAQ_EMBEDDING_DIMENSIONS}`,
       );
     }
-    const unitValues = l2NormalizeVector(values);
-    return { id, values: unitValues };
+    const norm = computeVectorNorm(values);
+    if (!Number.isFinite(norm) || Math.abs(norm - 1) > UNIT_NORM_TOLERANCE) {
+      throw new Error(
+        `loungeFaqVectors.json entry "${id}" is not L2-normalized (norm=${norm.toFixed(6)})`,
+      );
+    }
+    return { id, values };
   });
 
   if (expectedEntryIds) {
@@ -231,46 +148,6 @@ export function parseLoungeFaqVectors(
   };
 }
 
-/**
- * Resolves placeholder dictionary strictly from the active persona definition without
- * hardcoding character literals in application code.
- */
-export function resolveLoungePersonaPlaceholders(
-  persona: IPersonaDefinition,
-  portalOriginOverride?: string,
-): LoungePersonaPlaceholderValues {
-  const portalOrigin = (portalOriginOverride ?? persona.metadata.lounge.portalOrigin).replace(
-    /\/+$/,
-    '',
-  );
-  const matchingPortalConfig =
-    persona.metadata.id === REBECCA_PORTAL_CONFIG.characterId ? REBECCA_PORTAL_CONFIG : undefined;
-  const pixaiUrl = matchingPortalConfig?.social.pixaiUrl ?? `${portalOrigin}/guidelines`;
-
-  return {
-    CHARACTER_ENGLISH_NAME: persona.metadata.englishName,
-    CHARACTER_NAME: persona.metadata.displayName,
-    DEFAULT_HASHTAG: persona.metadata.defaultHashtag,
-    X_HANDLE: persona.metadata.socialHandle,
-    PIXAI_URL: pixaiUrl,
-    ORG_NAME: persona.metadata.profile.developer,
-    PORTAL_ORIGIN: portalOrigin,
-  };
-}
-
-/**
- * Interpolates `{{TOKEN}}` placeholders in a template string using resolved persona values.
- */
-export function interpolatePersonaPlaceholders(
-  template: string,
-  values: LoungePersonaPlaceholderValues,
-): string {
-  return template.replace(
-    /\{\{(CHARACTER_ENGLISH_NAME|CHARACTER_NAME|DEFAULT_HASHTAG|X_HANDLE|PIXAI_URL|ORG_NAME|PORTAL_ORIGIN)\}\}/g,
-    (_, token: keyof LoungePersonaPlaceholderValues) => values[token],
-  );
-}
-
 /** Returns validated raw FAQ/guideline entries bundled with `lounge-backend`. */
 export function getRawLoungeFaqEntries(): readonly RawLoungeFaqEntry[] {
   return parseRawLoungeFaqEntries(rawFaqEntries);
@@ -282,7 +159,8 @@ export function getInterpolatedLoungeFaqEntries(
   portalOriginOverride?: string,
 ): ReadonlyArray<Omit<LoungeHelpEntryResult, 'score'>> {
   const persona = getActivePersona(activePersonaId);
-  const tokens = resolveLoungePersonaPlaceholders(persona, portalOriginOverride);
+  const portalConfig = getActivePortalConfig(activePersonaId);
+  const tokens = resolveLoungePersonaPlaceholders(persona, portalConfig, portalOriginOverride);
   return getRawLoungeFaqEntries().map((entry) => ({
     id: entry.id,
     category: entry.category,
@@ -314,15 +192,6 @@ function getValidatedCatalog(
   return cachedDataset;
 }
 
-/** Computes dot product between two equal-length unit-normalized embedding vectors. */
-function dotProduct(vecA: readonly number[], vecB: readonly number[]): number {
-  let sum = 0;
-  for (let i = 0; i < vecA.length; i += 1) {
-    sum += vecA[i] * vecB[i];
-  }
-  return sum;
-}
-
 /** Optional ranking controls for {@link rankLoungeHelpEntriesByVector}. */
 export interface RankLoungeHelpOptions {
   readonly activePersonaId?: string;
@@ -338,7 +207,8 @@ export interface RankLoungeHelpOptions {
  * over L2-normalized 768-dimensional `gemini-embedding-001` vectors.
  * Zero keyword or alias fallback is performed: invalid, empty, or zero-norm query vectors fail fast.
  *
- * @throws Error When `queryVector` is empty, wrong dimensionality, non-finite, or zero-norm.
+ * @throws Error When `queryVector` is invalid/zero-norm, `topK` is not a positive safe integer,
+ *               or only one of `options.entries` / `options.vectorsById` is supplied.
  */
 export function rankLoungeHelpEntriesByVector(
   queryVector: readonly number[],
@@ -352,10 +222,18 @@ export function rankLoungeHelpEntriesByVector(
   }
   const normalizedQuery = l2NormalizeVector(queryVector);
   const rawTopK = options?.topK ?? MAX_LOOKUP_LOUNGE_HELP_ENTRIES;
-  if (!Number.isFinite(rawTopK)) {
-    throw new Error(`topK must be a finite number, got ${String(rawTopK)}`);
+  if (!Number.isSafeInteger(rawTopK) || rawTopK < 1) {
+    throw new Error(`topK must be a positive safe integer, got ${String(rawTopK)}`);
   }
-  const topK = Math.max(1, Math.min(MAX_LOOKUP_LOUNGE_HELP_ENTRIES, Math.trunc(rawTopK)));
+  const topK = Math.min(rawTopK, MAX_LOOKUP_LOUNGE_HELP_ENTRIES);
+
+  const hasEntriesOverride = options?.entries !== undefined;
+  const hasVectorsOverride = options?.vectorsById !== undefined;
+  if (hasEntriesOverride !== hasVectorsOverride) {
+    throw new Error(
+      'Both options.entries and options.vectorsById must be supplied together when overriding the FAQ catalog',
+    );
+  }
 
   let rawEntries: readonly RawLoungeFaqEntry[];
   let vectorsById: ReadonlyMap<string, readonly number[]>;
@@ -369,7 +247,12 @@ export function rankLoungeHelpEntriesByVector(
   }
 
   const persona = getActivePersona(options?.activePersonaId);
-  const tokens = resolveLoungePersonaPlaceholders(persona, options?.portalOriginOverride);
+  const portalConfig = getActivePortalConfig(options?.activePersonaId);
+  const tokens = resolveLoungePersonaPlaceholders(
+    persona,
+    portalConfig,
+    options?.portalOriginOverride,
+  );
 
   const scored: LoungeHelpEntryResult[] = [];
   for (const entry of rawEntries) {

@@ -33,7 +33,7 @@ export interface LoungeLocaleCopy {
   readonly loginCalloutTitle: string;
   readonly loginCta: string;
   readonly scrollRequiredError: string;
-  readonly disclaimerVersionLabel: string;
+  readonly appVersionLabel: string;
   readonly openMenuAria: string;
   readonly closeMenuAria: string;
   readonly dismissErrorAria: string;

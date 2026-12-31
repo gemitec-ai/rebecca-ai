@@ -33,7 +33,7 @@ export const LOUNGE_COPY_EN: LoungeLocaleCopy = {
   loginCalloutTitle: 'Sign in for registered members',
   loginCta: 'Sign In with Registered X Account',
   scrollRequiredError: 'Please scroll to the bottom of the disclaimer and accept all required confirmations.',
-  disclaimerVersionLabel: 'Terms Version',
+  appVersionLabel: 'Version',
   openMenuAria: 'Open navigation menu',
   closeMenuAria: 'Close menu',
   dismissErrorAria: 'Dismiss error',

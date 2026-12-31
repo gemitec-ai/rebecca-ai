@@ -33,7 +33,7 @@ export const LOUNGE_COPY_ZH_HK: LoungeLocaleCopy = {
   loginCalloutTitle: '已註冊會員登入',
   loginCta: '以已註冊嘅 X 帳號登入',
   scrollRequiredError: '請先將條款捲動至最底並剔選所有必填同意方塊。',
-  disclaimerVersionLabel: '條款版本',
+  appVersionLabel: '版本',
   openMenuAria: '開啟選單',
   closeMenuAria: '關閉選單',
   dismissErrorAria: '關閉錯誤訊息',

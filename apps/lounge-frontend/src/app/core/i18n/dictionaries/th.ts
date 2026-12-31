@@ -33,7 +33,7 @@ export const LOUNGE_COPY_TH: LoungeLocaleCopy = {
   loginCalloutTitle: 'เข้าสู่ระบบสำหรับสมาชิกที่ลงทะเบียนแล้ว',
   loginCta: 'เข้าสู่ระบบด้วยบัญชี X ที่ลงทะเบียนแล้ว',
   scrollRequiredError: 'กรุณาเลื่อนอ่านข้อตกลงจนสุดและทำเครื่องหมายยินยอมครบทุกช่อง',
-  disclaimerVersionLabel: 'เวอร์ชันข้อกำหนด',
+  appVersionLabel: 'เวอร์ชัน',
   openMenuAria: 'เปิดเมนู',
   closeMenuAria: 'ปิดเมนู',
   dismissErrorAria: 'ปิดข้อความแจ้งเตือน',

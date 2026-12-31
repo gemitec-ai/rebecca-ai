@@ -12,8 +12,10 @@ import {
   createStructuredPersonaSchema,
   parsePersonaJsonObject,
   parsePersonaResponse,
+  REBECCA_PORTAL_CONFIG,
   cleanJsonString,
-  getActivePersona
+  getActivePersona,
+  getActivePortalConfig
 } from '../src/index';
 
 describe('persona package exports verification', () => {
@@ -359,6 +361,20 @@ describe('persona package exports verification', () => {
     test('should throw an explicit error on unknown persona ID (Fail-Fast)', () => {
       expect(() => getActivePersona('alice')).toThrow('Unknown persona ID: "alice". Registered personas: ["rebecca"].');
       expect(() => getActivePersona('unknown_persona')).toThrow('Unknown persona ID: "unknown_persona".');
+    });
+  });
+
+  describe('getActivePortalConfig registry resolver', () => {
+    test('should return REBECCA_PORTAL_CONFIG by default or when rebecca is specified', () => {
+      expect(getActivePortalConfig()).toBe(REBECCA_PORTAL_CONFIG);
+      expect(getActivePortalConfig('   ')).toBe(REBECCA_PORTAL_CONFIG);
+      expect(getActivePortalConfig('  REBECCA  ')).toBe(REBECCA_PORTAL_CONFIG);
+    });
+
+    test('should throw an explicit error on unknown persona ID (Fail-Fast)', () => {
+      expect(() => getActivePortalConfig('alice')).toThrow(
+        'Unknown persona ID: "alice". Registered personas: ["rebecca"].',
+      );
     });
   });
 

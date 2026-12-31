@@ -33,7 +33,7 @@ export const LOUNGE_COPY_KO: LoungeLocaleCopy = {
   loginCalloutTitle: '기존 회원 로그인',
   loginCta: '등록된 X 계정으로 로그인',
   scrollRequiredError: '면책 조항을 끝까지 스크롤한 뒤 필수 확인 항목에 모두 동의해주세요.',
-  disclaimerVersionLabel: '약관 버전',
+  appVersionLabel: '버전',
   openMenuAria: '탐색 메뉴 열기',
   closeMenuAria: '메뉴 닫기',
   dismissErrorAria: '오류 닫기',
