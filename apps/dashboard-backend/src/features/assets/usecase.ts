@@ -17,6 +17,21 @@ import { config } from '../../config';
 import { extractGcsObjectPath } from '../../utils/gcs';
 import { logger } from '../../utils/logger';
 
+/** Canonical maximum long edge (px) for persisted WebP thumbnails. */
+export const ASSET_THUMBNAIL_MAX_EDGE = 400;
+
+/** Canonical GCS Cache-Control header for immutable content-addressed WebP thumbnails. */
+export const ASSET_THUMBNAIL_CACHE_CONTROL = 'public, max-age=31536000, immutable';
+
+/**
+ * Derives the canonical thumbnail object stem matching `lounge-backend` gallery lookup rules.
+ * Strips a leading `img_` prefix when followed by non-empty characters.
+ */
+export function resolveAssetThumbnailId(assetId: string): string {
+  const stripped = assetId.replace(/^img_/, '');
+  return stripped.length > 0 ? stripped : assetId;
+}
+
 export interface UploadedFile {
   originalname: string;
   mimetype: string;
@@ -120,7 +135,7 @@ export class AssetsUseCase {
       return null;
     }
 
-    const cleanId = id.replace(/^img_/, '');
+    const cleanId = resolveAssetThumbnailId(id);
     const bucketName = config.gcp.imageBucketName;
     const bucket = this.storage.bucket(bucketName);
 
@@ -156,7 +171,10 @@ export class AssetsUseCase {
     // 3. If thumbnail requested and not pre-cached, generate compressed WebP via WebAssembly (Photon)
     if (size === 'thumbnail') {
       try {
-        const thumbnailBuffer = await generateWebpThumbnail(original.buffer, 400);
+        const thumbnailBuffer = await generateWebpThumbnail(
+          original.buffer,
+          ASSET_THUMBNAIL_MAX_EDGE,
+        );
 
         const result = { buffer: thumbnailBuffer, contentType: 'image/webp' };
         this.thumbnailMemoryCache.set(cleanId, result);
@@ -164,7 +182,8 @@ export class AssetsUseCase {
         // Asynchronously save to GCS cache for subsequent instant loads
         const cachePath = `thumbnails/${cleanId}.webp`;
         bucket.file(cachePath).save(thumbnailBuffer, {
-          metadata: { contentType: 'image/webp', cacheControl: 'public, max-age=31536000, immutable' }
+          resumable: false,
+          metadata: { contentType: 'image/webp', cacheControl: ASSET_THUMBNAIL_CACHE_CONTROL }
         }).catch(err => {
           logger.warn(`Failed to cache thumbnail ${cachePath} in GCS:`, { err });
         });
@@ -445,6 +464,9 @@ export class AssetsUseCase {
       const docId = `img_${hash.substring(0, 16)}`;
 
       const imageUrl = await this.saveToStorage(file, hash);
+      if (imageUrl.startsWith('gs://')) {
+        await this.persistEagerThumbnail(docId, file.buffer);
+      }
       const { caption, embedding, status } = await this.analyzeImage(file);
       const now = new Date().toISOString();
 
@@ -502,6 +524,42 @@ export class AssetsUseCase {
       }
 
       await this.repo.update(asset.id, updates);
+    }
+  }
+
+  /**
+   * Eagerly generates and persists `thumbnails/<cleanId>.webp` during asset upload so dashboard
+   * and Private Lounge galleries serve pre-rendered thumbnails without cold WASM decodes.
+   *
+   * Fault isolation contract: thumbnail generation or cache persistence failures emit a structured
+   * `WARNING` and do not abort or partially corrupt the catalog document write because
+   * `getAssetBinary` and the thumbnail backfill script recover missing thumbnails safely.
+   */
+  private async persistEagerThumbnail(docId: string, originalBuffer: Buffer): Promise<void> {
+    const cleanId = resolveAssetThumbnailId(docId);
+    const cachePath = `thumbnails/${cleanId}.webp`;
+    try {
+      const thumbnailBuffer = await generateWebpThumbnail(
+        originalBuffer,
+        ASSET_THUMBNAIL_MAX_EDGE,
+      );
+      const bucket = this.storage.bucket(config.gcp.imageBucketName);
+      await bucket.file(cachePath).save(thumbnailBuffer, {
+        resumable: false,
+        metadata: {
+          contentType: 'image/webp',
+          cacheControl: ASSET_THUMBNAIL_CACHE_CONTROL,
+        },
+      });
+      this.thumbnailMemoryCache.set(cleanId, {
+        buffer: thumbnailBuffer,
+        contentType: 'image/webp',
+      });
+    } catch (err) {
+      logger.warn(`Failed to eagerly persist thumbnail ${cachePath} during upload:`, {
+        assetId: docId,
+        err,
+      });
     }
   }
 

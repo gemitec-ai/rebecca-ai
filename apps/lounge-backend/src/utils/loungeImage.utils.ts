@@ -13,6 +13,27 @@ import {
 } from '@rebecca/types';
 import { LoungeHttpError, LoungeValidationError } from './errors';
 
+/** Maximum accepted dimension edge (px) for trusted Bot catalog thumbnail generation. */
+export const BOT_CATALOG_MAX_PIXEL_EDGE = 10_000;
+
+/** Maximum accepted total pixel count for trusted Bot catalog thumbnail generation. */
+export const BOT_CATALOG_MAX_PIXELS = 64_000_000;
+
+interface ImageDimensionLimits {
+  readonly maxPixelEdge: number;
+  readonly maxPixels: number;
+}
+
+const USER_ATTACHMENT_DIMENSION_LIMITS: ImageDimensionLimits = {
+  maxPixelEdge: LOUNGE_ATTACHMENT_MAX_PIXEL_EDGE,
+  maxPixels: LOUNGE_ATTACHMENT_MAX_PIXELS,
+};
+
+const BOT_CATALOG_DIMENSION_LIMITS: ImageDimensionLimits = {
+  maxPixelEdge: BOT_CATALOG_MAX_PIXEL_EDGE,
+  maxPixels: BOT_CATALOG_MAX_PIXELS,
+};
+
 /** Raw decoded raster image dimensions parsed directly from container headers. */
 export interface ImageDimensions {
   readonly width: number;
@@ -190,14 +211,17 @@ function validatePositiveDimensions(width: number, height: number): ImageDimensi
   return { width, height };
 }
 
-function assertDimensionsWithinLimit(dimensions: ImageDimensions): void {
+function assertDimensionsWithinLimit(
+  dimensions: ImageDimensions,
+  limits: ImageDimensionLimits,
+): void {
   if (
-    dimensions.width > LOUNGE_ATTACHMENT_MAX_PIXEL_EDGE ||
-    dimensions.height > LOUNGE_ATTACHMENT_MAX_PIXEL_EDGE ||
-    dimensions.width * dimensions.height > LOUNGE_ATTACHMENT_MAX_PIXELS
+    dimensions.width > limits.maxPixelEdge ||
+    dimensions.height > limits.maxPixelEdge ||
+    dimensions.width * dimensions.height > limits.maxPixels
   ) {
     throw new LoungeValidationError(
-      `Image dimensions exceed maximum ${LOUNGE_ATTACHMENT_MAX_PIXEL_EDGE}x${LOUNGE_ATTACHMENT_MAX_PIXEL_EDGE} pixels`,
+      `Image dimensions exceed maximum ${limits.maxPixelEdge}px edge or ${limits.maxPixels} total pixels`,
       { code: LOUNGE_ERROR_CODE_ATTACHMENT_DIMENSIONS_EXCEEDED },
     );
   }
@@ -357,6 +381,7 @@ function resizeAndEncodeWebp(
   buffer: Buffer,
   maxEdge: number,
   enforceUploadByteLimit: boolean,
+  dimensionLimits: ImageDimensionLimits = USER_ATTACHMENT_DIMENSION_LIMITS,
 ): ProcessedLoungeAttachment {
   if (buffer.length === 0) {
     throw new LoungeValidationError('Uploaded image file is empty', {
@@ -371,7 +396,7 @@ function resizeAndEncodeWebp(
 
   const originalMimeType = detectRasterMimeByMagicBytes(buffer);
   const headerDimensions = parseImageDimensionsBeforeDecode(buffer, originalMimeType);
-  assertDimensionsWithinLimit(headerDimensions);
+  assertDimensionsWithinLimit(headerDimensions, dimensionLimits);
   const exifOrientation =
     originalMimeType === 'image/jpeg' ? extractJpegExifOrientation(buffer) : 1;
 
@@ -389,7 +414,7 @@ function resizeAndEncodeWebp(
     const actualWidth = decoded.get_width();
     const actualHeight = decoded.get_height();
     const actualDimensions = validatePositiveDimensions(actualWidth, actualHeight);
-    assertDimensionsWithinLimit(actualDimensions);
+    assertDimensionsWithinLimit(actualDimensions, dimensionLimits);
 
     const target = computeThumbnailDimensions(
       actualDimensions.width,
@@ -446,15 +471,26 @@ function resizeAndEncodeWebp(
 export function validateAndConvertUserAttachmentToWebp(
   buffer: Buffer,
 ): ProcessedLoungeAttachment {
-  return resizeAndEncodeWebp(buffer, LOUNGE_ATTACHMENT_THUMB_MAX_EDGE, true);
+  return resizeAndEncodeWebp(
+    buffer,
+    LOUNGE_ATTACHMENT_THUMB_MAX_EDGE,
+    true,
+    USER_ATTACHMENT_DIMENSION_LIMITS,
+  );
 }
 
 /**
  * Downscales a verified Bot illustration binary buffer preserving aspect ratio up to `maxEdge`
- * pixels and encodes a clean `image/webp` thumbnail buffer via Photon WebAssembly.
+ * pixels and encodes a clean `image/webp` thumbnail buffer via Photon WebAssembly using trusted
+ * Bot catalog dimension limits (`BOT_CATALOG_MAX_PIXEL_EDGE`, `BOT_CATALOG_MAX_PIXELS`).
  *
  * @throws LoungeValidationError When image headers or pixels fail magic-byte or dimension validation.
  */
 export function generateBotImageThumbnailWebp(buffer: Buffer, maxEdge = 400): Buffer {
-  return resizeAndEncodeWebp(buffer, maxEdge, false).webpBuffer;
+  return resizeAndEncodeWebp(
+    buffer,
+    maxEdge,
+    false,
+    BOT_CATALOG_DIMENSION_LIMITS,
+  ).webpBuffer;
 }
