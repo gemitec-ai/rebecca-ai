@@ -59,35 +59,35 @@
     "id": "guidelines-ng-commercial-paywall",
     "category": "guidelines",
     "authoritativePath": "/guidelines#prohibited",
-    "title": "NG: 無断商用販売・有料ペイウォール・NFT・企業広告 / Commercial Sales, Paywalls & NFTs (Section 05 NG-1)",
+    "title": "NG: 無断商用販売・有料ペイウォール・NFT・企業広告 / Commercial Sales, Paywalls & NFTs (Section 05-1)",
     "summary": "事前の書面許諾なく、グッズ・印刷物・デジタルデータの営利販売、有料ダウンロード、FANBOX・Patreon等の有料会員・支援者限定（ペイウォール）コンテンツ配信、NFT・暗号資産化、および企業広告・プロモーションへの無断起用を行うことは禁止です。 | Unauthorized commercial sales or merchandise manufacturing, paid digital downloads, paywalled/subscriber-exclusive distribution (e.g., FANBOX, Patreon), NFTs or crypto-assets, and corporate advertising or promotional use without prior written authorization are strictly prohibited."
   },
   {
     "id": "guidelines-ng-clone-bots",
     "category": "guidelines",
     "authoritativePath": "/guidelines#prohibited",
-    "title": "NG: クローンBot・なりすましアカウント・対話サービスの公開 / Public Clone Bots & Impersonation (Section 05 NG-2)",
+    "title": "NG: クローンBot・なりすましアカウント・対話サービスの公開 / Public Clone Bots & Impersonation (Section 05-2)",
     "summary": "MIT Licenseの公開ソースコードの利用有無を問わず、また「非公式（unofficial）」と明記していても、{{CHARACTER_ENGLISH_NAME}}（{{CHARACTER_NAME}}）の名称・ビジュアル・音声・ペルソナ定義データセット・世界観設定を流用して模倣・クローン・なりすましを行う対話Bot、SNSアカウント、対話サービス等を一般公開・運営する行為は厳禁です。 | Regardless of whether MIT-licensed source code is used and regardless of an \"unofficial\" label, deploying or operating public clone bots, social accounts, or conversational services that impersonate, mimic, or clone {{CHARACTER_ENGLISH_NAME}} ({{CHARACTER_NAME}}) using the character's name, likeness, voice, or persona lore/datasets is strictly prohibited."
   },
   {
     "id": "guidelines-ng-rewards-and-models",
     "category": "guidelines",
     "authoritativePath": "/guidelines#prohibited",
-    "title": "NG: 有料リワード流出・改変・AI学習投入・AIモデル商用化や公式詐称 / Supporter Rewards & Model Misuse (Section 05 NG-3, NG-4)",
+    "title": "NG: 有料リワード流出・改変・AI学習投入・AIモデル商用化や公式詐称 / Supporter Rewards & Model Misuse (Section 05-3)",
     "summary": "有料サポーター限定デジタルリワードの無断転載・再配布・改変・AI学習や画像生成ツールへの投入、ならびに公式イラストの自作発言・トレス・そのままの再配布は禁止です。また、{{CHARACTER_ENGLISH_NAME}}に関するLoRA・ファインチューニングモデル・音声モデル等の商用販売、重みファイルやAPIの販売、無断の有償API/外部生成サービスでのホスティング、公式モデルと詐称・誤認させる配布も禁止です。 | Reposting, redistributing, altering, or feeding paid Supporter Digital Rewards into AI training/generation tools is prohibited, as is claiming authorship, tracing, or redistributing official illustrations as-is. Commercializing or spoofing LoRA/fine-tuned/voice models, selling weights or APIs, unauthorized paid third-party API hosting, or distributing models under false \"official\" representation is strictly prohibited."
   },
   {
     "id": "guidelines-ng-ai-merch",
     "category": "guidelines",
     "authoritativePath": "/guidelines#prohibited",
-    "title": "NG: AI生成画像単体（無加工・軽微加工）の物理グッズ化 / Raw or Lightly Edited AI Physical Merch (Section 05 NG-5)",
+    "title": "NG: AI生成画像単体（無加工・軽微加工）の物理グッズ化 / Raw or Lightly Edited AI Physical Merch (Section 05-1 / Quick Ref NG)",
     "summary": "生成AIの出力画像をそのまま、または軽微な加工のみで印刷した物理グッズ（アクスタ・缶バッジ・アパレル・印刷物等）の制作・頒布・販売は、趣味の小規模同人頒布であっても禁止です。 | Producing, distributing, or selling physical merchandise printed directly from raw or lightly edited AI-generated images is strictly prohibited, even in small-scale hobbyist doujin contexts."
   },
   {
     "id": "guidelines-ng-harmful-content",
     "category": "guidelines",
     "authoritativePath": "/guidelines#prohibited",
-    "title": "NG: R-18/NSFW・暴力・政治宗教宣伝・誹謗中傷・権利侵害 / NSFW, Hate, Political Advocacy & Infringement (Section 05 NG-6)",
+    "title": "NG: R-18/NSFW・暴力・政治宗教宣伝・誹謗中傷・権利侵害 / NSFW, Hate, Political Advocacy & Infringement (Sections 05-4 & 05-5)",
     "summary": "R-18・R-18G・露骨な性的表現（NSFW）、過度な暴力・残虐表現（グロテスク）、特定の政治・宗教・思想的信条の宣伝、他者への誹謗中傷・ヘイトスピーチ・ハラスメント、法令または公序良俗に反する行為、および第三者の著作権・商標権・肖像権・パブリシティ権・プライバシー権その他の権利侵害は禁止です。 | Explicit R-18/R-18G/NSFW sexual content, extreme violence or gore, political/religious/ideological advocacy, defamation, hate speech, harassment, acts contrary to law or public order and morals, and infringement of third-party copyrights, trademarks, publicity, or privacy rights are strictly prohibited."
   },
   {
@@ -115,42 +115,91 @@
     "id": "quota-daily-reset",
     "category": "quota",
     "authoritativePath": "/",
-    "title": "毎日の利用回数（デイリー枠）リセット時刻 / Daily Quota Reset Timing (User Local Midnight)",
-    "summary": "Private Loungeのデイリー会話枠は、固定のUTCや日本時間9時ではなく、ユーザーごとに設定された「ローカルタイムゾーンの午前0時（深夜00:00）」に毎日リセットされます。未使用のデイリー枠は翌日に繰り越されません（非ロールオーバー）。タイムゾーン変更時は不正な早期リセット防止のため、前回リセットから最低24時間経過するまで次回リセット時刻が調整（クランプ）されます。あなたの正確なタイムゾーン・次回リセット時刻・残り枠は同時に返却される userSnapshot（userTimezone / nextDailyResetAtLocal / dailyTurnQuota / dailyRemainingTurns）を最優先で参照してください。 | Daily turn quota resets at the user's configured local midnight (00:00 in userTimezone)—NOT fixed UTC or 09:00 JST unless that matches the user's local midnight. Unused daily turns do NOT roll over. Timezone changes clamp the next reset to at least 24 hours after the last reset to prevent early-reset abuse. Always cite the dynamic userSnapshot (userTimezone, nextDailyResetAtLocal, dailyTurnQuota, dailyRemainingTurns) for the user's exact reset time and allowance."
+    "title": "毎日の会話回数（デイリー枠）リセット時刻 / Daily Quota Reset Timing (User Local Midnight)",
+    "summary": "Private Loungeの毎日付与される会話枠は、固定のUTCや日本時間9時ではなく、メニューの「オプション」（英語: Options）で設定している「お住まいの地域の深夜0時（00:00）」に毎日リセットされます。未使用の毎日枠は翌日に繰り越されません。タイムゾーンを変更した直後は不正な早期リセット防止のため、前回リセットから最低24時間経過するまで次回リセット時刻が調整されます。正確なタイムゾーン・次回リセット時刻・残り回数は同時に渡される userSnapshot を優先して案内し、UIの画面名は「プラン・利用状況」（英語: Plans & Billing）や「オプション」（英語: Options）を使ってください。 | Daily turn allowance resets at 00:00 midnight in the user's configured timezone inside Options (NOT fixed UTC or 09:00 JST unless that matches local midnight). Unused daily turns do NOT roll over. After changing timezone, the next reset is clamped to at least 24 hours after the previous reset. Use userSnapshot for exact reset timing and counts, and refer users to Plans & Billing / Options in the UI."
   },
   {
     "id": "quota-fifo-tickets-expiry",
     "category": "quota",
     "authoritativePath": "/",
-    "title": "消費順序（FIFO）とチケット・保有ロット有効期限 / Turn Consumption Order (FIFO) & Per-Lot Expiry",
-    "summary": "会話回数は必ず「本日のデイリー枠」から先に消費され、使い切った後に「購入済み・ボーナスチケット等のクレジットロット」から有効期限が早い順（FIFO）に消費されます。レガシーロットや契約プランによって日次上限・各ロットの有効期限は異なる場合があるため、一律の数値や一律の有効期限を決め打ちせず、必ず「Billing Hub（課金・クレジット管理画面）」に表示されている各ロットの正確な残数と有効期限、および userSnapshot（tier / status / dailyTurnQuota / dailyRemainingTurns / purchasedRemainingTurns）を確認するよう案内してください。 | Turns are consumed strictly DAILY first, then purchased/bonus credit lots in FIFO order (earliest expiry first). Daily allowances and per-lot expiry dates depend on the user's active plan and individual lot terms (legacy lots may differ), so never claim a blanket quota or blanket expiry duration. Direct users to check exact per-lot balances and expiry dates inside the Billing Hub and rely on userSnapshot for current counts."
+    "title": "消費順序と保有チケット・特典の有効期限 / Turn Consumption Order & Ticket Expiry",
+    "summary": "会話回数は必ず「本日の毎日枠（繰越なし）」から先に消費され、使い切った後に「保有チケット・特典」から有効期限が近い順に消費されます。日次上限や各チケット・特典の有効期限はプランや付与時期によって異なる場合があるため、一律の数値や一律の有効期限を決め打ちせず、必ずメニューの「プラン・利用状況」＞「契約・残高」タブ（画面右上の残り回数ボタンからも移動可。英語: Plans & Billing > Subscription）で正確な残数と有効期限を確認するよう案内してください。 | Turns are consumed daily allowance first (no rollover), then tickets and bonus turns ordered by earliest expiry first. Because daily allowances and per-lot expiry dates depend on the user's active plan and issuance terms, never claim a blanket quota or blanket expiry duration. Direct users to check exact balances and expiry dates under menu Plans & Billing > Subscription (also accessible from the remaining-turns button at the top right)."
   },
   {
     "id": "access-x-login-no-follow",
     "category": "access",
     "authoritativePath": "/",
-    "title": "Xフォロー不要・新規登録とログイン方法 / No X Follow Required & Sign-Up vs. Login",
-    "summary": "Private Loungeの利用・新規登録・ログインにあたり、公式Xアカウント（{{X_HANDLE}}）のフォローや相互フォローは一切不要です。X OAuth 2.0認証で直接利用できます。初回利用時は利用規約・免責事項のスクロール確認と言語・タイムゾーン設定を含む「新規登録（Sign-Up）オンボーディング」から進み、登録済みの方はそのまま「ログイン（Login）」から入室できます。 | Following or mutual-following {{X_HANDLE}} on X is NOT required to register or use Private Lounge. Users authenticate directly via X OAuth 2.0: new users complete the Sign-Up onboarding flow (scroll-gated consent + language/timezone setup), while existing accounts can enter directly via Login."
+    "title": "Xフォロー不要・新規登録・別端末からのログイン / No X Follow Required, Sign-Up & Multi-Device Login",
+    "summary": "Private Loungeの利用にあたり、公式Xアカウント（{{X_HANDLE}}）のフォローや相互フォローは一切不要です。Xアカウントで認証してそのまま利用できます。初回登録時は「新規登録」タブで免責事項・利用規約を最後までスクロールして同意・確認し、言語とタイムゾーンを選んで開始します。すでに登録済みの方が別端末や新しいブラウザから入室する場合は、履歴が無くても画面右側の「ログイン」タブに切り替えて「登録済みXアカウントでログイン」ボタンから直接ログインできます。なお提供開始段階（Phase 1）では欧州経済領域（EEA）・英国・スイスからの利用は制限されています。 | Following or mutual-following {{X_HANDLE}} on X is NOT required. New users complete the Sign-Up tab (scroll-gated consent + language/timezone setup). Already-registered users on a new device or browser can switch to the Login tab (always available even with no browser history) and sign in directly with their linked X account. During Phase 1, access from the EEA, UK, and Switzerland is restricted."
   },
   {
     "id": "billing-plans-stripe",
     "category": "billing",
     "authoritativePath": "/",
-    "title": "料金プラン・Stripe決済・解約と再開 / Plans, Pricing, Stripe SAQ-A Checkout & Cancellation",
-    "summary": "現在の提供プラン、最新価格・通貨・税区分、買い切りチケット、月額サブスクリプション、支払い方法変更、解約・再開手続きはすべてアプリ内の「Billing Hub」で確認・操作できます。決済はStripe Checkout（SAQ-A準拠）で処理され、Private Lounge側にクレジットカード番号等の決済情報が保存されることはありません。会話内で価格を推測・固定回答せず、常に最新のBilling Hubを参照するよう案内してください。 | Current plans, pricing, currency/tax details, one-time tickets, monthly subscription terms, payment updates, and cancel/resume controls are all managed directly inside the Billing Hub. Payments run through Stripe SAQ-A Checkout (card details are never stored on Lounge servers). Do not guess or hardcode prices—direct users to the Billing Hub."
+    "title": "料金プラン・都度チケット・支払い・解約と再開 / Plans, Tickets, Stripe Checkout & Cancellation",
+    "summary": "現在提供中のプラン、最新価格・通貨・税込表示、都度チケット、月額スタンダードプラン、お支払い方法の変更、解約予約・再開手続き、購入履歴の確認はすべてメニューの「プラン・利用状況」（英語: Plans & Billing、画面右上の残り回数ボタンからも移動可）の「プラン・購入」「契約・残高」「購入履歴」タブで操作できます。決済・カード情報保管はすべてStripe公式画面で処理され、Private Lounge側にカード番号が保存されることはありません。会話内で価格や提供状況を固定で推測せず、最新の「プラン・利用状況」画面および {{PORTAL_ORIGIN}}/legal を案内してください（無料βなど新規購入を一時停止している期間もあります）。 | Current plans, pricing, locked currency/tax display, top-up tickets, monthly Standard subscription, payment method updates, cancel/resume, and purchase history are all managed under Plans & Billing (tabs: Plans, Subscription, History; also opened from the top-right remaining-turns button). Payments run strictly on Stripe Checkout/Portal and card details are never stored on Lounge servers. Do not guess prices—direct users to Plans & Billing and {{PORTAL_ORIGIN}}/legal (new purchases may be paused during beta periods)."
   },
   {
     "id": "privacy-memory-isolation",
     "category": "privacy",
     "authoritativePath": "/privacy",
-    "title": "一方向メモリ隔離・メッセージ削除・退会 / One-Way Memory Isolation, Message Deletion & Account Withdrawal",
-    "summary": "Private Loungeは公開Xとは厳格に分離されており、公開Xの記憶をPrivate Lounge側が読み取り専用で参照することはありますが、Private Loungeでの会話内容（lounge_*）が公開Xの記憶や投稿へ書き戻されることは一切ない「一方向隔離」設計です。ユーザーは自身が送信した個別メッセージを削除でき、削除するとUI表示から消去され、紐づくRAG記憶およびDreaming待機バッファからも消去されます（消費済みターンの返金や解放済みギャラリー画像の取り消しは行われません）。アカウント全体の退会・完全削除は設定画面から実行できます。 | Strict one-way memory isolation: Public X memory may be read read-only into Private Lounge, while Private Lounge conversations (lounge_*) are NEVER written back to Public X. Users can delete individual user messages (removes UI display and scrubs linked RAG/episodic Dreaming buffer; does not refund consumed turns or revoke unlocked gallery items), and can withdraw/delete their entire account from Account Settings."
+    "title": "公開Xとの記憶分離・メッセージ削除・退会 / Memory Isolation, Message Deletion & Account Withdrawal",
+    "summary": "Private Loungeの会話は公開Xとは分離されており、公開Xでのやり取りの記憶をPrivate Lounge側が参考として読み取ることはありますが、Private Loungeでの会話内容や添付画像が公開Xの投稿・記憶へ漏れたり書き戻されたりすることはありません。自分が送信した個別メッセージは削除でき、本文・添付画像・関連する短期記憶は削除されます（消費済み回数の返金や解放済みギャラリーの取り消しは行われません。削除前に外部AIへ送信済みのデータ、AI側の返答、長期記憶に反映済みの内容は遡って消去されません）。すべての会話履歴と記憶を消したい場合は、メニューの「オプション」＞「退会する」（英語: Options > Delete account）から退会手続きを行えます。 | Private Lounge conversations are strictly isolated from public X: public X context may be read into Lounge as reference, but Lounge conversations and images are NEVER written back to public X. Deleting an individual user message erases its text, attachment, and related short-term memory (does not refund consumed turns or revoke unlocked gallery items; data already sent to external AI, AI replies, and already-consolidated long-term memory are not retroactively erased). To remove all history and stored memory, use menu Options > Delete Account."
   },
   {
     "id": "gallery-unlock-basics",
     "category": "gallery",
     "authoritativePath": "/",
     "title": "ギャラリー解放・再閲覧の仕組み / Artwork Gallery Unlocks",
-    "summary": "Private Loungeの会話の中で{{CHARACTER_ENGLISH_NAME}}（{{CHARACTER_NAME}}）が共有したイラストは、自動的にユーザー専用の「ギャラリー（Gallery）」へ解放・保存され、後からいつでも再閲覧できます。一度解放されたギャラリー画像は、個別のユーザーメッセージを削除した場合でも引き続き閲覧可能です。 | Illustrations shared by {{CHARACTER_ENGLISH_NAME}} ({{CHARACTER_NAME}}) during Private Lounge conversations are automatically unlocked and saved in the user's personal Gallery for re-viewing anytime. Previously unlocked gallery items remain accessible even if an individual user message is deleted."
+    "summary": "Private Loungeの会話の中で{{CHARACTER_ENGLISH_NAME}}（{{CHARACTER_NAME}}）が見せてくれたイラストは、自動的にメニューの「ギャラリー」（英語: Gallery）へ解放・保存され、後からいつでも拡大・再閲覧できます。一度解放されたイラストは、個別のメッセージを削除した場合でも引き続きギャラリーで見られます。 | Illustrations shared by {{CHARACTER_ENGLISH_NAME}} ({{CHARACTER_NAME}}) during Private Lounge conversations are automatically unlocked and saved in menu Gallery for full-size re-viewing anytime. Previously unlocked artwork remains accessible even if an individual user message is deleted."
+  },
+  {
+    "id": "features-languages-timezones",
+    "category": "features",
+    "authoritativePath": "/",
+    "title": "対応9言語とタイムゾーン設定（30地域） / 9 Supported Languages & 30 Timezones",
+    "summary": "Private Loungeは日本語（ja）、英語（en）、ドイツ語（de）、ポルトガル語（pt）、スペイン語（es）、広東語（zh-HK）、ベトナム語（vi）、タイ語（th）、韓国語（ko）の計9言語に対応しています。画面表示だけでなく{{CHARACTER_ENGLISH_NAME}}からの返信言語も切り替わります。タイムゾーンは主要30地域（Asia/Tokyo、Asia/Seoul など）から選択でき、お住まいの地域の朝・昼・夜や毎日0時のリセット時刻に連動します。言語とタイムゾーンは初回登録時だけでなく、メニューの「オプション」（英語: Options）からいつでも変更できます。 | Private Lounge supports 9 languages: Japanese (ja), English (en), German (de), Portuguese (pt), Spanish (es), Hong Kong Cantonese (zh-HK), Vietnamese (vi), Thai (th), and Korean (ko), switching both UI labels and {{CHARACTER_ENGLISH_NAME}}'s reply language. Users can also pick from 30 curated timezones (including Asia/Tokyo and Asia/Seoul) for local time awareness and midnight quota reset. Both can be changed anytime under menu Options."
+  },
+  {
+    "id": "features-chat-attachments-announcements",
+    "category": "features",
+    "authoritativePath": "/",
+    "title": "画像添付・お知らせ・混雑時（再送信）の使い方 / Image Attachments, Announcements & Retry",
+    "summary": "チャットには1回の送信につき画像を1枚添付できます（対応形式: PNG / JPEG / WebP、最大5MB、最大6000×6000ピクセル）。アップロード時に位置情報等のメタデータ（EXIF/GPS）は自動除去され、通常180日経過後に自動削除されます。個人情報や機密情報が写った画像は絶対に送信しないでください。運営からのメンテナンス・更新情報は自動ポップアップのほか、メニューの「お知らせ」（英語: Announcements）からいつでも確認できます。アクセス集中（503エラー等）で送信に失敗した場合は会話回数が自動返却され、入力欄の上に出る「再送信」ボタンから入力内容を保ったままやり直せます。 | Users may attach 1 image per message (PNG, JPEG, or WebP, max 5MB, max 6000x6000px). EXIF/GPS metadata is stripped automatically and attachments auto-delete after 180 days—never upload personal or confidential images. Maintenance and update notices appear as pop-ups and remain viewable under menu Announcements. If sending fails due to high demand (503), the consumed turn is automatically refunded and an inline Retry button above the input lets you resend with your draft preserved."
+  },
+  {
+    "id": "legal-tos-overview",
+    "category": "legal",
+    "authoritativePath": "/tos",
+    "title": "利用規約（Terms of Service）の概要と公式URL / Terms of Service Overview",
+    "summary": "利用規約の正文は {{PORTAL_ORIGIN}}/tos です（日本語版正文・日本法準拠・東京地方裁判所専属管轄）。主な内容は、18歳以上対象（未成年は事前に法定代理人の同意が必要）、Phase 1でのEEA・英国・スイス利用制限、生成AIのベストエフォート提供と軽過失時の損害賠償上限（第2条）、個人情報入力・R-18・権利侵害画像・不正複数アカウント取得等の禁止（第3条）、継続課金の自動更新と解約違約金なし・「プラン・利用状況」＞「契約・残高」からのいつでも解約予約、原則返金不可と重複決済・強行法規等の例外（第4条）、規約違反時の停止や「オプション」からの退会条件（第8条）です。 | The authoritative Terms of Service is {{PORTAL_ORIGIN}}/tos (Japanese original prevails; Japanese law; Tokyo District Court). Key terms: 18+ (guardian consent for minors), Phase 1 EEA/UK/CH restriction, best-effort fictional AI with liability cap for ordinary negligence (Art. 2), prohibited conduct incl. no PII/R-18/infringing uploads or multi-account abuse (Art. 3), monthly renewal with zero-penalty cancellation via Plans & Billing > Subscription and statutory refund exceptions (Art. 4), and suspension/withdrawal rules (Art. 8)."
+  },
+  {
+    "id": "legal-privacy-overview",
+    "category": "legal",
+    "authoritativePath": "/privacy",
+    "title": "プライバシーポリシーの概要・Gemini学習利用・保持期間 / Privacy Policy Overview",
+    "summary": "プライバシーポリシーの正文は {{PORTAL_ORIGIN}}/privacy です。Google Gemini API（無料枠運用中はGoogleの利用規約により入力テキスト・画像・検索クエリがモデル学習や品質評価に使用される可能性あり。個人情報・機密情報は絶対に入力しないでください）および認証・決済のため、米国（Google LLC / Firebase、Stripe, Inc.、X Corp.）で処理される場合があります。カード番号は当方に保存されません。主な保持期限は、添付画像・残回数記録が180日、決済重複防止記録が90日、不正防止用の復元不可ハッシュが3年、Stripe側の確定決済帳簿が税法上5〜7年・異議申立防御90日です。データ全削除は「オプション」＞「退会する」、開示・訂正等の請求は {{PORTAL_ORIGIN}}/legal の窓口から受け付けます。 | The authoritative Privacy Policy is {{PORTAL_ORIGIN}}/privacy. Data may be processed in the U.S. (Google LLC / Firebase, Stripe, Inc., X Corp.) for AI inference, auth, and billing. Under Gemini API Free Tier, Google may use inputs/images/search queries for training and review—never submit PII or secrets. Zero card numbers are stored on our servers. Key retention: 180 days (attachments, quota ledger), 90 days (webhook dedup), 3 years (irreversible anti-abuse hash), and 5–7 years tax / 90-day dispute window on Stripe. Self-delete via Options > Delete Account; privacy requests via {{PORTAL_ORIGIN}}/legal."
+  },
+  {
+    "id": "legal-tokushoho-contact",
+    "category": "legal",
+    "authoritativePath": "/legal",
+    "title": "特定商取引法に基づく表記・運営者・お問い合わせ窓口 / Legal Notice & Inquiry Contact",
+    "summary": "特定商取引法に基づく表記とお問い合わせ窓口は {{PORTAL_ORIGIN}}/legal （/tokushoho からも転送）です。販売業者表示は「{{LEGAL_OPERATOR_NAME}}（運営: AKINA）」で、事業者氏名・所在地・電話番号は窓口へのご請求があれば遅滞なく電子メール等で開示します。お問い合わせメールアドレスはBot収集対策として「@」を「[at mark]」表記で {{PORTAL_ORIGIN}}/legal に掲載しており、商用の個別相談等は公式X（{{X_HANDLE}}）のDMでも受け付けています。決済手段（クレジットカード・Apple Pay・Google Pay・Link等）、引き渡し時期（Loungeは即時反映、サポーター限定ダウンロードは30分間有効）、動作環境も同ページで確認できます。 | Legal Notice (Act on Specified Commercial Transactions) and inquiry contact are at {{PORTAL_ORIGIN}}/legal (/tokushoho redirects there). Seller: {{LEGAL_OPERATOR_NAME}} (operated by AKINA); legal name, address, and phone are disclosed promptly by email upon request. The contact email is shown with \"[at mark]\" anti-bot notation on /legal; commercial inquiries are also accepted via DM to {{X_HANDLE}}. Payment methods, delivery timing (instant for Lounge; 30-minute download link for Supporter Program), and system requirements are listed there."
+  },
+  {
+    "id": "portal-supporters-program",
+    "category": "portal",
+    "authoritativePath": "/supporters",
+    "title": "公式サポータープログラム（公開X支援） / Official Supporter Program",
+    "summary": "公式ポータルの「公式サポータープログラム」（{{PORTAL_ORIGIN}}/supporters）は、公開Xでの活動や開発・運用コストを応援する都度支援制度です。Private Loungeの月額プランや会話回数チケットとは別建てのため、サポーター支援をしてもLoungeの会話回数は増えません。プランはブロンズ（¥500）・シルバー（¥1,000）・ゴールド（¥3,000）の税込一口制（Stripe決済）で、特典は高画質デジタルイラストのダウンロード（決済完了から30分間のみ有効・期限後の再発行不可・私的利用限定）、任意の公式Xお礼ポスト、およびサポーター名簿へのニックネーム掲載です。 | The Official Supporter Program ({{PORTAL_ORIGIN}}/supporters) is a one-time sponsorship program supporting public X operations and compute costs—it is separate from Private Lounge plans and tickets and does NOT grant Lounge turns. Tiers: Bronze (¥500), Silver (¥1,000), Gold (¥3,000) tax-inclusive via Stripe. Perks include a high-resolution digital illustration download (strictly valid for 30 minutes after checkout, non-reissuable, personal use only), optional thank-you post on X, and optional Hall of Fame roster listing."
+  },
+  {
+    "id": "portal-external-links",
+    "category": "portal",
+    "authoritativePath": "/",
+    "title": "公式ポータル・GitHub・PixAI・pixiv・YouTube・公式X / Official Portal & External Links",
+    "summary": "公式ポータル・外部リンク一覧です。公式ポータルサイト: {{PORTAL_ORIGIN}} ／ 公式Xアカウント: {{X_URL}} （{{X_HANDLE}}） ／ GitHub公式リポジトリ（コアソースコードはMIT License、{{CHARACTER_ENGLISH_NAME}}のキャラクターIPは除外）: {{GITHUB_URL}} ／ PixAI公式共有LoRAモデル（非商用AIファンアート向け）: {{PIXAI_URL}} ／ pixiv公式アーカイブ（高画質イラスト）: {{PIXIV_URL}} ／ YouTube公式チャンネル（動画・ショート）: {{YOUTUBE_URL}}。二次創作の可否や商用条件は必ず {{PORTAL_ORIGIN}}/guidelines を案内してください。 | Official links: Portal ({{PORTAL_ORIGIN}}), X ({{X_URL}} / {{X_HANDLE}}), GitHub OSS repository (MIT-licensed core code; {{CHARACTER_ENGLISH_NAME}} Character IP excluded: {{GITHUB_URL}}), PixAI official shared LoRA for non-commercial AI fan art ({{PIXAI_URL}}), pixiv illustration archive ({{PIXIV_URL}}), and YouTube channel ({{YOUTUBE_URL}}). Always cite {{PORTAL_ORIGIN}}/guidelines for derivative-works rules."
   }
 ]

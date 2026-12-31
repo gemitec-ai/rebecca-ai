@@ -1,5 +1,5 @@
 import { ApiError, type GoogleGenAI } from '@google/genai';
-import { getActivePersona } from '@rebecca/persona';
+import { getActivePersona, getActivePortalConfig } from '@rebecca/persona';
 import { loadLoungeRuntimeConfig } from '../../src/config/loungeConfig';
 import { GeminiLoungeAiAdapter } from '../../src/features/sessions/adapters/geminiLoungeAi.adapter';
 import {
@@ -7,6 +7,7 @@ import {
   FAQ_EMBEDDING_MODEL,
   getInterpolatedLoungeFaqEntries,
   getRawLoungeFaqEntries,
+  interpolatePersonaPlaceholders,
   l2NormalizeVector,
   parseLoungeFaqVectors,
   parseRawLoungeFaqEntries,
@@ -42,9 +43,9 @@ describe('loungeHelpCatalog & pure gemini-embedding-001 retrieval', () => {
   });
 
   describe('loungeFaqEntries.json parity and zero keyword arrays', () => {
-    it('contains zero keyword/alias fields and omits hardcoded quota/expiry/price claims', () => {
+    it('contains zero keyword/alias fields, zero internal jargon, and covers all 29 FAQ topics', () => {
       const entries = getRawLoungeFaqEntries();
-      expect(entries.length).toBeGreaterThanOrEqual(20);
+      expect(entries).toHaveLength(29);
 
       for (const entry of entries) {
         const keys = Object.keys(entry);
@@ -53,6 +54,11 @@ describe('loungeHelpCatalog & pure gemini-embedding-001 retrieval', () => {
         expect(entry.summary).not.toMatch(/\b50\/day\b/i);
         expect(entry.summary).not.toMatch(/\b60-day\b/i);
         expect(entry.summary).not.toMatch(/\b60 days\b/i);
+        expect(entry.summary).not.toMatch(/Billing Hub/i);
+        expect(entry.summary).not.toContain('クレジットロット');
+        expect(entry.summary).not.toContain('lounge_*');
+        expect(entry.summary).not.toContain('Dreaming待機バッファ');
+        expect(entry.summary).not.toContain('SAQ-A');
       }
 
       const ids = new Set(entries.map((entry) => entry.id));
@@ -78,20 +84,119 @@ describe('loungeHelpCatalog & pure gemini-embedding-001 retrieval', () => {
       expect(ids.has('billing-plans-stripe')).toBe(true);
       expect(ids.has('privacy-memory-isolation')).toBe(true);
       expect(ids.has('gallery-unlock-basics')).toBe(true);
+      expect(ids.has('features-languages-timezones')).toBe(true);
+      expect(ids.has('features-chat-attachments-announcements')).toBe(true);
+      expect(ids.has('legal-tos-overview')).toBe(true);
+      expect(ids.has('legal-privacy-overview')).toBe(true);
+      expect(ids.has('legal-tokushoho-contact')).toBe(true);
+      expect(ids.has('portal-supporters-program')).toBe(true);
+      expect(ids.has('portal-external-links')).toBe(true);
     });
 
-    it('interpolates persona placeholders completely with no leftover template braces', () => {
+    it('interpolates persona placeholders completely with external links and fails fast on unknown or unconfigured tokens', () => {
       const interpolated = getInterpolatedLoungeFaqEntries('rebecca');
       const persona = getActivePersona('rebecca');
+      const portalConfig = getActivePortalConfig('rebecca');
       for (const entry of interpolated) {
         expect(entry.title).not.toMatch(/\{\{[A-Z_]+\}\}/);
         expect(entry.summary).not.toMatch(/\{\{[A-Z_]+\}\}/);
         expect(entry.authoritativeUrl.startsWith(persona.metadata.lounge.portalOrigin)).toBe(true);
       }
 
-      const tokens = resolveLoungePersonaPlaceholders(persona, 'https://portal.example.com/');
+      const linksEntry = interpolated.find((entry) => entry.id === 'portal-external-links');
+      expect(linksEntry?.summary).toContain(portalConfig.social.githubUrl!);
+      expect(linksEntry?.summary).toContain(portalConfig.social.pixaiUrl!);
+      expect(linksEntry?.summary).toContain(portalConfig.social.pixivUrl!);
+      expect(linksEntry?.summary).toContain(portalConfig.social.youtubeUrl!);
+      expect(linksEntry?.summary).toContain(portalConfig.social.xUrl);
+
+      const tokushohoEntry = interpolated.find((entry) => entry.id === 'legal-tokushoho-contact');
+      expect(tokushohoEntry?.summary).toContain(portalConfig.legalOperatorName);
+
+      const tokens = resolveLoungePersonaPlaceholders(
+        persona,
+        portalConfig,
+        'https://portal.example.com/',
+      );
       expect(tokens.PORTAL_ORIGIN).toBe('https://portal.example.com');
       expect(tokens.CHARACTER_ENGLISH_NAME).toBe(persona.metadata.englishName);
+      expect(tokens.LEGAL_OPERATOR_NAME).toBe(portalConfig.legalOperatorName);
+      expect(tokens.X_URL).toBe(portalConfig.social.xUrl);
+
+      const customPersona = {
+        ...persona,
+        metadata: {
+          ...persona.metadata,
+          id: 'custom_persona',
+          socialHandle: '@custom_bot',
+          hardware: {
+            ...persona.metadata.hardware,
+            coreArchitecture: {
+              ...persona.metadata.hardware.coreArchitecture,
+              repositoryUrl: 'https://github.com/example/custom-bot',
+            },
+          },
+        },
+      };
+      const customPortalConfig = {
+        ...portalConfig,
+        characterId: 'custom_persona',
+        legalOperatorName: 'Custom Project',
+        social: {
+          xUrl: 'https://x.com/custom_bot',
+          xHandle: '@custom_bot',
+        },
+      };
+      const customTokens = resolveLoungePersonaPlaceholders(
+        customPersona,
+        customPortalConfig,
+        'https://custom.example.com/',
+      );
+      expect(customTokens.X_URL).toBe('https://x.com/custom_bot');
+      expect(customTokens.GITHUB_URL).toBe('https://github.com/example/custom-bot');
+      expect(customTokens.LEGAL_OPERATOR_NAME).toBe('Custom Project');
+      expect(customTokens.PIXAI_URL).toBeUndefined();
+      expect(customTokens.PIXIV_URL).toBeUndefined();
+      expect(customTokens.YOUTUBE_URL).toBeUndefined();
+
+      expect(() =>
+        interpolatePersonaPlaceholders('PixAI: {{PIXAI_URL}}', customTokens),
+      ).toThrow('Persona placeholder "{{PIXAI_URL}}" is not configured on the active portal config');
+
+      expect(() =>
+        resolveLoungePersonaPlaceholders(
+          {
+            ...customPersona,
+            metadata: { ...customPersona.metadata, socialHandle: '@@@' },
+          },
+          customPortalConfig,
+          'https://custom.example.com/',
+        ),
+      ).toThrow('missing socialHandle');
+
+      expect(() =>
+        resolveLoungePersonaPlaceholders(customPersona, customPortalConfig, '///'),
+      ).toThrow('missing lounge.portalOrigin');
+
+      expect(() =>
+        resolveLoungePersonaPlaceholders(
+          customPersona,
+          { ...customPortalConfig, legalOperatorName: '   ' },
+          'https://custom.example.com/',
+        ),
+      ).toThrow('missing legalOperatorName');
+
+      expect(() =>
+        resolveLoungePersonaPlaceholders(
+          customPersona,
+          { ...customPortalConfig, social: { ...customPortalConfig.social, xUrl: '   ' } },
+          'https://custom.example.com/',
+        ),
+      ).toThrow('missing social.xUrl');
+
+      expect(() =>
+        interpolatePersonaPlaceholders('Hello {{UNKNOWN_TOKEN}}', tokens),
+      ).toThrow('Unknown persona placeholder "{{UNKNOWN_TOKEN}}"');
     });
   });
 
@@ -113,7 +218,27 @@ describe('loungeHelpCatalog & pure gemini-embedding-001 retrieval', () => {
         parseRawLoungeFaqEntries([
           { id: 'bad', category: 'quota', authoritativePath: 'relative', title: 'T', summary: 'S' },
         ]),
-      ).toThrow('must start with "/"');
+      ).toThrow('must start with a single "/"');
+      expect(() =>
+        parseRawLoungeFaqEntries([
+          { id: 'bad', category: 'quota', authoritativePath: '//evil.example.com', title: 'T', summary: 'S' },
+        ]),
+      ).toThrow('must start with a single "/"');
+
+      const unnormalized = makeUnitBasis(0);
+      unnormalized[0] = 2;
+      expect(() =>
+        parseLoungeFaqVectors(
+          {
+            model: FAQ_EMBEDDING_MODEL,
+            outputDimensionality: FAQ_EMBEDDING_DIMENSIONS,
+            normalized: true,
+            generatedAt: '2026-12-30T00:00:00.000Z',
+            vectors: [{ id: 'a', values: unnormalized }],
+          },
+          new Set(['a']),
+        ),
+      ).toThrow('not L2-normalized');
 
       expect(() => parseLoungeFaqVectors(null)).toThrow('must be an object');
       expect(() =>
@@ -193,9 +318,29 @@ describe('loungeHelpCatalog & pure gemini-embedding-001 retrieval', () => {
         rankLoungeHelpEntriesByVector(makeUnitBasis(1), 'all', {
           entries: customEntries,
           vectorsById: customVectors,
-          topK: Number.NaN,
+          topK: 0,
         }),
-      ).toThrow('topK must be a finite number');
+      ).toThrow('topK must be a positive safe integer');
+
+      expect(() =>
+        rankLoungeHelpEntriesByVector(makeUnitBasis(1), 'all', {
+          entries: customEntries,
+          vectorsById: customVectors,
+          topK: 1.5,
+        }),
+      ).toThrow('topK must be a positive safe integer');
+
+      expect(() =>
+        rankLoungeHelpEntriesByVector(makeUnitBasis(1), 'all', {
+          entries: customEntries,
+        }),
+      ).toThrow('Both options.entries and options.vectorsById must be supplied together');
+
+      expect(() =>
+        rankLoungeHelpEntriesByVector(makeUnitBasis(1), 'all', {
+          vectorsById: customVectors,
+        }),
+      ).toThrow('Both options.entries and options.vectorsById must be supplied together');
     });
 
     it('fails fast on wrong-dimension or zero-norm query vectors with zero keyword fallback', () => {
@@ -245,7 +390,12 @@ describe('loungeHelpCatalog & pure gemini-embedding-001 retrieval', () => {
         },
       });
       expect(prompt).toContain('[lookup_lounge_help]');
-      expect(prompt).toContain('Do NOT answer policy, reset-hour, pricing, or legal-permission questions from memory.');
+      expect(prompt).toContain('supported languages or timezones');
+      expect(prompt).toContain('image attachments/announcements/503 retries');
+      expect(prompt).toContain('official external links');
+      expect(prompt).toContain(
+        'Do NOT answer policy, language-count, reset-hour, pricing, link, or legal-permission questions from memory.',
+      );
     });
   });
 

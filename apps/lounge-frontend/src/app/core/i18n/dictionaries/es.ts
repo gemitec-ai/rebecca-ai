@@ -33,7 +33,7 @@ export const LOUNGE_COPY_ES: LoungeLocaleCopy = {
   loginCalloutTitle: 'Acceso para miembros registrados',
   loginCta: 'Entrar con cuenta X registrada',
   scrollRequiredError: 'Desplázate hasta el final del aviso y marca todas las casillas obligatorias.',
-  disclaimerVersionLabel: 'Versión de Términos',
+  appVersionLabel: 'Versión',
   openMenuAria: 'Abrir menú',
   closeMenuAria: 'Cerrar menú',
   dismissErrorAria: 'Cerrar error',

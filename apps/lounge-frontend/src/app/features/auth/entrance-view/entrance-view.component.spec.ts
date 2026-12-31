@@ -102,6 +102,8 @@ describe('EntranceViewComponent', () => {
     expect(text).not.toContain('ONE-WAY X SYNC');
     expect(text).not.toContain('DB ISOLATED');
     expect(root.querySelector('select')).toBeNull();
+    expect(text).toContain(LOUNGE_COPY_JA.appVersionLabel);
+    expect(text).not.toContain('規約バージョン');
     expect(text).toContain('v1.46.0');
 
     expect(root.querySelectorAll('#disclaimer-scroll-box .disclaimer-clause')).toHaveLength(6);
