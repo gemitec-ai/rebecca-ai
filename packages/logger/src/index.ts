@@ -45,11 +45,31 @@ function isSensitiveLogKey(key: string, value: unknown): boolean {
   return SENSITIVE_LOG_KEY_PATTERNS.some((pattern) => pattern.test(key));
 }
 
+const MAX_LOG_STRING_LENGTH = 512;
+
+interface SanitizedError {
+  name: string;
+  message: string;
+  code?: string | number;
+  cause?: unknown;
+}
+
 function sanitizeSingleLineString(value: string, maxStringLen: number): string {
   const singleLine = value.replace(/[\r\n]+/g, ' ');
   return singleLine.length > maxStringLen
     ? `${singleLine.slice(0, maxStringLen)}...[truncated]`
     : singleLine;
+}
+
+function extractSafeErrorCode(error: Error, maxStringLen: number): string | number | undefined {
+  const rawCode: unknown = Reflect.get(error, 'code');
+  if (typeof rawCode === 'string') {
+    return sanitizeSingleLineString(rawCode, maxStringLen);
+  }
+  if (typeof rawCode === 'number' && Number.isFinite(rawCode)) {
+    return rawCode;
+  }
+  return undefined;
 }
 
 function sanitizeLogValue(
@@ -81,10 +101,14 @@ function sanitizeLogValue(
   }
   seen.add(value);
   if (value instanceof Error) {
-    const errorObj: Record<string, unknown> = {
+    const errorObj: SanitizedError = {
       name: sanitizeSingleLineString(value.name, maxStringLen),
       message: sanitizeSingleLineString(value.message, maxStringLen),
     };
+    const safeCode = extractSafeErrorCode(value, maxStringLen);
+    if (safeCode !== undefined) {
+      errorObj.code = safeCode;
+    }
     if (value.cause !== undefined) {
       errorObj.cause = sanitizeLogValue(value.cause, seen, maxStringLen, depth + 1);
     }
@@ -109,7 +133,7 @@ function sanitizeLogValue(
  * protection, sensitive-key redaction, and length truncation.
  */
 export function safeSerializeUnknown(value: unknown, maxLength = 2048): string {
-  const sanitized = sanitizeLogValue(value, new WeakSet<object>(), 512);
+  const sanitized = sanitizeLogValue(value, new WeakSet<object>(), MAX_LOG_STRING_LENGTH);
   let serialized: string;
   try {
     serialized = JSON.stringify(sanitized) ?? String(sanitized);
@@ -162,6 +186,8 @@ export interface StructuredLogPayload {
     name?: string;
     message?: string;
     stack?: string;
+    code?: string | number;
+    cause?: unknown;
   };
   context?: Record<string, unknown>;
   [key: string]: unknown;
@@ -279,14 +305,23 @@ export class Logger {
     const sanitizedError = payload.error
       ? {
           ...payload.error,
+          ...(typeof payload.error.name === 'string'
+            ? { name: payload.error.name.replace(/[\r\n]+/g, ' ') }
+            : {}),
           ...(typeof payload.error.message === 'string'
             ? { message: payload.error.message.replace(/[\r\n]+/g, ' ') }
+            : {}),
+          ...(typeof payload.error.code === 'string'
+            ? { code: payload.error.code.replace(/[\r\n]+/g, ' ') }
             : {}),
         }
       : undefined;
     const sanitizedContext =
       payload.context !== undefined
-        ? (sanitizeLogValue(payload.context, new WeakSet<object>(), 512) as Record<string, unknown>)
+        ? (sanitizeLogValue(payload.context, new WeakSet<object>(), MAX_LOG_STRING_LENGTH) as Record<
+            string,
+            unknown
+          >)
         : undefined;
     const entry: StructuredLogPayload = {
       timestamp: new Date().toISOString(),
@@ -373,13 +408,20 @@ export class Logger {
     traceHeader?: string,
   ): void {
     const traceInfo = this.parseTraceContext(traceHeader);
-    let errorObj: { name?: string; message?: string; stack?: string } | undefined;
+    let errorObj: StructuredLogPayload['error'];
 
     if (err instanceof Error) {
+      const sanitizedError = sanitizeLogValue(
+        err,
+        new WeakSet<object>(),
+        MAX_LOG_STRING_LENGTH,
+      ) as SanitizedError;
       errorObj = {
-        name: err.name,
-        message: err.message,
+        name: sanitizedError.name,
+        message: sanitizedError.message,
         stack: err.stack,
+        ...(sanitizedError.code !== undefined ? { code: sanitizedError.code } : {}),
+        ...(sanitizedError.cause !== undefined ? { cause: sanitizedError.cause } : {}),
       };
     } else if (err && typeof err === 'object') {
       errorObj = {
@@ -389,7 +431,7 @@ export class Logger {
     } else if (err !== undefined) {
       errorObj = {
         name: 'PrimitiveError',
-        message: String(err),
+        message: sanitizeSingleLineString(String(err), MAX_LOG_STRING_LENGTH),
       };
     }
 
