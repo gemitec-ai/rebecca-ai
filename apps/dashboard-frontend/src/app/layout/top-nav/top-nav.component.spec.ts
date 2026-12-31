@@ -149,4 +149,23 @@ describe('TopNavComponent', () => {
     const header = (fixture.nativeElement as HTMLElement).querySelector('header.topbar');
     expect(header).toBeTruthy();
   });
+
+  it('should omit dropdown version when empty and normalize single v prefix', () => {
+    const el = fixture.nativeElement as HTMLElement;
+    const toggleContainer = el.querySelector('.user-menu > div:last-child') as HTMLElement;
+    toggleContainer.click();
+    fixture.detectChanges();
+
+    component.configService.version.set('');
+    fixture.detectChanges();
+    expect(el.querySelector('.user-dropdown-version')).toBeNull();
+
+    component.configService.version.set('1.59.0');
+    fixture.detectChanges();
+    expect(el.querySelector('.user-dropdown-version')?.textContent?.trim()).toBe('v1.59.0');
+
+    component.configService.version.set('v1.59.0');
+    fixture.detectChanges();
+    expect(el.querySelector('.user-dropdown-version')?.textContent?.trim()).toBe('v1.59.0');
+  });
 });

@@ -59,6 +59,33 @@ export class LoungeAdminController {
     return raw.trim();
   }
 
+  /** Handles `GET /api/v1/lounge/settings/signup-cap`. */
+  public async getSignupCapSettings(req: AuthenticatedRequest, res: Response): Promise<void> {
+    try {
+      const settings = await this.useCase.getSignupCapSettings();
+      res.status(200).json(settings);
+    } catch (err) {
+      handleError(res, err, 'GET /api/v1/lounge/settings/signup-cap', getTraceHeader(req));
+    }
+  }
+
+  /** Handles `PATCH /api/v1/lounge/settings/signup-cap`. */
+  public async updateSignupCapSettings(req: AuthenticatedRequest, res: Response): Promise<void> {
+    try {
+      const adminUid = this.requireAdminUid(req);
+      if (typeof req.body !== 'object' || req.body === null || Array.isArray(req.body)) {
+        throw new LoungeAdminHttpError(400, 'Request body must be a JSON object');
+      }
+      const updated = await this.useCase.updateSignupCapSettings(
+        adminUid,
+        req.body as Record<string, unknown>,
+      );
+      res.status(200).json(updated);
+    } catch (err) {
+      handleError(res, err, 'PATCH /api/v1/lounge/settings/signup-cap', getTraceHeader(req));
+    }
+  }
+
   /** Handles `GET /api/v1/lounge/users`. */
   public async listUsers(req: AuthenticatedRequest, res: Response): Promise<void> {
     try {

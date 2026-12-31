@@ -1,6 +1,7 @@
 import type { Firestore, Query } from '@google-cloud/firestore';
 import { getCollections, type DbCollections } from '@rebecca/db';
 import {
+  LOUNGE_RUNTIME_SETTINGS_GLOBAL_DOC_ID,
   projectEffectiveLoungeQuota,
   type LoungeAccountStatus,
   type LoungeAdminUserStatusFilter,
@@ -11,7 +12,9 @@ import {
   type LoungeAnnouncementTargetAudience,
   type LoungeAnnouncementTranslations,
   type LoungeCreditLotDoc,
+  type LoungeRuntimeSettingsDoc,
   type LoungeSubscriptionDoc,
+  type LoungeSystemCounterDoc,
   type LoungeUserDoc,
 } from '@rebecca/types';
 
@@ -19,6 +22,8 @@ const DELETE_BATCH_LIMIT = 450;
 const SEARCH_FALLBACK_SCAN_CAP = 500;
 const GALLERY_COUNT_BATCH_SIZE = 20;
 const DOC_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
+const UTC_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const DAILY_SIGNUP_COUNTER_PREFIX = 'daily_signups_';
 
 /** Raised inside a transaction when an announcement update would violate the sourceLocale invariant. */
 export class AnnouncementInvariantError extends Error {
@@ -42,6 +47,12 @@ export interface LoungeAdminUserPageRaw {
   readonly users: LoungeUserDoc[];
   readonly totalItems: number;
   readonly searchTruncated: boolean;
+}
+
+/** Raw persistence result combining runtime sign-up cap settings and today's UTC counter. */
+export interface LoungeSignupCapSettingsRaw {
+  readonly settings: LoungeRuntimeSettingsDoc | null;
+  readonly todaySignupCount: number;
 }
 
 /** Deletes all documents matched by `query` in bounded 450-write chunks. */
@@ -77,6 +88,58 @@ export class LoungeAdminRepository {
   public async findUserByUid(uid: string): Promise<LoungeUserDoc | null> {
     const snap = await this.collections.loungeUsers.doc(uid).get();
     return snap.exists ? (snap.data() ?? null) : null;
+  }
+
+  /**
+   * Batch-reads `lounge_runtime_settings/global` and `lounge_system_counters/daily_signups_{dateUtc}`
+   * in a single `firestore.getAll()` RPC. Missing documents resolve to `settings: null` and
+   * `todaySignupCount: 0`.
+   *
+   * @throws Error if `dateUtc` is not formatted as `YYYY-MM-DD`.
+   */
+  public async getSignupCapSettings(dateUtc: string): Promise<LoungeSignupCapSettingsRaw> {
+    if (!UTC_DATE_PATTERN.test(dateUtc)) {
+      throw new Error(`Invalid UTC date format "${dateUtc}" (expected YYYY-MM-DD)`);
+    }
+    const settingsRef = this.collections.loungeRuntimeSettings.doc(
+      LOUNGE_RUNTIME_SETTINGS_GLOBAL_DOC_ID,
+    );
+    const counterRef = this.collections.loungeSystemCounters.doc(
+      `${DAILY_SIGNUP_COUNTER_PREFIX}${dateUtc}`,
+    );
+    const [settingsSnap, counterSnap] = await this.firestore.getAll(settingsRef, counterRef);
+    const settings = settingsSnap.exists
+      ? ((settingsSnap.data() as LoungeRuntimeSettingsDoc | undefined) ?? null)
+      : null;
+    const counter = counterSnap.exists
+      ? ((counterSnap.data() as LoungeSystemCounterDoc | undefined) ?? null)
+      : null;
+    return {
+      settings,
+      todaySignupCount: counter !== null ? counter.count : 0,
+    };
+  }
+
+  /**
+   * Persists the global daily new sign-up cap override to `lounge_runtime_settings/global`.
+   * Setting `globalDailySignupCap` to `null` clears the override so `lounge-backend` falls
+   * back to its configured environment variable default.
+   */
+  public async updateSignupCapSettings(
+    globalDailySignupCap: number | null,
+    adminUid: string,
+    nowIso: string,
+  ): Promise<LoungeRuntimeSettingsDoc> {
+    const doc: LoungeRuntimeSettingsDoc = {
+      id: LOUNGE_RUNTIME_SETTINGS_GLOBAL_DOC_ID,
+      globalDailySignupCap,
+      updatedAt: nowIso,
+      updatedBy: adminUid,
+    };
+    await this.collections.loungeRuntimeSettings
+      .doc(LOUNGE_RUNTIME_SETTINGS_GLOBAL_DOC_ID)
+      .set(doc);
+    return doc;
   }
 
   /** Batch-loads `lounge_subscriptions` documents in a single `firestore.getAll()` RPC. */

@@ -464,10 +464,13 @@ describe('packages/logger', () => {
       }
       logger.error('Deep chain error', deepErr);
       const deepOutput = JSON.parse(stderrWriteSpy.mock.calls[0][0]);
-      let cursor: any = deepOutput.error;
+      let cursor: { message?: unknown; cause?: unknown } = deepOutput.error as {
+        message?: unknown;
+        cause?: unknown;
+      };
       for (let i = 0; i < 5; i += 1) {
         expect(cursor.message).toBe(`level-${i}`);
-        cursor = cursor.cause;
+        cursor = cursor.cause as { message?: unknown; cause?: unknown };
       }
       expect(cursor.message).toBe('level-5');
       expect(cursor.cause).toBe('[MaxDepth]');
@@ -505,6 +508,26 @@ describe('packages/logger', () => {
         toJSON: '[Function]',
       });
       expect(rawLine).not.toContain('leak@example.com');
+    });
+
+    it('redacts edge shared secret header keys (x-lounge-edge-secret and custom edge secret headers)', () => {
+      const logger = createLogger('lounge-backend');
+      logger.warn('Blocked request missing edge secret', {
+        'x-lounge-edge-secret': 'super-sensitive-edge-secret-value-12345',
+        'x-custom-edge-secret': 'another-sensitive-secret-value-67890',
+        path: '/api/v1/lounge/config',
+      });
+
+      expect(stdoutWriteSpy).toHaveBeenCalledTimes(1);
+      const rawLine: string = stdoutWriteSpy.mock.calls[0][0];
+      const output = JSON.parse(rawLine);
+      expect(output.context).toEqual({
+        'x-lounge-edge-secret': '[REDACTED]',
+        'x-custom-edge-secret': '[REDACTED]',
+        path: '/api/v1/lounge/config',
+      });
+      expect(rawLine).not.toContain('super-sensitive-edge-secret-value-12345');
+      expect(rawLine).not.toContain('another-sensitive-secret-value-67890');
     });
   });
 });

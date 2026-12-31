@@ -466,7 +466,7 @@ test.describe('Dashboard Private Lounge Admin & Multi-Language Announcements E2E
     await expect(page.locator('#ann-lang-tab-en')).toBeFocused();
     await expect(page.locator('#ann-lang-tab-en')).toHaveAttribute('aria-selected', 'true');
 
-    // AI Translate Missing fills all 7 target locales and applies AI badges
+    // AI Translate Missing fills all 8 target locales and applies AI badges
     await page.locator('#btn-translate-missing').click();
     await expect(page.locator('#ann-lang-tab-th .lang-chip.ai')).toBeVisible({ timeout: 5000 });
     await page.locator('#ann-lang-tab-th').click();

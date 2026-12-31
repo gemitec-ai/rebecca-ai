@@ -11,6 +11,7 @@ import { rateLimit } from 'express-rate-limit';
 import helmet from 'helmet';
 import type { LoungeRuntimeConfigDto } from '@rebecca/types';
 import { createLoungeAuthMiddleware } from './middleware/loungeAuth';
+import { createLoungeEdgeSecretMiddleware } from './middleware/loungeEdgeAuth';
 import { LoungeAuthController } from './features/auth/controllers/loungeAuth.controller';
 import { createLoungeAuthRouter } from './features/auth/routers/loungeAuth.router';
 import { LoungeAccountController } from './features/account/controllers/loungeAccount.controller';
@@ -25,7 +26,7 @@ import { LoungeAnnouncementController } from './features/announcements/controlle
 import { createLoungeAnnouncementRouter } from './features/announcements/routers/loungeAnnouncement.router';
 import { LoungeBillingController } from './features/billing/controllers/loungeBilling.controller';
 import { createLoungeBillingRouter } from './features/billing/routers/loungeBilling.router';
-import { extractTraceHeader } from './utils/errors';
+import { extractTraceHeader, handleLoungeControllerError } from './utils/errors';
 import { loungeLogger, toSingleLineLog } from './utils/logger';
 import {
   createProductionLoungeDependencies,
@@ -56,7 +57,7 @@ function mountAuthenticatedLoungeZone(
  */
 export function createLoungeApp(deps: LoungeAppDependencies): Express {
   const app = express();
-  app.set('trust proxy', 1);
+  app.set('trust proxy', deps.trustProxyHops ?? 1);
   app.use(helmet());
   app.use(
     cors({
@@ -92,7 +93,7 @@ export function createLoungeApp(deps: LoungeAppDependencies): Express {
       )
     : null;
 
-  // CRITICAL: Stripe webhooks require unparsed raw body bytes BEFORE express.json() and global IP rate limiting.
+  // CRITICAL: Stripe webhooks require unparsed raw body bytes BEFORE express.json(), edge auth, and global IP rate limiting.
   if (billingController) {
     app.post(
       '/api/v1/lounge/webhooks/stripe',
@@ -100,6 +101,33 @@ export function createLoungeApp(deps: LoungeAppDependencies): Express {
       (req: Request, res: Response) => billingController.handleWebhook(req, res),
     );
   }
+
+  app.get('/api/v1/lounge/health', (_req: Request, res: Response) => {
+    res.status(200).json({
+      status: 'ok',
+      service: 'lounge-backend',
+      version: deps.appVersion,
+    });
+  });
+
+  if (deps.batchRouter) {
+    app.use('/api/v1/lounge/batch', express.json({ limit: '256kb' }), deps.batchRouter);
+  }
+  if (deps.internalAdminRouter) {
+    app.use('/internal/lounge', express.json({ limit: '256kb' }), deps.internalAdminRouter);
+  }
+
+  // Enforce opt-in edge shared secret BEFORE global express.json() and IP rate limiting
+  // so unauthorized direct-origin hits consume zero body parsing or rate-limit quota.
+  // (Stripe webhooks, health, batch OIDC, and internal admin OIDC bypass this check above.)
+  app.use(
+    '/api/v1/lounge',
+    createLoungeEdgeSecretMiddleware({
+      secret: deps.edgeSharedSecret,
+      previousSecret: deps.edgeSharedSecretPrevious,
+      headerName: deps.edgeSecretHeaderName,
+    }),
+  );
 
   app.use(express.json({ limit: '256kb' }));
   app.use(
@@ -119,45 +147,50 @@ export function createLoungeApp(deps: LoungeAppDependencies): Express {
     authEmulatorHost: deps.authEmulatorHost,
   });
 
-  app.get('/api/v1/lounge/health', (_req: Request, res: Response) => {
-    res.status(200).json({
-      status: 'ok',
-      service: 'lounge-backend',
-      version: deps.appVersion,
-    });
-  });
-
   const isNonDeployedEmulatorConfig =
     deps.useEmulators === true &&
     deps.nodeEnv !== 'production' &&
     deps.nodeEnv !== 'staging' &&
     !deps.isCloudRun;
 
-  app.get('/api/v1/lounge/config', (_req: Request, res: Response) => {
-    const configPayload: LoungeRuntimeConfigDto = {
-      appVersion: deps.appVersion,
-      disclaimerVersion: deps.disclaimerVersion,
-      persona: deps.personaBranding,
-      ...(deps.legalUrls ? { legalUrls: deps.legalUrls } : {}),
-      ...(deps.firebaseWebConfig ? { firebase: deps.firebaseWebConfig } : {}),
-      ...(deps.xOAuth2ClientId ? { xOAuth2ClientId: deps.xOAuth2ClientId } : {}),
-      ...(isNonDeployedEmulatorConfig && deps.xOAuth2AuthorizeEndpoint
-        ? { xOAuth2AuthorizeEndpoint: deps.xOAuth2AuthorizeEndpoint }
-        : {}),
-      ...(deps.useEmulators !== undefined ? { useEmulators: deps.useEmulators } : {}),
-      ...(deps.nodeEnv !== undefined
-        ? { production: deps.nodeEnv === 'production' || deps.nodeEnv === 'staging' || Boolean(deps.isCloudRun) }
-        : {}),
-      ...(deps.phase2EeaEnabled !== undefined
-        ? { phase2EeaEnabled: deps.phase2EeaEnabled }
-        : {}),
-      ...(deps.billingEnabled !== undefined ? { billingEnabled: deps.billingEnabled } : {}),
-      ...(deps.newPurchasesPaused !== undefined
-        ? { newPurchasesPaused: deps.newPurchasesPaused }
-        : {}),
-      ...(deps.contactEmail !== undefined ? { contactEmail: deps.contactEmail } : {}),
-    };
-    res.status(200).json(configPayload);
+  app.get('/api/v1/lounge/config', async (req: Request, res: Response) => {
+    const traceHeader = extractTraceHeader(req);
+    try {
+      const capStatus = await deps.authUseCase.getDailySignupCapStatus();
+      const configPayload: LoungeRuntimeConfigDto = {
+        appVersion: deps.appVersion,
+        disclaimerVersion: deps.disclaimerVersion,
+        persona: deps.personaBranding,
+        ...(deps.legalUrls ? { legalUrls: deps.legalUrls } : {}),
+        ...(deps.firebaseWebConfig ? { firebase: deps.firebaseWebConfig } : {}),
+        ...(deps.xOAuth2ClientId ? { xOAuth2ClientId: deps.xOAuth2ClientId } : {}),
+        ...(isNonDeployedEmulatorConfig && deps.xOAuth2AuthorizeEndpoint
+          ? { xOAuth2AuthorizeEndpoint: deps.xOAuth2AuthorizeEndpoint }
+          : {}),
+        ...(deps.useEmulators !== undefined ? { useEmulators: deps.useEmulators } : {}),
+        ...(deps.nodeEnv !== undefined
+          ? {
+              production:
+                deps.nodeEnv === 'production' ||
+                deps.nodeEnv === 'staging' ||
+                Boolean(deps.isCloudRun),
+            }
+          : {}),
+        ...(deps.phase2EeaEnabled !== undefined
+          ? { phase2EeaEnabled: deps.phase2EeaEnabled }
+          : {}),
+        ...(deps.billingEnabled !== undefined ? { billingEnabled: deps.billingEnabled } : {}),
+        ...(deps.newPurchasesPaused !== undefined
+          ? { newPurchasesPaused: deps.newPurchasesPaused }
+          : {}),
+        dailySignupCapReached: capStatus.dailySignupCapReached,
+        signupsPaused: capStatus.signupsPaused,
+        ...(deps.contactEmail !== undefined ? { contactEmail: deps.contactEmail } : {}),
+      };
+      res.status(200).json(configPayload);
+    } catch (err) {
+      handleLoungeControllerError(res, err, 'GET /api/v1/lounge/config', traceHeader);
+    }
   });
 
   const enableLocalEmulatorAuthorize =
@@ -260,12 +293,6 @@ export function createLoungeApp(deps: LoungeAppDependencies): Express {
       requireAuth,
       createLoungeBillingRouter(billingController),
     );
-  }
-  if (deps.batchRouter) {
-    app.use('/api/v1/lounge/batch', deps.batchRouter);
-  }
-  if (deps.internalAdminRouter) {
-    app.use('/internal/lounge', deps.internalAdminRouter);
   }
 
   // Express error boundary catching malformed JSON / oversized payloads and unexpected middleware failures

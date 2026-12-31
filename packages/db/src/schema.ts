@@ -155,6 +155,10 @@ export const COLLECTIONS = {
    */
   LOUNGE_SYSTEM_COUNTERS: 'lounge_system_counters',
   /**
+   * Persistent (non-TTL) Private Lounge runtime settings singleton (`global`).
+   */
+  LOUNGE_RUNTIME_SETTINGS: 'lounge_runtime_settings',
+  /**
    * Admin-authored in-app Private Lounge announcements (Markdown body, severity, locale).
    */
   LOUNGE_ANNOUNCEMENTS: 'lounge_announcements',
@@ -291,6 +295,7 @@ export type {
   LoungeAccountStatus,
   LoungeAdminAnnouncementItemDto,
   LoungeAdminAnnouncementListResponseDto,
+  LoungeAdminSignupCapSettingsDto,
   LoungeAdminSuspendRequestDto,
   LoungeAdminUnsuspendRequestDto,
   LoungeAdminUserDetailDto,
@@ -336,6 +341,7 @@ export type {
   LoungeQuotaDeltaType,
   LoungeQuotaLedgerDoc,
   LoungeRagMemoryDoc,
+  LoungeRuntimeSettingsDoc,
   LoungeSenderRole,
   LoungeSessionDoc,
   LoungeSubscription,
@@ -353,6 +359,7 @@ export type {
   LoungeUser,
   LoungeUserDisclaimerConsent,
   LoungeUserDoc,
+  UpdateLoungeAdminSignupCapRequestDto,
 } from '@rebecca/types';
 export {
   toPublicLoungeAnnouncement,

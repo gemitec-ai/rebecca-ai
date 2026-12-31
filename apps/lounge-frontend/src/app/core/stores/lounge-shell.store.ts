@@ -64,6 +64,8 @@ export class LoungeShellStore {
   public readonly phase2EeaEnabled = signal<boolean>(false);
   public readonly billingEnabled = signal<boolean>(true);
   public readonly newPurchasesPaused = signal<boolean>(false);
+  public readonly dailySignupCapReached = signal<boolean>(false);
+  public readonly signupsPaused = signal<boolean>(false);
   public readonly contactEmail = signal<string | null>(null);
   public readonly legalUrls = signal<LoungeLegalUrlsDto | null>(null);
   public readonly isLoading = signal<boolean>(false);
@@ -131,6 +133,8 @@ export class LoungeShellStore {
       this.billingEnabled.set(config.billingEnabled);
     }
     this.newPurchasesPaused.set(config.newPurchasesPaused === true);
+    this.dailySignupCapReached.set(config.dailySignupCapReached === true);
+    this.signupsPaused.set(config.signupsPaused === true);
     if (config.contactEmail !== undefined) {
       this.contactEmail.set(config.contactEmail);
     }
@@ -237,6 +241,8 @@ export class LoungeShellStore {
         return this.t('errorBillingComingSoon');
       case 'NEW_PURCHASES_PAUSED':
         return this.t('errorNewPurchasesPaused');
+      case 'DAILY_SIGNUP_CAP_REACHED':
+        return this.t('errorDailySignupCapReached');
       case 'TRIAL_ALREADY_USED':
         return this.t('errorTrialAlreadyUsed');
       case 'SUBSCRIPTION_ALREADY_ACTIVE':

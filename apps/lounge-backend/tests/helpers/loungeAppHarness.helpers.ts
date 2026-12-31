@@ -218,15 +218,27 @@ export function buildFakeLoungeAppDeps(overrides: FakeLoungeAppDepsOverrides = {
     async findUserByXUserId(xUserId: string) {
       return currentUser && currentUser.xUserId === xUserId ? currentUser : null;
     },
+    async getEffectiveDailySignupStatus(envCap: number, dateUtc?: string) {
+      const targetDate = dateUtc ?? new Date().toISOString().slice(0, 10);
+      const todaySignupCount = dailySignupsByUtcDate.get(targetDate) ?? 0;
+      const signupsPaused = envCap === 0;
+      return {
+        effectiveCap: envCap,
+        todaySignupCount,
+        signupsPaused,
+        dailySignupCapReached: signupsPaused || todaySignupCount >= envCap,
+      };
+    },
     async createUserWithConsent(input: CreateLoungeUserWithConsentInput) {
       if (currentUser && (currentUser.uid === input.uid || currentUser.xUserId === input.xUserId)) {
         throw new LoungeConflictError('An account linked to this X account is already registered');
       }
       const todayUtc = new Date().toISOString().slice(0, 10);
       const currentCount = dailySignupsByUtcDate.get(todayUtc) ?? 0;
-      if (currentCount >= input.globalDailySignupCap) {
+      if (input.globalDailySignupCap === 0 || currentCount >= input.globalDailySignupCap) {
         throw new LoungeQuotaExhaustedError(
           'Daily registration capacity reached; please try again later',
+          { code: 'DAILY_SIGNUP_CAP_REACHED' },
         );
       }
       dailySignupsByUtcDate.set(todayUtc, currentCount + 1);
@@ -300,6 +312,9 @@ export function buildFakeLoungeAppDeps(overrides: FakeLoungeAppDepsOverrides = {
         currentUser = null;
         cascadeDeletedCount += 1;
       }
+    },
+    async deleteOrphanedAuthUser() {
+      // No-op in unit test harness; covered directly by repository tests.
     },
   };
 

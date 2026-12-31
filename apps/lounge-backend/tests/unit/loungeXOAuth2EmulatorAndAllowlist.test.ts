@@ -32,6 +32,7 @@ import {
 } from '../../src/features/auth/adapters/localEmulatorXOAuth2.adapter';
 import type { ILoungeAuthRepository } from '../../src/features/auth/repositories/loungeAuth.repository';
 import { LoungeAuthUseCase } from '../../src/features/auth/usecases/loungeAuth.usecase';
+import { createInMemoryFirestore } from '../helpers/inMemoryFirestore.helpers';
 
 const VALID_VERIFIER = 'verifier_1234567890123456789012345678901234567890';
 const ALLOWED_ORIGINS = ['http://127.0.0.1:4300', 'http://localhost:4300'];
@@ -71,6 +72,13 @@ function createIssueCode(adapter: LocalEmulatorXOAuth2Adapter) {
 function createRestrictedUseCase() {
   const createUserWithConsent = jest.fn();
   const findUserByUid = jest.fn().mockResolvedValue(null);
+  const getEffectiveDailySignupStatus = jest.fn().mockResolvedValue({
+    effectiveCap: 20,
+    todaySignupCount: 0,
+    signupsPaused: false,
+    dailySignupCapReached: false,
+  });
+  const deleteOrphanedAuthUser = jest.fn().mockResolvedValue(undefined);
   const verifyBearerToken = jest.fn();
   const exchangeCodeForProfile = jest.fn();
   const createCustomToken = jest.fn(async () => 'minted_alpha_token');
@@ -78,6 +86,7 @@ function createRestrictedUseCase() {
     {
       findUserByUid,
       findUserByXUserId: jest.fn(),
+      getEffectiveDailySignupStatus,
       createUserWithConsent,
       updateUserPreferences: jest.fn(),
       updateUserDisclaimerConsent: jest.fn(),
@@ -86,6 +95,7 @@ function createRestrictedUseCase() {
       updateUserStatus: jest.fn(),
       revokeSession: jest.fn(),
       deleteUser: jest.fn(),
+      deleteOrphanedAuthUser,
     } as ILoungeAuthRepository,
     { verifyBearerToken },
     'v1.45.2',
@@ -129,7 +139,8 @@ describe('Local Emulator X OAuth 2.0 Adapter & Alpha Allowlist', () => {
         CORS_ALLOWED_ORIGINS: 'http://127.0.0.1:4300',
         LOUNGE_PUBLIC_ORIGIN: 'http://127.0.0.1:4300',
       });
-      const emuDeps = createProductionLoungeDependencies({}, { config: emuConfig });
+      const { firestore } = createInMemoryFirestore();
+      const emuDeps = createProductionLoungeDependencies({}, { config: emuConfig, firestore });
       return { emuDeps, emuApp: createLoungeApp(emuDeps) };
     };
 

@@ -48,6 +48,8 @@ describe('LoungeAnnouncementsTabComponent', () => {
   beforeEach(async () => {
     localStorage.clear();
     repo = {
+      getSignupCapSettings: jest.fn(),
+      updateSignupCapSettings: jest.fn(),
       listUsers: jest.fn(),
       getUserDetail: jest.fn(),
       suspendUser: jest.fn(),

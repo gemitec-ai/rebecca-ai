@@ -1,5 +1,6 @@
 import type {
   LoungeCurrency,
+  LoungeLanguage,
   LoungePortalFlow,
   LoungeProductId,
 } from '@rebecca/types';
@@ -76,6 +77,8 @@ export interface CreateLoungeStripeCheckoutInput {
   readonly allowPromotionCodes: boolean;
   readonly enableInvoiceCreation: boolean;
   readonly submitMessage: string;
+  /** Optional BCP-47 UI locale passed directly to Stripe Hosted Checkout. */
+  readonly locale?: LoungeLanguage;
   readonly metadata: Readonly<Record<string, string>>;
 }
 

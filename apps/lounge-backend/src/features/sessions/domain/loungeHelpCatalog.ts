@@ -263,6 +263,17 @@ export function rankLoungeHelpEntriesByVector(
     if (!storedVec) {
       throw new Error(`Missing precomputed FAQ vector for entry "${entry.id}"`);
     }
+    if (!Array.isArray(storedVec) || storedVec.length !== normalizedQuery.length) {
+      throw new Error(
+        `Precomputed FAQ vector for entry "${entry.id}" must have length ${normalizedQuery.length}`,
+      );
+    }
+    const storedNorm = computeVectorNorm(storedVec);
+    if (!Number.isFinite(storedNorm) || Math.abs(storedNorm - 1) > UNIT_NORM_TOLERANCE) {
+      throw new Error(
+        `Precomputed FAQ vector for entry "${entry.id}" is not L2-normalized (norm=${storedNorm.toFixed(6)})`,
+      );
+    }
     const score = dotProduct(normalizedQuery, storedVec);
     scored.push({
       id: entry.id,

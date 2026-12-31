@@ -104,6 +104,30 @@
 
         @if (facade.authMode() === 'SIGNUP') {
           <div class="auth-panel-body">
+            @if (facade.dailySignupCapReached() || facade.signupsPaused()) {
+              <div
+                id="signup-cap-reached-banner"
+                class="signup-guidance-banner signup-cap-banner"
+                role="status"
+                aria-live="polite"
+              >
+                <span class="material-icons signup-guidance-icon" aria-hidden="true"
+                  >pause_circle_outline</span
+                >
+                <div class="signup-cap-banner-content">
+                  <span>{{ facade.t('signUpCapReachedBanner') }}</span>
+                  <button
+                    id="btn-cap-switch-to-login"
+                    type="button"
+                    class="signup-cap-login-link"
+                    (click)="facade.setAuthMode('LOGIN')"
+                  >
+                    {{ facade.t('tabLogin') }}
+                  </button>
+                </div>
+              </div>
+            }
+
             @if (facade.showAccountNotFoundSignUpBanner()) {
               <div
                 id="signup-account-not-found-banner"
@@ -262,7 +286,11 @@
                   />
                 </svg>
               }
-              <span>{{ facade.t('signUpCta') }}</span>
+              <span>{{
+                facade.dailySignupCapReached() || facade.signupsPaused()
+                  ? facade.t('signUpPausedBtn')
+                  : facade.t('signUpCta')
+              }}</span>
             </button>
           </div>
         } @else {

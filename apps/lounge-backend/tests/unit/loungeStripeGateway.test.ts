@@ -135,6 +135,7 @@ describe('Private Lounge Stripe Gateway Adapters', () => {
         allowPromotionCodes: true,
         enableInvoiceCreation: true,
         submitMessage: 'Submit',
+        locale: 'ja',
         metadata: { uid: 'u1' },
       });
       const subSession = await adapter.createCheckoutSession({
@@ -149,6 +150,7 @@ describe('Private Lounge Stripe Gateway Adapters', () => {
         allowPromotionCodes: false,
         enableInvoiceCreation: false,
         submitMessage: 'Monthly',
+        locale: 'en',
         metadata: { uid: 'u1' },
       });
 
@@ -157,6 +159,15 @@ describe('Private Lounge Stripe Gateway Adapters', () => {
       expect(mockStripe.checkout.sessions.create).toHaveBeenNthCalledWith(
         1,
         expect.objectContaining({
+          locale: 'ja',
+          automatic_tax: { enabled: false },
+          managed_payments: { enabled: false },
+        }),
+      );
+      expect(mockStripe.checkout.sessions.create).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({
+          locale: 'en',
           automatic_tax: { enabled: false },
           managed_payments: { enabled: false },
         }),
@@ -184,6 +195,22 @@ describe('Private Lounge Stripe Gateway Adapters', () => {
           metadata: {},
         }),
       ).rejects.toThrow(/did not return a hosted URL/);
+      await expect(
+        adapter.createCheckoutSession({
+          customerId: 'cus_created_1',
+          uid: 'u1',
+          productId: 'TRIAL_TICKET_50',
+          mode: 'payment',
+          priceId: 'price_t',
+          currency: 'JPY',
+          successUrl: 'https://example.com/ok',
+          cancelUrl: 'https://example.com/cancel',
+          allowPromotionCodes: false,
+          enableInvoiceCreation: false,
+          submitMessage: 'a'.repeat(1201),
+          metadata: {},
+        }),
+      ).rejects.toThrow(/exceeds maximum length/);
     });
 
     it('normalizes expanded Checkout Session customer and payment intent identifiers', async () => {

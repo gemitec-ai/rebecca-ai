@@ -13,6 +13,8 @@ describe('HttpLoungeConfigAdapter', () => {
     disclaimerVersion: 2,
     billingEnabled: false,
     newPurchasesPaused: true,
+    dailySignupCapReached: true,
+    signupsPaused: false,
   });
 
   beforeEach(() => {
@@ -47,6 +49,8 @@ describe('HttpLoungeConfigAdapter', () => {
     );
     expect(loaded.billingEnabled).toBe(false);
     expect(loaded.newPurchasesPaused).toBe(true);
+    expect(loaded.dailySignupCapReached).toBe(true);
+    expect(loaded.signupsPaused).toBe(false);
     expect(loaded.contactEmail).toBe('support [at mark] example.com');
   });
 
@@ -68,6 +72,8 @@ describe('HttpLoungeConfigAdapter', () => {
     expect(stripped.xOAuth2ClientId).toBeUndefined();
     expect(stripped.xOAuth2AuthorizeEndpoint).toBeUndefined();
     expect(stripped.newPurchasesPaused).toBeUndefined();
+    expect(stripped.dailySignupCapReached).toBeUndefined();
+    expect(stripped.signupsPaused).toBeUndefined();
   });
 
   it.each([

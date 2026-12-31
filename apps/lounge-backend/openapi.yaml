@@ -7,6 +7,9 @@ info:
     Stores user data in dedicated `lounge_*` Firestore collections separated from Public X Bot and Admin Dashboard tables.
     Public X memory access (user profile, recent turns, vector RAG, and the active persona's Layer 1/2/3 post memories)
     and Bot image asset lookups are strictly read-only.
+    When `LOUNGE_EDGE_SHARED_SECRET` is configured, all client-facing `/api/v1/lounge/*` routes (excluding `/health`,
+    `POST /webhooks/stripe`, `/batch/*`, and `/internal/lounge/*`) require the configured edge secret header
+    (default `x-lounge-edge-secret`) or return `403` with code `EDGE_AUTH_REQUIRED`.
   version: 1.45.2
 servers:
   - url: http://localhost:8083/api/v1/lounge
@@ -162,7 +165,7 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '429':
-          description: Rate limit exceeded for X OAuth 2.0 authorization code exchange
+          description: Rate limit exceeded for X OAuth 2.0 exchange, or global daily new sign-up cap reached / paused (`DAILY_SIGNUP_CAP_REACHED`) for unregistered users
         '502':
           description: Upstream X OAuth 2.0 token or profile lookup failure
         '503':
@@ -197,6 +200,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '409':
           $ref: '#/components/responses/Conflict'
+        '429':
+          description: Global daily new sign-up cap reached or sign-ups paused (`DAILY_SIGNUP_CAP_REACHED`)
 
   /auth/login:
     post:
@@ -972,6 +977,12 @@ components:
           type: boolean
         newPurchasesPaused:
           type: boolean
+        dailySignupCapReached:
+          type: boolean
+          description: True when today's global UTC new sign-up limit has been reached or sign-ups are paused (`effectiveCap === 0`). Raw counts and caps are never exposed.
+        signupsPaused:
+          type: boolean
+          description: True when new sign-ups are explicitly paused (`effectiveCap === 0`).
         contactEmail:
           type: string
           nullable: true

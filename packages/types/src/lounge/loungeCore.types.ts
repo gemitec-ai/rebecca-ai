@@ -181,6 +181,20 @@ export const LOUNGE_ERROR_CODE_TURN_IN_PROGRESS =
 export const LOUNGE_ERROR_CODE_NEW_PURCHASES_PAUSED =
   'NEW_PURCHASES_PAUSED' as const;
 
+/** Machine-readable error code emitted when the global daily new sign-up cap is reached or paused (`0`). */
+export const LOUNGE_ERROR_CODE_DAILY_SIGNUP_CAP_REACHED =
+  'DAILY_SIGNUP_CAP_REACHED' as const;
+
+/** Machine-readable error code emitted when direct origin access bypasses the configured edge secret header. */
+export const LOUNGE_ERROR_CODE_EDGE_AUTH_REQUIRED =
+  'EDGE_AUTH_REQUIRED' as const;
+
+/** Maximum allowed value for the configurable global daily new sign-up cap override. */
+export const LOUNGE_DAILY_SIGNUP_CAP_MAX = 100_000 as const;
+
+/** Singleton Firestore document ID holding persistent Private Lounge runtime settings. */
+export const LOUNGE_RUNTIME_SETTINGS_GLOBAL_DOC_ID = 'global' as const;
+
 /** Maximum raw image upload size in bytes permitted per Private Lounge chat turn (5 MiB). */
 export const LOUNGE_ATTACHMENT_MAX_BYTES = 5 * 1024 * 1024;
 
@@ -428,4 +442,22 @@ export interface LoungeSystemCounterDoc {
   updatedAt: string;
   /** ISO 8601 expiration timestamp for Firestore TTL cleanup (30 days after update). */
   expireAt: string;
+}
+
+/**
+ * Persistent (non-TTL) Private Lounge runtime settings singleton (`lounge_runtime_settings/global`).
+ * Enables instant cross-instance admin overrides without Cloud Run redeployment.
+ */
+export interface LoungeRuntimeSettingsDoc {
+  /** Singleton document ID (`'global'`). */
+  id: string;
+  /**
+   * Optional daily new sign-up cap override (`null` = fall back to env var, `0` = pause new sign-ups,
+   * `1..100000` = explicit daily limit).
+   */
+  globalDailySignupCap: number | null;
+  /** ISO 8601 timestamp of the most recent admin update. */
+  updatedAt: string;
+  /** Firebase Auth UID of the administrator who last updated this record. */
+  updatedBy: string;
 }

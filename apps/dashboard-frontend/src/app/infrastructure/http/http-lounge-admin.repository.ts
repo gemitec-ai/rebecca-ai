@@ -4,6 +4,7 @@ import { firstValueFrom, type Observable } from 'rxjs';
 import type {
   LoungeAdminAnnouncementItemDto,
   LoungeAdminAnnouncementListResponseDto,
+  LoungeAdminSignupCapSettingsDto,
   LoungeAdminSuspendRequestDto,
   LoungeAdminUnsuspendRequestDto,
   LoungeAdminUserDetailDto,
@@ -12,6 +13,7 @@ import type {
   LoungeTranslateAnnouncementRequestDto,
   LoungeTranslateAnnouncementResponseDto,
   LoungeUpdateAnnouncementRequestDto,
+  UpdateLoungeAdminSignupCapRequestDto,
 } from '@rebecca/types';
 import { environment } from '../../../environments/environment';
 import {
@@ -57,6 +59,25 @@ export class HttpLoungeAdminRepository implements LoungeAdminRepository {
       }
       throw err;
     }
+  }
+
+  /** @inheritdoc */
+  public getSignupCapSettings(): Promise<LoungeAdminSignupCapSettingsDto> {
+    return this.executeRequest(
+      this.http.get<LoungeAdminSignupCapSettingsDto>(`${this.baseUrl}/settings/signup-cap`),
+    );
+  }
+
+  /** @inheritdoc */
+  public updateSignupCapSettings(
+    payload: UpdateLoungeAdminSignupCapRequestDto,
+  ): Promise<LoungeAdminSignupCapSettingsDto> {
+    return this.executeRequest(
+      this.http.patch<LoungeAdminSignupCapSettingsDto>(
+        `${this.baseUrl}/settings/signup-cap`,
+        payload,
+      ),
+    );
   }
 
   /** @inheritdoc */
