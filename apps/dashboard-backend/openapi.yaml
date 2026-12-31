@@ -1118,7 +1118,7 @@ paths:
                   enum: [ja, en]
                 translations:
                   type: object
-                  description: Map keyed by LoungeLanguage (`ja`, `en`, `de`, `pt`, `es`, `zh-HK`, `vi`, `th`). Must include `sourceLocale`.
+                  description: Map keyed by LoungeLanguage (`ja`, `en`, `de`, `pt`, `es`, `zh-HK`, `vi`, `th`, `ko`). Must include `sourceLocale`.
                   additionalProperties:
                     type: object
                     required: [title, content]
@@ -1178,7 +1178,7 @@ paths:
                   description: Target Lounge language codes (duplicates are deduplicated server-side; must not include sourceLocale).
                   items:
                     type: string
-                    enum: [ja, en, de, pt, es, zh-HK, vi, th]
+                    enum: [ja, en, de, pt, es, zh-HK, vi, th, ko]
       responses:
         '200':
           description: Translated `{ sourceLocale, translations }` draft map

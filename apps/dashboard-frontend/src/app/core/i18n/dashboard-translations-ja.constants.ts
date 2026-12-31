@@ -578,7 +578,7 @@ export const DASHBOARD_TRANSLATIONS_JA: Readonly<Record<string, string>> = {
     'lounge.ann_body_label': 'Markdown 本文',
     'lounge.ann_tab_edit': '編集',
     'lounge.ann_tab_preview': 'プレビュー',
-    'lounge.ann_guidance': '基準言語（日本語または英語）を作成後、「AI翻訳」ボタンで残り7言語の下書きを一括生成できます。自動公開はされないため、各言語タブの内容（特に課金・利用規約改定＝民法第548条の4の変更趣旨・変更内容URL・効力発生日）を確認したうえで公開してください。既読は再同意の代替になりません。',
+    'lounge.ann_guidance': '基準言語（日本語または英語）を作成後、「AI翻訳」ボタンで残り8言語の下書きを一括生成できます。自動公開はされないため、各言語タブの内容（特に課金・利用規約改定＝民法第548条の4の変更趣旨・変更内容URL・効力発生日）を確認したうえで公開してください。既読は再同意の代替になりません。',
     'lounge.ann_translate_missing_btn': 'AI翻訳（未入力）',
     'lounge.ann_translate_all_btn': '全言語を再翻訳',
     'lounge.ann_translating': 'AI翻訳中...',

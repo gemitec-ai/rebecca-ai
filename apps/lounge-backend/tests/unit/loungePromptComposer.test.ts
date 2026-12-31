@@ -434,7 +434,7 @@ describe('Private Lounge Prompt Composer & Language Policies', () => {
       expect(capParts[1]!.length).toBeLessThanOrEqual(260);
     });
 
-    it.each(['th', 'zh-HK', 'vi'] as const)(
+    it.each(['th', 'zh-HK', 'vi', 'ko'] as const)(
       'places trailing language lock after Japanese anchors for %s',
       async (lang) => {
         const composed = await composeLoungeDialoguePrompt({
@@ -494,14 +494,19 @@ describe('Private Lounge Prompt Composer & Language Policies', () => {
       },
     );
 
-    it('encodes locale-specific dialect and script rules for zh-HK, th, and vi', () => {
+    it('encodes locale-specific dialect and script rules for zh-HK, th, vi, and ko', () => {
       expect(DIALOGUE_LANGUAGE_DIRECTIVES['zh-HK']).toContain('Hong Kong Cantonese');
       expect(DIALOGUE_LANGUAGE_DIRECTIVES['zh-HK']).toContain('書面語');
       expect(DIALOGUE_LANGUAGE_DIRECTIVES.th).toContain('NEVER output ANY Japanese characters');
       expect(DIALOGUE_LANGUAGE_DIRECTIVES.vi).toContain("NEVER assume the user's gender");
+      expect(DIALOGUE_LANGUAGE_DIRECTIVES.ko).toContain('Korean Hangul');
       expect(buildLoungeSynthesisReminder('zh-HK')).toContain('Hong Kong Cantonese');
       expect(buildLoungeSynthesisReminder('th')).toContain('Thai script only');
       expect(buildLoungeSynthesisReminder('vi')).toContain('gender neutral');
+      expect(buildLoungeSynthesisReminder('ko')).toContain('Korean Hangul only');
+      expect(buildLoungeReplySchemaDescriptions('ko').thoughtDescription).toContain(
+        'zero Japanese characters',
+      );
       expect(buildLoungeReplySchemaDescriptions('th').thoughtDescription).toContain(
         'zero Japanese characters',
       );

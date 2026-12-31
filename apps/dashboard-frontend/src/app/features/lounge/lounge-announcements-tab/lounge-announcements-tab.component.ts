@@ -61,6 +61,7 @@ function createEmptyDraftMap(): AnnouncementDraftMap {
     'zh-HK': { title: '', content: '' },
     vi: { title: '', content: '' },
     th: { title: '', content: '' },
+    ko: { title: '', content: '' },
   };
 }
 
@@ -76,7 +77,7 @@ function hydrateDraftMap(source: LoungeAnnouncementTranslations): AnnouncementDr
 }
 
 /**
- * Multi-language Announcements tab for `/lounge` (#612): 8-language WAI-ARIA tabbed
+ * Multi-language Announcements tab for `/lounge` (#612): 9-language WAI-ARIA tabbed
  * Markdown editor with live preview, AI batch translation, overwrite confirmation,
  * and paginated CRUD table.
  */
@@ -306,7 +307,7 @@ export class LoungeAnnouncementsTabComponent implements OnInit {
     this.clearAiDraftMarker(matched);
   }
 
-  /** Switches the currently edited language tab in the 8-language announcement editor. */
+  /** Switches the currently edited language tab in the 9-language announcement editor. */
   public selectAnnLang(lang: LoungeLanguage): void {
     this.activeAnnLang.set(lang);
   }
@@ -445,7 +446,7 @@ export class LoungeAnnouncementsTabComponent implements OnInit {
     this.editorMode.set('EDIT');
   }
 
-  /** Resets the 8-language announcement editor back to creation mode. */
+  /** Resets the 9-language announcement editor back to creation mode. */
   public resetAnnouncementForm(): void {
     this.translationRequestSeq += 1;
     this.isTranslatingAnn.set(false);
