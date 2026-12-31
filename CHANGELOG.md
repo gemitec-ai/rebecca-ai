@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.60.0](https://github.com/gemitec-ai/rebecca-ai/compare/v1.59.0...v1.60.0) (2026-12-31)
+
+
+### Features
+
+* **lounge:** add runtime signup cap, edge guard, and localized checkout copy ([#680](https://github.com/gemitec-ai/rebecca-ai/issues/680)) ([ee5b09b](https://github.com/gemitec-ai/rebecca-ai/commit/ee5b09b02a25616aebc52d1ab3a1d50c106cbb56))
+
 ## [1.59.0](https://github.com/gemitec-ai/rebecca-ai/compare/v1.58.0...v1.59.0) (2026-12-31)
 
 
