@@ -24,3 +24,6 @@
    - Maintain `>= 80.0%` coverage across Statements (C0), Branches (C1), Functions, and Lines.
    - Run tests with `npm run test` or `npm run test:unit`.
    - Zero ESLint errors (`npm run lint`), zero Secretlint violations (`npm run secret-check`), and 100% OSI license compliance (`npm run license-check`).
+
+5. **Private Lounge Help Corpus Synchronization**:
+   - Whenever `guidelines.html`, `tos.html`, `privacy.html`, `legal.html`, `tokushoho.html`, or FAQ/pricing policies are updated, update `apps/lounge-backend/src/features/sessions/data/loungeFaqEntries.json` in the same Pull Request and regenerate `apps/lounge-backend/src/features/sessions/data/loungeFaqVectors.json` via `npx tsx apps/lounge-backend/scripts/build-lounge-faq-vectors.ts` (also required when swapping the active persona).

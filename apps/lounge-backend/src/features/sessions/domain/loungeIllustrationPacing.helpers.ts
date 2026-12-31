@@ -108,11 +108,19 @@ export function buildToolDispatchTurns(
 export function buildLoungeToolDispatchInstruction(params: {
   readonly allowWebSearch: boolean;
   readonly allowIllustrationLookup: boolean;
+  readonly allowHelpLookup?: boolean;
   readonly pacing: LoungeIllustrationPacingState;
   readonly userTimezone: string;
   readonly now?: Date;
 }): string {
-  const { allowWebSearch, allowIllustrationLookup, pacing, userTimezone, now } = params;
+  const {
+    allowWebSearch,
+    allowIllustrationLookup,
+    allowHelpLookup = false,
+    pacing,
+    userTimezone,
+    now,
+  } = params;
   const sections: string[] = [
     '[Tool Dispatch Phase]',
     'Decide ONLY which registered tool(s) to call for the user\'s latest message. You may invoke multiple tools in parallel in this single round if both are genuinely needed. Do NOT write the final reply, explanation, or JSON. If no tool is needed, reply ONLY with "NO_TOOL".',
@@ -154,6 +162,13 @@ export function buildLoungeToolDispatchInstruction(params: {
       '- Explicit or clearly implied request to see a NEW illustration (in any language, even with typos or casual phrasing—e.g., asking to see an outfit, pose, sport, activity, scene, or asking whether an illustration exists): ALWAYS call find_illustration(sceneQuery). Do NOT call when the user is only asking a follow-up question about an illustration already displayed in recent turns (e.g., its color or details).',
       spontaneousRule,
       '- Query format: sceneQuery MUST be a concise Japanese visual scene description focusing on setting, activity, pose, mood, and specific costume/cosplay/franchise/prop/location proper nouns resolved from recent turns. Omit default hair color, eye color, and persona name.',
+    );
+  }
+
+  if (allowHelpLookup) {
+    sections.push(
+      '[lookup_lounge_help]',
+      'Call lookup_lounge_help(query, category) BEFORE replying whenever the user asks about Private Lounge rules, daily quota reset timing, remaining turns/tickets/expiry, plans/billing/Stripe checkout/cancellation, X login or follow requirements, privacy/memory isolation/message deletion/account withdrawal, gallery unlocks, or fan-art/AI LoRA/copyright/guidelines. Do NOT answer policy, reset-hour, pricing, or legal-permission questions from memory.',
     );
   }
 

@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { createTurnPair } from '@rebecca/memory';
+import { formatZonedDateTime } from '@rebecca/prompt';
+import type { LoungeHelpUserSnapshot } from '@rebecca/tools';
 import {
   LOUNGE_ERROR_CODE_MESSAGE_DELETE_FORBIDDEN,
   LOUNGE_ERROR_CODE_MESSAGE_NOT_FOUND,
   LOUNGE_ERROR_CODE_TURN_IN_PROGRESS,
+  projectEffectiveLoungeQuota,
   toPublicLoungeMessage,
   type LoungeMessage,
   type LoungeMessageListResponseDto,
@@ -38,8 +41,12 @@ import {
   validateAndConvertUserAttachmentToWebp,
   type ProcessedLoungeAttachment,
 } from '../../../utils/loungeImage.utils';
+import { normalizeIanaTimezoneOrDefault } from '../../../utils/locale';
 import type { ILoungeAttachmentUseCase } from '../../attachments/usecases/loungeAttachment.usecase';
-import { LOUNGE_DAILY_SEARCH_LIMITS } from '../../billing/domain/loungeCatalog.constants';
+import {
+  DEFAULT_LOUNGE_TIMEZONE,
+  LOUNGE_DAILY_SEARCH_LIMITS,
+} from '../../billing/domain/loungeCatalog.constants';
 import type { ILoungeAccountRepository } from '../../account/repositories/loungeAccount.repository';
 import type { ILoungeAuthRepository } from '../../auth/repositories/loungeAuth.repository';
 import { resolveLoungeGalleryResponseUrl } from '../../gallery/domain/loungeGalleryUrl.utils';
@@ -402,27 +409,35 @@ export class LoungeSessionUseCase implements ILoungeSessionUseCase {
       const preallocatedAttachmentId = processedAttachment ? randomUUID() : undefined;
       const nowIso = new Date().toISOString();
 
-      const [queryEmbedding, recentMessagesRaw, existingSession, storedAttachment] =
-        await Promise.all([
-          content.trim().length > 0
-            ? this.embeddingPort.embedQuery(content)
-            : Promise.resolve<number[]>([]),
-          this.sessionRepository.listRecentMessages(uid, 20),
-          this.sessionRepository.findSessionByUid(uid),
-          processedAttachment &&
-          preallocatedUserMessageId &&
-          preallocatedAttachmentId &&
-          this.attachmentUseCase
-            ? this.attachmentUseCase.storeProcessedAttachment({
-                uid,
-                sessionId: uid,
-                messageId: preallocatedUserMessageId,
-                attachmentId: preallocatedAttachmentId,
-                processed: processedAttachment,
-                nowIso,
-              })
-            : Promise.resolve(null),
-        ]);
+      const [
+        queryEmbedding,
+        recentMessagesRaw,
+        existingSession,
+        storedAttachment,
+        subscriptionDoc,
+        activeCreditLots,
+      ] = await Promise.all([
+        content.trim().length > 0
+          ? this.embeddingPort.embedQuery(content)
+          : Promise.resolve<number[]>([]),
+        this.sessionRepository.listRecentMessages(uid, 20),
+        this.sessionRepository.findSessionByUid(uid),
+        processedAttachment &&
+        preallocatedUserMessageId &&
+        preallocatedAttachmentId &&
+        this.attachmentUseCase
+          ? this.attachmentUseCase.storeProcessedAttachment({
+              uid,
+              sessionId: uid,
+              messageId: preallocatedUserMessageId,
+              attachmentId: preallocatedAttachmentId,
+              processed: processedAttachment,
+              nowIso,
+            })
+          : Promise.resolve(null),
+        this.accountRepository.getSubscriptionDocByUid(uid),
+        this.accountRepository.listActiveCreditLotsByUid(uid),
+      ]);
       if (storedAttachment) {
         storedAttachmentMeta = {
           id: storedAttachment.id,
@@ -477,6 +492,24 @@ export class LoungeSessionUseCase implements ILoungeSessionUseCase {
           .filter((id): id is string => typeof id === 'string' && id.length > 0),
       );
 
+      const safeTimezone = normalizeIanaTimezoneOrDefault(user.timezone, DEFAULT_LOUNGE_TIMEZONE);
+      const projectedQuota = subscriptionDoc
+        ? projectEffectiveLoungeQuota(subscriptionDoc, activeCreditLots)
+        : activeSub;
+      const helpUserSnapshot: LoungeHelpUserSnapshot = {
+        userTimezone: safeTimezone,
+        nextDailyResetAtLocal: formatZonedDateTime(
+          activeSub.nextDailyResetAt,
+          safeTimezone,
+          user.language === 'ja' ? 'ja' : 'en',
+        ),
+        tier: projectedQuota.tier,
+        status: projectedQuota.status,
+        dailyTurnQuota: projectedQuota.dailyTurnQuota,
+        dailyRemainingTurns: projectedQuota.dailyRemainingTurns,
+        purchasedRemainingTurns: projectedQuota.purchasedRemainingTurns,
+      };
+
       const pipelineResult = await this.chatPipeline.generateReply({
         uid,
         session,
@@ -495,8 +528,10 @@ export class LoungeSessionUseCase implements ILoungeSessionUseCase {
         privateMemory,
         publicXMemory,
         responseLanguage: user.language,
-        userTimezone: user.timezone,
+        userTimezone: safeTimezone,
         allowWebSearch,
+        lookupLoungeHelpEnabled: true,
+        helpUserSnapshot,
         findIllustrationCandidates: (sceneQuery) =>
           this.findIllustrationCandidatesSafe(sceneQuery, recentAssetIds),
       });

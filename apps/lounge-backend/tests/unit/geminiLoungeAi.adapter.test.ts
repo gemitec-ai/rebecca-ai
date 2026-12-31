@@ -62,7 +62,7 @@ function createAdapter(generateContent: jest.Mock, embedContent = jest.fn()) {
       activePersonaId: 'rebecca',
       maxRetries: 2,
       baseDelayMs: 10,
-      maxDelayMs: 40,
+      maxDelayMs: 20,
       random: () => 0.5,
       sleep: jest.fn<Promise<void>, [number]>(async () => undefined),
     },
@@ -174,7 +174,7 @@ describe('GeminiLoungeAiAdapter ReAct Loops & Client Config', () => {
       expect(phase1.model).toBe('gemini-3.5-flash-lite');
       expect(generateContent.mock.calls[1][0].model).toBe('gemini-3.1-flash-lite');
       expect(phase1.config.thinkingConfig).toEqual({ thinkingLevel: ThinkingLevel.MINIMAL });
-      expect(phase1.config.maxOutputTokens).toBe(256);
+      expect(phase1.config.maxOutputTokens).toBe(384);
       expect(String(phase1.config.systemInstruction)).toContain('[Tool Dispatch Phase]');
       expect(String(phase1.config.systemInstruction)).not.toContain('Espresso lover');
       expect(phase2.config.thinkingConfig).toEqual({ thinkingLevel: ThinkingLevel.MEDIUM });
@@ -814,7 +814,7 @@ describe('GeminiLoungeAiAdapter ReAct Loops & Client Config', () => {
           run: retryRun,
           maxRetries: 2,
           baseDelayMs: 10,
-          maxDelayMs: 40,
+          maxDelayMs: 20,
           random: () => 0.5,
           sleep: retrySleep,
         }),
@@ -853,7 +853,7 @@ describe('GeminiLoungeAiAdapter ReAct Loops & Client Config', () => {
           run,
           maxRetries,
           baseDelayMs: 5,
-          maxDelayMs: 20,
+          maxDelayMs: 10,
           random: () => 0.5,
           sleep: async () => undefined,
         }),
