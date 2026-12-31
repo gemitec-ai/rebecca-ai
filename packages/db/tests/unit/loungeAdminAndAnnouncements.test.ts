@@ -5,6 +5,7 @@ import {
   loungeAnnouncementReadConverter,
 } from '../../src/converters/lounge/loungeAnnouncement.converters';
 import {
+  loungeRuntimeSettingsConverter,
   loungeSubscriptionConverter,
   loungeUserConverter,
 } from '../../src/converters/lounge/loungeAccount.converters';
@@ -18,6 +19,7 @@ import {
 import type {
   LoungeAnnouncementDoc,
   LoungeAnnouncementReadDoc,
+  LoungeRuntimeSettingsDoc,
   LoungeSubscriptionDoc,
   LoungeTrialGrantDoc,
   LoungeUserDoc,
@@ -337,5 +339,44 @@ describe('@rebecca/db Lounge #611 & #612 converters', () => {
         'de',
       ),
     ).toThrow(/missing sourceLocale "ja"/);
+  });
+
+  it('validates and round-trips loungeRuntimeSettingsConverter for null, 0, positive ints, and rejects invalid values', () => {
+    for (const validCap of [null, 0, 15, 100_000]) {
+      const settings: LoungeRuntimeSettingsDoc = {
+        id: 'global',
+        globalDailySignupCap: validCap,
+        updatedAt: '2026-12-31T00:00:00.000Z',
+        updatedBy: 'admin_001',
+      };
+      const serialized = loungeRuntimeSettingsConverter.toFirestore(settings);
+      expect(serialized['globalDailySignupCap']).toBe(validCap);
+      expect(serialized['updatedAt']).toBeInstanceOf(Timestamp);
+      expect(serialized['updatedBy']).toBe('admin_001');
+      expect(loungeRuntimeSettingsConverter.fromFirestore(makeSnap('global', serialized))).toEqual(
+        settings,
+      );
+    }
+
+    for (const invalidCap of [-1, 100_001, 1.5, Number.NaN, '10', undefined]) {
+      expect(() =>
+        loungeRuntimeSettingsConverter.fromFirestore(
+          makeSnap('global', {
+            globalDailySignupCap: invalidCap,
+            updatedAt: Timestamp.fromDate(new Date('2026-12-31T00:00:00.000Z')),
+            updatedBy: 'admin_001',
+          }),
+        ),
+      ).toThrow(/Invalid "globalDailySignupCap"/);
+    }
+
+    expect(() =>
+      loungeRuntimeSettingsConverter.toFirestore({
+        id: 'global',
+        globalDailySignupCap: 10,
+        updatedAt: '2026-12-31T00:00:00.000Z',
+        updatedBy: '   ',
+      }),
+    ).toThrow(/updatedBy/);
   });
 });

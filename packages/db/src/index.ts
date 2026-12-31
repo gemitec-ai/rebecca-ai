@@ -42,6 +42,7 @@ import {
   loungeProcessedEventConverter,
   loungeQuotaLedgerConverter,
   loungeRagMemoryConverter,
+  loungeRuntimeSettingsConverter,
   loungeSessionConverter,
   loungeSubscriptionConverter,
   loungeSystemCounterConverter,
@@ -233,6 +234,10 @@ export function getCollections(db: Firestore) {
     loungeSystemCounters: db
       .collection(COLLECTIONS.LOUNGE_SYSTEM_COUNTERS)
       .withConverter(loungeSystemCounterConverter),
+    /** Typed persistent (non-TTL) Private Lounge runtime settings (`lounge_runtime_settings`). */
+    loungeRuntimeSettings: db
+      .collection(COLLECTIONS.LOUNGE_RUNTIME_SETTINGS)
+      .withConverter(loungeRuntimeSettingsConverter),
     /** Typed admin-authored Private Lounge announcements (`lounge_announcements`). */
     loungeAnnouncements: db
       .collection(COLLECTIONS.LOUNGE_ANNOUNCEMENTS)

@@ -1,8 +1,9 @@
-import type {
-  LoungeAuthSessionDto,
-  LoungeLoginRequestDto,
-  LoungeSignUpRequestDto,
-  LoungeXOAuth2ExchangeResponseDto,
+import {
+  LOUNGE_ERROR_CODE_DAILY_SIGNUP_CAP_REACHED,
+  type LoungeAuthSessionDto,
+  type LoungeLoginRequestDto,
+  type LoungeSignUpRequestDto,
+  type LoungeXOAuth2ExchangeResponseDto,
 } from '@rebecca/types';
 import { assertRegisteredNonDeletingUserStatus } from '../../../domain/loungeAccessPolicy';
 import { toPublicLoungeUser } from '../../../domain/loungeUser.domain';
@@ -15,9 +16,10 @@ import {
   LoungeAuthError,
   LoungeForbiddenError,
   LoungeHttpError,
+  LoungeQuotaExhaustedError,
   LoungeValidationError,
 } from '../../../utils/errors';
-import { loungeLogger } from '../../../utils/logger';
+import { loungeLogger, toSingleLineLog } from '../../../utils/logger';
 import type { IFirebaseIdentityClient } from '../ports/firebaseIdentity.port';
 import type {
   ILoungeAuthVerifierPort,
@@ -27,7 +29,10 @@ import type {
   ILoungeXOAuth2Port,
   LoungeXOAuth2CodeExchangeInput,
 } from '../ports/loungeXOAuth2.port';
-import type { ILoungeAuthRepository } from '../repositories/loungeAuth.repository';
+import type {
+  DailySignupCapStatus,
+  ILoungeAuthRepository,
+} from '../repositories/loungeAuth.repository';
 import {
   parseAndValidateLoginRequest,
   parseAndValidateSignUpRequest,
@@ -37,6 +42,11 @@ import {
  * Use case contract for X-linked Private Lounge sign-up, login, and logout.
  */
 export interface ILoungeAuthUseCase {
+  /**
+   * Returns current global UTC daily sign-up cap and pause status combining Firestore overrides
+   * with the configured startup environment default.
+   */
+  getDailySignupCapStatus(): Promise<DailySignupCapStatus>;
   /** Registers a new 1:1 X-linked Private Lounge user after Geo-IP and scroll-gated disclaimer checks. */
   signUpWithX(
     request: LoungeSignUpRequestDto,
@@ -85,6 +95,11 @@ export class LoungeAuthUseCase implements ILoungeAuthUseCase {
     private readonly allowedXUserIds?: ReadonlySet<string>,
   ) {}
 
+  /** Returns current effective daily sign-up cap and pause status. */
+  public async getDailySignupCapStatus(): Promise<DailySignupCapStatus> {
+    return this.authRepository.getEffectiveDailySignupStatus(this.globalDailySignupCap);
+  }
+
   /**
    * Enforces regional Phase 1 EEA/UK/CH block, validates scroll-gated consent (including non-EEA eligibility
    * during Phase 1), and registers 1:1 X-linked user state.
@@ -92,7 +107,7 @@ export class LoungeAuthUseCase implements ILoungeAuthUseCase {
    * @throws LoungeForbiddenError When EEA/UK/CH is blocked in Phase 1 (`403 GEO_BLOCKED`) or Geo-IP is unavailable (`403 GEO_UNAVAILABLE`).
    * @throws LoungeValidationError When disclaimer version is invalid/outdated, timestamps are invalid, or Phase 1 non-EEA clause is unchecked.
    * @throws LoungeConflictError When UID or X user ID already owns a registered `lounge_users` account (`409`).
-   * @throws LoungeQuotaExhaustedError When the global daily sign-up circuit breaker is reached (`429`).
+   * @throws LoungeQuotaExhaustedError When the global daily sign-up circuit breaker is reached (`429 DAILY_SIGNUP_CAP_REACHED`).
    */
   public async signUpWithX(
     request: LoungeSignUpRequestDto,
@@ -107,25 +122,49 @@ export class LoungeAuthUseCase implements ILoungeAuthUseCase {
     const identity = await this.verifyIdentityToken(sanitized.idToken);
     this.assertAllowedXUserId(identity.xUserId, traceHeader);
     const isEeaResident = clientGeo?.isEeaResident ?? false;
-    const user = await this.authRepository.createUserWithConsent({
-      uid: identity.uid,
-      xUserId: identity.xUserId,
-      xHandle: identity.xHandle,
-      displayName: identity.displayName,
-      avatarUrl: identity.avatarUrl,
-      disclaimerConsent: sanitized.disclaimerConsent,
-      onboardingCompleted: false,
-      globalDailySignupCap: this.globalDailySignupCap,
-      language: sanitized.language,
-      timezone: sanitized.timezone,
-      ...(clientGeo
-        ? {
-            countryCode: clientGeo.countryCode,
-            isEeaResident: clientGeo.isEeaResident,
-            preferredCurrency: clientGeo.currency,
-          }
-        : {}),
-    });
+    let user;
+    try {
+      user = await this.authRepository.createUserWithConsent({
+        uid: identity.uid,
+        xUserId: identity.xUserId,
+        xHandle: identity.xHandle,
+        displayName: identity.displayName,
+        avatarUrl: identity.avatarUrl,
+        disclaimerConsent: sanitized.disclaimerConsent,
+        onboardingCompleted: false,
+        globalDailySignupCap: this.globalDailySignupCap,
+        language: sanitized.language,
+        timezone: sanitized.timezone,
+        ...(clientGeo
+          ? {
+              countryCode: clientGeo.countryCode,
+              isEeaResident: clientGeo.isEeaResident,
+              preferredCurrency: clientGeo.currency,
+            }
+          : {}),
+      });
+    } catch (err) {
+      if (
+        err instanceof LoungeQuotaExhaustedError &&
+        err.code === LOUNGE_ERROR_CODE_DAILY_SIGNUP_CAP_REACHED
+      ) {
+        try {
+          await this.authRepository.deleteOrphanedAuthUser(identity.uid);
+        } catch (cleanupErr) {
+          loungeLogger.warn(
+            'Best-effort cleanup of orphaned Firebase Auth user failed after signup cap rejection',
+            {
+              uid: identity.uid,
+              reason: toSingleLineLog(
+                cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr),
+              ),
+            },
+            traceHeader,
+          );
+        }
+      }
+      throw err;
+    }
 
     loungeLogger.info(
       'Completed Private Lounge X-linked user registration',
@@ -218,6 +257,23 @@ export class LoungeAuthUseCase implements ILoungeAuthUseCase {
     const profile = await this.xOAuth2Port.exchangeCodeForProfile(request);
     this.assertAllowedXUserId(profile.xUserId, traceHeader);
     const uid = `x_${profile.xUserId}`;
+    const existingUser = await this.authRepository.findUserByUid(uid);
+    if (!existingUser) {
+      const capStatus = await this.authRepository.getEffectiveDailySignupStatus(
+        this.globalDailySignupCap,
+      );
+      if (capStatus.dailySignupCapReached) {
+        loungeLogger.warn(
+          'Rejected new X OAuth 2.0 exchange due to daily signup cap',
+          { uid, signupsPaused: capStatus.signupsPaused },
+          traceHeader,
+        );
+        throw new LoungeQuotaExhaustedError(
+          'Daily registration capacity reached; please try again later',
+          { code: LOUNGE_ERROR_CODE_DAILY_SIGNUP_CAP_REACHED },
+        );
+      }
+    }
     const claims = {
       xUserId: profile.xUserId,
       xHandle: `@${profile.username}`,

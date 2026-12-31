@@ -191,4 +191,46 @@ describe('EntranceViewComponent', () => {
     expect(facade.activeView()).toBe('CHAT');
     expect(fakeBff.lastRequestedLanguage).toBe('ja');
   });
+
+  it('shows daily sign-up cap banner, disables sign-up CTA with paused copy, and keeps login tab functional', async () => {
+    expect((fixture.nativeElement as HTMLElement).querySelector('#signup-cap-reached-banner')).toBeNull();
+
+    facade.updateDisclaimerScroll(100, 100, 100);
+    facade.setDisclaimerChecked(true);
+    facade.setNonEeaEligibilityChecked(true);
+    facade.dailySignupCapReached.set(true);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const banner = queryRequired<HTMLElement>(fixture, '#signup-cap-reached-banner');
+    expect(banner.getAttribute('role')).toBe('status');
+    expect(banner.getAttribute('aria-live')).toBe('polite');
+    expect(banner.textContent).toContain(LOUNGE_COPY_JA.signUpCapReachedBanner);
+
+    const signUpBtn = queryRequired<HTMLButtonElement>(fixture, '#btn-x-signup');
+    expect(signUpBtn.disabled).toBe(true);
+    expect(signUpBtn.textContent?.trim()).toContain(LOUNGE_COPY_JA.signUpPausedBtn);
+
+    const switchBtn = queryRequired<HTMLButtonElement>(fixture, '#btn-cap-switch-to-login');
+    switchBtn.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(facade.authMode()).toBe('LOGIN');
+    const loginBtn = queryRequired<HTMLButtonElement>(fixture, '#btn-x-login');
+    expect(loginBtn.disabled).toBe(false);
+    expect(loginBtn.textContent?.trim()).toBe(LOUNGE_COPY_JA.loginCta);
+  });
+
+  it('displays paused sign-up banner and button label when signupsPaused is true', async () => {
+    facade.signupsPaused.set(true);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const banner = queryRequired<HTMLElement>(fixture, '#signup-cap-reached-banner');
+    expect(banner.textContent).toContain(LOUNGE_COPY_JA.signUpCapReachedBanner);
+    const signUpBtn = queryRequired<HTMLButtonElement>(fixture, '#btn-x-signup');
+    expect(signUpBtn.disabled).toBe(true);
+    expect(signUpBtn.textContent?.trim()).toContain(LOUNGE_COPY_JA.signUpPausedBtn);
+  });
 });

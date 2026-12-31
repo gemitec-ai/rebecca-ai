@@ -1,12 +1,12 @@
 import { PortalBrandConfig } from '@rebecca/types';
-import { REBECCA_PORTAL_CONFIG } from '@rebecca/persona';
+import { getActivePortalConfig } from '@rebecca/persona';
 
 /**
  * Active portal brand configuration.
- * By default, loads the Rebecca AI persona configuration.
+ * By default, resolves the active persona configuration via `@rebecca/persona`.
  * Swapping or overriding this config switches the entire web portal branding.
  */
-export const activePortalConfig: PortalBrandConfig = REBECCA_PORTAL_CONFIG;
+export const activePortalConfig: PortalBrandConfig = getActivePortalConfig();
 
 /**
  * Resolves CSS variables declared from portal theme colors.

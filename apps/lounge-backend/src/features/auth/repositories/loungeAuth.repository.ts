@@ -3,6 +3,8 @@ import { COLLECTIONS, assertLoungeRecordOwnedByUid, type DbCollections } from '@
 import {
   LOUNGE_ERROR_CODE_ACCOUNT_DELETING,
   LOUNGE_ERROR_CODE_ACCOUNT_SUSPENDED,
+  LOUNGE_ERROR_CODE_DAILY_SIGNUP_CAP_REACHED,
+  LOUNGE_RUNTIME_SETTINGS_GLOBAL_DOC_ID,
   type LoungeAccountStatus,
   type LoungeCreditLotDoc,
   type LoungeCurrency,
@@ -45,6 +47,21 @@ function buildDailySignupCounterDocId(dateUtc: string): string {
   return `daily_signups_${dateUtc}`;
 }
 
+/** Evaluated global UTC daily registration cap status combining runtime settings and counter docs. */
+export interface DailySignupCapStatus {
+  readonly effectiveCap: number;
+  readonly todaySignupCount: number;
+  readonly signupsPaused: boolean;
+  readonly dailySignupCapReached: boolean;
+}
+
+function assertNonNegativeSafeInteger(value: number, label: string): number {
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new Error(`${label} must be a non-negative safe integer`);
+  }
+  return value;
+}
+
 /**
  * Parameters passed when persisting a newly onboarded X-linked Lounge user.
  */
@@ -77,6 +94,13 @@ export interface ILoungeAuthRepository {
    * @throws Error When `xUserId` is empty or whitespace.
    */
   findUserByXUserId(xUserId: string): Promise<LoungeUserDoc | null>;
+  /**
+   * Reads `lounge_runtime_settings/global` and today's `lounge_system_counters` doc in one
+   * `getAll` RPC to compute the effective daily sign-up cap and pause status.
+   *
+   * @throws Error When `envCap` or a persisted cap override is not a non-negative safe integer.
+   */
+  getEffectiveDailySignupStatus(envCap: number, dateUtc?: string): Promise<DailySignupCapStatus>;
   /**
    * Atomically creates a user profile, initial `FREE` subscription, non-PII welcome grant record,
    * and increments the UTC daily registration counter in `lounge_system_counters`.
@@ -137,6 +161,13 @@ export interface ILoungeAuthRepository {
    * @throws Error When Firebase Auth deletion fails unexpectedly.
    */
   deleteUser(uid: string): Promise<void>;
+  /**
+   * Deletes a Firebase Auth user ONLY when no corresponding `lounge_users/{uid}` document exists.
+   * Used for best-effort orphan cleanup after a concurrent daily sign-up cap rejection.
+   *
+   * @throws Error When Firebase Auth deletion fails for reasons other than `auth/user-not-found`.
+   */
+  deleteOrphanedAuthUser(uid: string): Promise<void>;
 }
 
 /**
@@ -155,6 +186,7 @@ export class LoungeAuthRepository implements ILoungeAuthRepository {
       | 'loungeQuotaLedger'
       | 'loungeTrialGrants'
       | 'loungeSystemCounters'
+      | 'loungeRuntimeSettings'
     >,
     private readonly trialHmacKeyring: TrialHmacKeyring,
     private readonly firebaseAuth: Pick<IFirebaseIdentityClient, 'revokeRefreshTokens' | 'deleteUser'>,
@@ -188,23 +220,75 @@ export class LoungeAuthRepository implements ILoungeAuthRepository {
   }
 
   /**
+   * Evaluates the active global daily new sign-up cap by fetching `lounge_runtime_settings/global`
+   * and `lounge_system_counters/daily_signups_{dateUtc}` in a single `getAll` RPC.
+   *
+   * @throws Error When `envCap`, persisted cap override, or counter payload is invalid.
+   */
+  public async getEffectiveDailySignupStatus(
+    envCap: number,
+    dateUtc?: string,
+  ): Promise<DailySignupCapStatus> {
+    assertNonNegativeSafeInteger(envCap, 'globalDailySignupCap');
+    const targetDateUtc = dateUtc ?? new Date().toISOString().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(targetDateUtc)) {
+      throw new Error(`Invalid dateUtc "${targetDateUtc}"; expected YYYY-MM-DD`);
+    }
+    const counterDocId = buildDailySignupCounterDocId(targetDateUtc);
+    const settingsRef = this.collections.loungeRuntimeSettings.doc(
+      LOUNGE_RUNTIME_SETTINGS_GLOBAL_DOC_ID,
+    );
+    const counterRef = this.collections.loungeSystemCounters.doc(counterDocId);
+    const [settingsSnap, counterSnap] = await this.firestore.getAll(settingsRef, counterRef);
+
+    const settingsData = settingsSnap.exists ? settingsSnap.data() : undefined;
+    if (settingsSnap.exists && !settingsData) {
+      throw new Error(
+        `Missing data payload in ${COLLECTIONS.LOUNGE_RUNTIME_SETTINGS} doc "${LOUNGE_RUNTIME_SETTINGS_GLOBAL_DOC_ID}"`,
+      );
+    }
+    const counterData = counterSnap.exists ? counterSnap.data() : undefined;
+    if (counterSnap.exists && !counterData) {
+      throw new Error(
+        `Missing data payload in ${COLLECTIONS.LOUNGE_SYSTEM_COUNTERS} doc "${counterDocId}"`,
+      );
+    }
+
+    const effectiveCap =
+      settingsData?.globalDailySignupCap !== undefined &&
+      settingsData.globalDailySignupCap !== null
+        ? assertNonNegativeSafeInteger(
+            settingsData.globalDailySignupCap,
+            'lounge_runtime_settings.globalDailySignupCap',
+          )
+        : envCap;
+    const todaySignupCount = counterData ? counterData.count : 0;
+    const signupsPaused = effectiveCap === 0;
+    return {
+      effectiveCap,
+      todaySignupCount,
+      signupsPaused,
+      dailySignupCapReached: signupsPaused || todaySignupCount >= effectiveCap,
+    };
+  }
+
+  /**
    * Transactionally registers a 1:1 X-linked user, creates an initial `FREE` subscription row,
-   * enforces the distributed UTC daily registration cap in `lounge_system_counters`,
+   * enforces the distributed UTC daily registration cap in `lounge_system_counters` (overridden
+   * when `lounge_runtime_settings/global.globalDailySignupCap` is non-null),
    * and grants the one-time `+20` welcome bonus lot unless previously claimed or dispute-blocked
    * within the active 3-year `lounge_trial_grants.retainUntil` retention window.
    *
    * @throws LoungeConflictError When UID or X user ID is already registered (`409`).
    * @throws LoungeAuthError When an active non-expired X hash carries `DISPUTE_BLOCKED` (`403`).
-   * @throws LoungeQuotaExhaustedError When the global UTC daily registration cap is reached (`429`).
+   * @throws LoungeQuotaExhaustedError When the global UTC daily registration cap is reached (`429 DAILY_SIGNUP_CAP_REACHED`).
    * @throws Error When `globalDailySignupCap` is not a non-negative integer.
    */
   public async createUserWithConsent(
     input: CreateLoungeUserWithConsentInput,
   ): Promise<LoungeUserDoc> {
     assertLoungeRecordOwnedByUid({ uid: input.uid }, input.uid, COLLECTIONS.LOUNGE_USERS);
-    if (!Number.isSafeInteger(input.globalDailySignupCap) || input.globalDailySignupCap < 0) {
-      throw new Error('globalDailySignupCap must be a non-negative safe integer');
-    }
+    assertNonNegativeSafeInteger(input.globalDailySignupCap, 'globalDailySignupCap');
     const now = new Date();
     const nowMs = now.getTime();
     const nowIso = now.toISOString();
@@ -226,12 +310,16 @@ export class LoungeAuthRepository implements ILoungeAuthRepository {
       const xQuery = this.collections.loungeUsers
         .where('xUserId', '==', input.xUserId)
         .limit(1);
+      const settingsRef = this.collections.loungeRuntimeSettings.doc(
+        LOUNGE_RUNTIME_SETTINGS_GLOBAL_DOC_ID,
+      );
       const counterRef = this.collections.loungeSystemCounters.doc(counterDocId);
       const grantRefs = allHashes.map((h) => this.collections.loungeTrialGrants.doc(h.hash));
 
-      const [userSnap, xSnap, counterSnap, ...grantSnaps] = await Promise.all([
+      const [userSnap, xSnap, settingsSnap, counterSnap, ...grantSnaps] = await Promise.all([
         tx.get(userRef),
         tx.get(xQuery),
+        tx.get(settingsRef),
         tx.get(counterRef),
         ...grantRefs.map((ref) => tx.get(ref)),
       ]);
@@ -265,16 +353,31 @@ export class LoungeAuthRepository implements ILoungeAuthRepository {
         );
       }
 
+      const settingsData = settingsSnap.exists ? settingsSnap.data() : undefined;
+      if (settingsSnap.exists && !settingsData) {
+        throw new Error(
+          `Missing data payload in ${COLLECTIONS.LOUNGE_RUNTIME_SETTINGS} doc "${LOUNGE_RUNTIME_SETTINGS_GLOBAL_DOC_ID}"`,
+        );
+      }
       const counterData = counterSnap.exists ? counterSnap.data() : undefined;
       if (counterSnap.exists && !counterData) {
         throw new Error(
           `Missing data payload in ${COLLECTIONS.LOUNGE_SYSTEM_COUNTERS} doc "${counterDocId}"`,
         );
       }
+      const effectiveCap =
+        settingsData?.globalDailySignupCap !== undefined &&
+        settingsData.globalDailySignupCap !== null
+          ? assertNonNegativeSafeInteger(
+              settingsData.globalDailySignupCap,
+              'lounge_runtime_settings.globalDailySignupCap',
+            )
+          : input.globalDailySignupCap;
       const currentDailySignups = counterData ? counterData.count : 0;
-      if (currentDailySignups >= input.globalDailySignupCap) {
+      if (effectiveCap === 0 || currentDailySignups >= effectiveCap) {
         throw new LoungeQuotaExhaustedError(
           'Daily registration capacity reached; please try again later',
+          { code: LOUNGE_ERROR_CODE_DAILY_SIGNUP_CAP_REACHED },
         );
       }
 
@@ -552,6 +655,27 @@ export class LoungeAuthRepository implements ILoungeAuthRepository {
       }
     }
     await this.collections.loungeUsers.doc(uid).delete();
+  }
+
+  /**
+   * Removes an orphaned Firebase Auth identity strictly when no `lounge_users/{uid}` profile exists.
+   * Guards against accidental deletion of registered accounts during concurrent sign-up races.
+   *
+   * @throws Error When Firebase Auth deletion fails for reasons other than `auth/user-not-found`.
+   */
+  public async deleteOrphanedAuthUser(uid: string): Promise<void> {
+    assertLoungeRecordOwnedByUid({ uid }, uid, COLLECTIONS.LOUNGE_USERS);
+    const existing = await this.findUserByUid(uid);
+    if (existing) {
+      return;
+    }
+    try {
+      await this.firebaseAuth.deleteUser(uid);
+    } catch (err) {
+      if (!isFirebaseUserNotFoundError(err)) {
+        throw new Error(`Failed to delete orphaned Firebase Auth user "${uid}"`, { cause: err });
+      }
+    }
   }
 }
 

@@ -23,6 +23,7 @@ import { RightDrawerComponent } from '../../../shared/components/organisms/right
 import { TranslatePipe } from '../../../shared/pipes/translate.pipe';
 import { TzDatePipe } from '../../../shared/pipes/tz-date.pipe';
 import { ToastService } from '../../../shared/services/toast.service';
+import { LoungeSignupCapCardComponent } from '../lounge-signup-cap-card/lounge-signup-cap-card.component';
 import { LOUNGE_ADMIN_PAGE_SIZE } from '../lounge-admin.helpers';
 
 const STATUS_FILTERS: readonly LoungeAdminUserStatusFilter[] = [
@@ -87,6 +88,7 @@ const CREDIT_LOT_STATUS_LABEL_KEYS: Readonly<Record<LoungeCreditLotStatus, strin
   imports: [
     FormsModule,
     DropdownComponent,
+    LoungeSignupCapCardComponent,
     PaginationComponent,
     RightDrawerComponent,
     TranslatePipe,

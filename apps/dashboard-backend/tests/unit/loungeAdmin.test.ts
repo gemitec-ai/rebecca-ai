@@ -3,7 +3,9 @@ import type { Request, Response } from 'express';
 import type {
   LoungeAnnouncementDoc,
   LoungeCreditLotDoc,
+  LoungeRuntimeSettingsDoc,
   LoungeSubscriptionDoc,
+  LoungeSystemCounterDoc,
   LoungeUserDoc,
 } from '@rebecca/types';
 import { config } from '../../src/config';
@@ -166,6 +168,22 @@ describe('LoungeAdminUseCase (#611 & #612)', () => {
   function makeRepo(overrides: Partial<LoungeAdminRepository> = {}): LoungeAdminRepository {
     return {
       findUserByUid: jest.fn().mockResolvedValue(makeUser()),
+      getSignupCapSettings: jest.fn().mockResolvedValue({
+        settings: null,
+        todaySignupCount: 0,
+      }),
+      updateSignupCapSettings: jest.fn(
+        async (
+          globalDailySignupCap: number | null,
+          adminUid: string,
+          nowIso: string,
+        ): Promise<LoungeRuntimeSettingsDoc> => ({
+          id: 'global',
+          globalDailySignupCap,
+          updatedAt: nowIso,
+          updatedBy: adminUid,
+        }),
+      ),
       getSubscriptionsByUids: jest.fn().mockResolvedValue(new Map([['user_001', makeSub()]])),
       getActiveCreditLotsByUids: jest.fn().mockResolvedValue(new Map([['user_001', [makeLot()]]])),
       listCreditLotsByUid: jest.fn().mockResolvedValue([makeLot()]),
@@ -188,6 +206,68 @@ describe('LoungeAdminUseCase (#611 & #612)', () => {
       ...overrides,
     } as unknown as LoungeAdminRepository;
   }
+
+  it('reads and validates global daily sign-up cap overrides (#670)', async () => {
+    const emptyRepo = makeRepo({
+      getSignupCapSettings: jest.fn().mockResolvedValue({
+        settings: null,
+        todaySignupCount: 3,
+      }),
+    });
+    const emptyUc = new LoungeAdminUseCase(emptyRepo);
+    const initial = await emptyUc.getSignupCapSettings();
+    expect(initial).toMatchObject({
+      overrideCap: null,
+      todaySignupCount: 3,
+      updatedAt: null,
+      updatedBy: null,
+    });
+    expect(initial.dateUtc).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+
+    const overriddenSettings: LoungeRuntimeSettingsDoc = {
+      id: 'global',
+      globalDailySignupCap: 25,
+      updatedAt: '2026-12-31T08:00:00.000Z',
+      updatedBy: 'admin_1',
+    };
+    const presetRepo = makeRepo({
+      getSignupCapSettings: jest.fn().mockResolvedValue({
+        settings: overriddenSettings,
+        todaySignupCount: 7,
+      }),
+    });
+    const presetUc = new LoungeAdminUseCase(presetRepo);
+    expect(await presetUc.getSignupCapSettings()).toMatchObject({
+      overrideCap: 25,
+      todaySignupCount: 7,
+      updatedAt: '2026-12-31T08:00:00.000Z',
+      updatedBy: 'admin_1',
+    });
+
+    for (const validCap of [0, null, 25, 100_000]) {
+      const updated = await presetUc.updateSignupCapSettings('admin_1', {
+        globalDailySignupCap: validCap,
+      });
+      expect(updated.overrideCap).toBe(validCap);
+      expect(updated.todaySignupCount).toBe(7);
+      expect(updated.updatedBy).toBe('admin_1');
+      expect(updated.updatedAt).not.toBeNull();
+      expect(presetRepo.updateSignupCapSettings).toHaveBeenCalledWith(
+        validCap,
+        'admin_1',
+        expect.any(String),
+      );
+    }
+
+    await expect(presetUc.updateSignupCapSettings('admin_1', {})).rejects.toMatchObject({
+      statusCode: 400,
+    });
+    for (const invalidCap of [-1, 100_001, 1.5, '10', true, Number.NaN, Number.POSITIVE_INFINITY, undefined]) {
+      await expect(
+        presetUc.updateSignupCapSettings('admin_1', { globalDailySignupCap: invalidCap }),
+      ).rejects.toMatchObject({ statusCode: 400 });
+    }
+  });
 
   it('lists accounts with privacy minimization, live gallery counts, nullable NONE period end, and fail-fast invariants', async () => {
     const repo = makeRepo({
@@ -675,6 +755,20 @@ describe('LoungeAdminUseCase (#611 & #612)', () => {
   describe('LoungeAdminController', () => {
     it('routes valid requests and returns 400/401 on invalid params, bodies, or missing admin identity', async () => {
       const uc = {
+        getSignupCapSettings: jest.fn().mockResolvedValue({
+          overrideCap: null,
+          todaySignupCount: 2,
+          dateUtc: '2026-12-31',
+          updatedAt: null,
+          updatedBy: null,
+        }),
+        updateSignupCapSettings: jest.fn().mockResolvedValue({
+          overrideCap: 0,
+          todaySignupCount: 2,
+          dateUtc: '2026-12-31',
+          updatedAt: '2026-12-31T10:00:00.000Z',
+          updatedBy: 'admin_1',
+        }),
         listUsers: jest.fn().mockResolvedValue({ data: [], meta: {} }),
         getUserDetail: jest.fn().mockResolvedValue({ uid: 'user_001' }),
         suspendUser: jest.fn().mockResolvedValue({ uid: 'user_001' }),
@@ -843,6 +937,44 @@ describe('LoungeAdminUseCase (#611 & #612)', () => {
         delOk.res,
       );
       expect(delOk.statusCode).toBe(204);
+
+      const getCapOk = createFakeRes();
+      await ctrl.getSignupCapSettings({} as unknown as AuthenticatedRequest, getCapOk.res);
+      expect(getCapOk.statusCode).toBe(200);
+      expect(getCapOk.body).toMatchObject({ overrideCap: null, todaySignupCount: 2 });
+
+      const getCapErr = createFakeRes();
+      (uc.getSignupCapSettings as jest.Mock).mockRejectedValueOnce(
+        new LoungeAdminHttpError(500, 'read failed'),
+      );
+      await ctrl.getSignupCapSettings({} as unknown as AuthenticatedRequest, getCapErr.res);
+      expect(getCapErr.statusCode).toBe(500);
+
+      const patchCapUnauth = createFakeRes();
+      await ctrl.updateSignupCapSettings(
+        { body: { globalDailySignupCap: 0 } } as unknown as AuthenticatedRequest,
+        patchCapUnauth.res,
+      );
+      expect(patchCapUnauth.statusCode).toBe(401);
+
+      for (const badBody of [null, 'str', [], 42]) {
+        const patchCapBad = createFakeRes();
+        await ctrl.updateSignupCapSettings(
+          { user: { uid: 'admin_1' }, body: badBody } as unknown as AuthenticatedRequest,
+          patchCapBad.res,
+        );
+        expect(patchCapBad.statusCode).toBe(400);
+      }
+
+      const patchCapOk = createFakeRes();
+      await ctrl.updateSignupCapSettings(
+        { user: { uid: 'admin_1' }, body: { globalDailySignupCap: 0 } } as unknown as AuthenticatedRequest,
+        patchCapOk.res,
+      );
+      expect(patchCapOk.statusCode).toBe(200);
+      expect(uc.updateSignupCapSettings).toHaveBeenCalledWith('admin_1', {
+        globalDailySignupCap: 0,
+      });
     });
   });
 
@@ -863,6 +995,8 @@ describe('LoungeAdminUseCase (#611 & #612)', () => {
       const reads = new Map<string, { announcementId: string }>([
         ['u1_ann_1', { announcementId: 'ann_1' }],
       ]);
+      const runtimeSettings = new Map<string, LoungeRuntimeSettingsDoc>();
+      const systemCounters = new Map<string, LoungeSystemCounterDoc>();
 
       const makeDocSnap = <T>(id: string, map: Map<string, T>) => ({
         id,
@@ -970,6 +1104,14 @@ describe('LoungeAdminUseCase (#611 & #612)', () => {
         ),
         lounge_announcements: makeCol('lounge_announcements', announcements as Map<string, unknown>),
         lounge_announcement_reads: makeCol('lounge_announcement_reads', reads as Map<string, unknown>),
+        lounge_runtime_settings: makeCol(
+          'lounge_runtime_settings',
+          runtimeSettings as Map<string, unknown>,
+        ),
+        lounge_system_counters: makeCol(
+          'lounge_system_counters',
+          systemCounters as Map<string, unknown>,
+        ),
       };
 
       const fakeFirestore = {
@@ -984,6 +1126,8 @@ describe('LoungeAdminUseCase (#611 & #612)', () => {
           refs.map((ref) => {
             if (ref.__col === 'lounge_users') return makeDocSnap(ref.id, users);
             if (ref.__col === 'lounge_subscriptions') return makeDocSnap(ref.id, subs);
+            if (ref.__col === 'lounge_runtime_settings') return makeDocSnap(ref.id, runtimeSettings);
+            if (ref.__col === 'lounge_system_counters') return makeDocSnap(ref.id, systemCounters);
             return { id: ref.id, exists: false, data: () => undefined };
           }),
         ),
@@ -1144,6 +1288,42 @@ describe('LoungeAdminUseCase (#611 & #612)', () => {
       expect(await repo.deleteAnnouncement('ann_missing')).toBe(false);
       expect(await repo.deleteAnnouncement('ann_1')).toBe(true);
       expect(reads.size).toBe(0);
+
+      // Runtime sign-up cap settings & daily counter batch read (#670)
+      const getAllMock = fakeFirestore.getAll as jest.Mock;
+      getAllMock.mockClear();
+      expect(await repo.getSignupCapSettings('2026-12-31')).toEqual({
+        settings: null,
+        todaySignupCount: 0,
+      });
+      expect(getAllMock).toHaveBeenCalledTimes(1);
+
+      await expect(repo.getSignupCapSettings('2026/12/31')).rejects.toThrow(/Invalid UTC date/);
+
+      const savedSettings = await repo.updateSignupCapSettings(
+        25,
+        'admin_1',
+        '2026-12-31T10:00:00.000Z',
+      );
+      expect(savedSettings).toEqual({
+        id: 'global',
+        globalDailySignupCap: 25,
+        updatedAt: '2026-12-31T10:00:00.000Z',
+        updatedBy: 'admin_1',
+      });
+      systemCounters.set('daily_signups_2026-12-31', {
+        id: 'daily_signups_2026-12-31',
+        dateUtc: '2026-12-31',
+        count: 14,
+        updatedAt: '2026-12-31T09:59:00.000Z',
+        expireAt: '2027-01-30T09:59:00.000Z',
+      });
+      getAllMock.mockClear();
+      expect(await repo.getSignupCapSettings('2026-12-31')).toEqual({
+        settings: savedSettings,
+        todaySignupCount: 14,
+      });
+      expect(getAllMock).toHaveBeenCalledTimes(1);
     });
   });
 });

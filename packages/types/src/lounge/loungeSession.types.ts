@@ -295,6 +295,10 @@ export interface LoungeRuntimeConfigDto {
   billingEnabled?: boolean;
   /** True when new paid checkouts and subscription resumes are temporarily paused by the operator. */
   newPurchasesPaused?: boolean;
+  /** True when today's global new sign-up limit has been reached or sign-ups are paused (`effectiveCap === 0`). */
+  dailySignupCapReached?: boolean;
+  /** True when new sign-ups are explicitly paused (`effectiveCap === 0`). */
+  signupsPaused?: boolean;
   /** Obfuscated support contact email (`[at mark]`) mirroring Portal Web `/api/v1/support/plans`, or `null` when unset. */
   contactEmail?: string | null;
   /** Public X OAuth 2.0 client identifier enabling PKCE authorization code flow when configured. */

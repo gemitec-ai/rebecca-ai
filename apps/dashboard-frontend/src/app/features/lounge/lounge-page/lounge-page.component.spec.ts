@@ -13,6 +13,14 @@ describe('LoungePageComponent', () => {
 
   beforeEach(async () => {
     repo = {
+      getSignupCapSettings: jest.fn().mockResolvedValue({
+        overrideCap: null,
+        todaySignupCount: 0,
+        dateUtc: '2026-12-31',
+        updatedAt: null,
+        updatedBy: null,
+      }),
+      updateSignupCapSettings: jest.fn(),
       listUsers: jest.fn().mockResolvedValue({
         data: [],
         meta: { totalItems: 0, totalPages: 1, currentPage: 1, limit: 20, nextCursor: null, hasMore: false },

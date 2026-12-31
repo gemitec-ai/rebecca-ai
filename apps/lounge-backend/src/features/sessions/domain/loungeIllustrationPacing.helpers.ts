@@ -102,7 +102,7 @@ export function buildToolDispatchTurns(
 
 /**
  * Builds the compact, character-agnostic Phase 1 tool-dispatch system instruction.
- * Guides parallel single-round tool invocation (`search_web` and/or `find_illustration`) while
+ * Guides parallel single-round tool invocation (`search_web`, `find_illustration`, and/or `lookup_lounge_help`) while
  * enforcing selective spontaneous illustration pacing, cooldown respect, and user-photo spotlighting.
  */
 export function buildLoungeToolDispatchInstruction(params: {

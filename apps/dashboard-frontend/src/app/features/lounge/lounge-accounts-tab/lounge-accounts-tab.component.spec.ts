@@ -57,6 +57,20 @@ describe('LoungeAccountsTabComponent', () => {
     localStorage.clear();
     jest.useFakeTimers();
     repo = {
+      getSignupCapSettings: jest.fn().mockResolvedValue({
+        overrideCap: null,
+        todaySignupCount: 0,
+        dateUtc: '2026-12-31',
+        updatedAt: null,
+        updatedBy: null,
+      }),
+      updateSignupCapSettings: jest.fn().mockResolvedValue({
+        overrideCap: 0,
+        todaySignupCount: 0,
+        dateUtc: '2026-12-31',
+        updatedAt: '2026-12-31T10:00:00.000Z',
+        updatedBy: 'admin_1',
+      }),
       listUsers: jest.fn().mockResolvedValue({
         data: [makeSummary()],
         meta: { totalItems: 1, totalPages: 1, currentPage: 1, limit: 20, nextCursor: null, hasMore: false },
@@ -310,6 +324,8 @@ describe('LoungeAccountsTabComponent', () => {
     fixture.detectChanges();
     await Promise.resolve();
     await Promise.resolve();
+
+    expect(root.querySelector('app-lounge-signup-cap-card')).not.toBeNull();
 
     comp.users.set([
       makeSummary({ uid: 'u_tickets', purchasedRemainingTurns: 15 }),

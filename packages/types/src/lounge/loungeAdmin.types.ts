@@ -109,3 +109,23 @@ export interface LoungeInternalSuspensionActionResponseDto {
   subscriptionStatus?: LoungeSubscriptionStatus;
   cancelAtPeriodEnd?: boolean;
 }
+
+/** Admin Dashboard representation of persistent global daily sign-up cap settings and today's count. */
+export interface LoungeAdminSignupCapSettingsDto {
+  /** Admin override stored in Firestore (`null` = env default, `0` = paused, `1..100000` = override). */
+  overrideCap: number | null;
+  /** Number of new sign-ups recorded for `dateUtc` in `lounge_system_counters`. */
+  todaySignupCount: number;
+  /** UTC calendar date (`YYYY-MM-DD`) corresponding to `todaySignupCount`. */
+  dateUtc: string;
+  /** ISO 8601 timestamp of the last override update, or `null` if never overridden. */
+  updatedAt: string | null;
+  /** Firebase Auth UID of the admin who last updated the override, or `null` if never overridden. */
+  updatedBy: string | null;
+}
+
+/** Request payload for updating `lounge_runtime_settings/global`. */
+export interface UpdateLoungeAdminSignupCapRequestDto {
+  /** `null` resets to env default; `0` pauses new sign-ups; `1..100000` sets an explicit daily cap. */
+  globalDailySignupCap: number | null;
+}

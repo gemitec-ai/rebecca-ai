@@ -1,4 +1,4 @@
-import { Injectable, signal, inject } from '@angular/core';
+import { Injectable, signal, computed, inject } from '@angular/core';
 import { HttpBackend, HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { environment } from '../../../environments/environment';
@@ -43,6 +43,17 @@ export class ConfigService {
   readonly appTimezone = signal<string>('Asia/Tokyo');
   readonly publicSiteUrl = signal<string>('https://rebecca-ai.net');
   readonly version = signal<string>('');
+  /**
+   * Returns the display-ready application version prefixed with a single lowercase `'v'`
+   * (e.g. `'1.59.0'` or `'v1.59.0'` -> `'v1.59.0'`), or `''` when no version is configured.
+   */
+  readonly formattedVersion = computed(() => {
+    const raw = this.version().trim();
+    if (!raw) {
+      return '';
+    }
+    return /^v/i.test(raw) ? `v${raw.slice(1)}` : `v${raw}`;
+  });
   readonly brandName = signal<string>('Rebecca AI');
   readonly adminTitle = signal<string>('REBECCA AI CORE ADMIN');
   readonly personaDisplayName = signal<string>('レベッカ');

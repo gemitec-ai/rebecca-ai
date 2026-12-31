@@ -3,12 +3,16 @@
  */
 
 import type { DocumentData, FirestoreDataConverter, QueryDocumentSnapshot, Timestamp } from '@google-cloud/firestore';
-import { LOUNGE_SUPPORTED_LANGUAGES } from '@rebecca/types';
+import {
+  LOUNGE_DAILY_SIGNUP_CAP_MAX,
+  LOUNGE_SUPPORTED_LANGUAGES,
+} from '@rebecca/types';
 import {
   COLLECTIONS,
   type ConversationLogEntry,
   type LoungeAccountStatus,
   type LoungeCurrency,
+  type LoungeRuntimeSettingsDoc,
   type LoungeSubscriptionDoc,
   type LoungeSubscriptionStatus,
   type LoungeSubscriptionTier,
@@ -593,6 +597,65 @@ export const loungeSystemCounterConverter: FirestoreDataConverter<LoungeSystemCo
         id,
         'expireAt',
       ),
+    };
+  },
+};
+
+function assertValidGlobalDailySignupCap(value: unknown, docId: string): number | null {
+  if (value === null) {
+    return null;
+  }
+  if (
+    typeof value !== 'number' ||
+    !Number.isSafeInteger(value) ||
+    value < 0 ||
+    value > LOUNGE_DAILY_SIGNUP_CAP_MAX
+  ) {
+    throw new Error(
+      `Invalid "globalDailySignupCap" (expected null or integer in [0, ${LOUNGE_DAILY_SIGNUP_CAP_MAX}]) in ${COLLECTIONS.LOUNGE_RUNTIME_SETTINGS} doc "${docId}"`,
+    );
+  }
+  return value;
+}
+
+function assertNonBlankUpdatedBy(value: unknown, docId: string): string {
+  if (typeof value !== 'string' || value.trim().length === 0) {
+    throw new Error(
+      `Invalid or missing string field "updatedBy" in ${COLLECTIONS.LOUNGE_RUNTIME_SETTINGS} doc "${docId}"`,
+    );
+  }
+  return value.trim();
+}
+
+/**
+ * Converter for persistent (non-TTL) Private Lounge runtime settings (`lounge_runtime_settings`).
+ */
+export const loungeRuntimeSettingsConverter: FirestoreDataConverter<LoungeRuntimeSettingsDoc> = {
+  toFirestore(settings: LoungeRuntimeSettingsDoc): DocumentData {
+    const globalDailySignupCap = assertValidGlobalDailySignupCap(
+      settings.globalDailySignupCap,
+      settings.id,
+    );
+    const updatedBy = assertNonBlankUpdatedBy(settings.updatedBy, settings.id);
+    return {
+      globalDailySignupCap,
+      updatedAt: toRequiredFirestoreTimestamp(settings.updatedAt, 'updatedAt'),
+      updatedBy,
+    };
+  },
+  fromFirestore(snapshot: QueryDocumentSnapshot): LoungeRuntimeSettingsDoc {
+    const data = snapshot.data();
+    const id = snapshot.id;
+    return {
+      id,
+      globalDailySignupCap: assertValidGlobalDailySignupCap(data['globalDailySignupCap'], id),
+      updatedAt: toRequiredLoungeIso(
+        data['updatedAt'],
+        COLLECTIONS.LOUNGE_RUNTIME_SETTINGS,
+        id,
+        'updatedAt',
+      ),
+      updatedBy: assertNonBlankUpdatedBy(data['updatedBy'], id),
     };
   },
 };

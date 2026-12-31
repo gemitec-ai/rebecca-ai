@@ -56,6 +56,10 @@ function mapExplicitLoginFailure(err: unknown): unknown {
   return err;
 }
 
+function isDailySignupCapReachedError(err: unknown): boolean {
+  return err instanceof LoungeClientApiError && err.code === 'DAILY_SIGNUP_CAP_REACHED';
+}
+
 /**
  * Feature store orchestrating Firebase X authentication, session restoration,
  * scroll-verified disclaimer consent, mid-session re-consent gating, and logout.
@@ -79,12 +83,19 @@ export class LoungeAuthStore {
   public readonly disclaimerChecked = signal<boolean>(false);
   public readonly nonEeaEligibilityChecked = signal<boolean>(false);
 
-  public readonly canSubmitSignUp = computed(
+  public readonly canSubmitReconsent = computed(
     () =>
       !this.shell.isLoading() &&
       this.disclaimerScrolledToBottom() &&
       this.disclaimerChecked() &&
       (this.shell.phase2EeaEnabled() || this.nonEeaEligibilityChecked()),
+  );
+
+  public readonly canSubmitSignUp = computed(
+    () =>
+      this.canSubmitReconsent() &&
+      !this.shell.dailySignupCapReached() &&
+      !this.shell.signupsPaused(),
   );
 
   /**
@@ -114,10 +125,19 @@ export class LoungeAuthStore {
         throw new LoungeClientApiError(401, 'X OAuth 2.0 state verification failed');
       }
 
-      const exchanged = await this.authPort.exchangeXOAuth2Code({
-        code: oauth2Callback.code,
-        state: oauth2Callback.state,
-      });
+      let exchanged: Awaited<ReturnType<LoungeAuthPort['exchangeXOAuth2Code']>>;
+      try {
+        exchanged = await this.authPort.exchangeXOAuth2Code({
+          code: oauth2Callback.code,
+          state: oauth2Callback.state,
+        });
+      } catch (err) {
+        if (isDailySignupCapReachedError(err)) {
+          this.authMode.set('SIGNUP');
+          this.handleDailySignupCapReached();
+        }
+        throw err;
+      }
       const customCred = await this.authService.signInWithCustomToken(exchanged.customToken);
       try {
         if (pendingIntent.mode === 'SIGNUP') {
@@ -138,6 +158,10 @@ export class LoungeAuthStore {
       } catch (err) {
         await this.authService.signOutFirebase().catch(() => undefined);
         if (pendingIntent.mode === 'SIGNUP') {
+          if (isDailySignupCapReachedError(err)) {
+            this.authMode.set('SIGNUP');
+            this.handleDailySignupCapReached();
+          }
           throw err;
         }
         const mappedErr = mapExplicitLoginFailure(err);
@@ -299,7 +323,11 @@ export class LoungeAuthStore {
     onAuthenticated: (user: LoungeUser) => Promise<void>,
   ): Promise<void> {
     if (!this.canSubmitSignUp()) {
-      this.shell.errorMessage.set(this.shell.t('scrollRequiredError'));
+      const messageKey =
+        this.shell.dailySignupCapReached() || this.shell.signupsPaused()
+          ? 'errorDailySignupCapReached'
+          : 'scrollRequiredError';
+      this.shell.errorMessage.set(this.shell.t(messageKey));
       return;
     }
     this.shell.isLoading.set(true);
@@ -366,6 +394,9 @@ export class LoungeAuthStore {
       this.shell.isSidebarOpen.set(false);
     } catch (err) {
       this.clearPendingAuthIntent();
+      if (isDailySignupCapReachedError(err)) {
+        this.handleDailySignupCapReached();
+      }
       this.shell.errorMessage.set(this.shell.mapUiError(err, 'errorGeneric'));
     } finally {
       if (!redirectStarted) {
@@ -376,7 +407,7 @@ export class LoungeAuthStore {
 
   /** Submits scroll-verified re-acceptance when the disclaimer version has increased. */
   public async submitDisclaimerReconsent(): Promise<void> {
-    if (!this.canSubmitSignUp()) {
+    if (!this.canSubmitReconsent()) {
       this.shell.errorMessage.set(this.shell.t('scrollRequiredError'));
       return;
     }
@@ -468,6 +499,11 @@ export class LoungeAuthStore {
     this.showAccountNotFoundSignUpBanner.set(false);
     this.isReconsentRequired.set(false);
     this.authMode.set(nextAuthMode);
+  }
+
+  private handleDailySignupCapReached(): void {
+    this.shell.dailySignupCapReached.set(true);
+    void this.shell.loadRuntimeConfig().catch(() => undefined);
   }
 
   private switchToSignUpForMissingAccount(): void {

@@ -64,6 +64,8 @@ export class LoungeFacadeService {
   public readonly phase2EeaEnabled = this.shell.phase2EeaEnabled;
   public readonly billingEnabled = this.shell.billingEnabled;
   public readonly newPurchasesPaused = this.shell.newPurchasesPaused;
+  public readonly dailySignupCapReached = this.shell.dailySignupCapReached;
+  public readonly signupsPaused = this.shell.signupsPaused;
   public readonly contactEmail = this.shell.contactEmail;
   public readonly legalUrls = this.shell.legalUrls;
   public readonly isLoading = this.shell.isLoading;
@@ -81,6 +83,7 @@ export class LoungeFacadeService {
   public readonly disclaimerScrolledAt = this.authStore.disclaimerScrolledAt;
   public readonly disclaimerChecked = this.authStore.disclaimerChecked;
   public readonly nonEeaEligibilityChecked = this.authStore.nonEeaEligibilityChecked;
+  public readonly canSubmitReconsent = this.authStore.canSubmitReconsent;
   public readonly canSubmitSignUp = this.authStore.canSubmitSignUp;
 
   // Account & options signals

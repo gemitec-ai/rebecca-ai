@@ -42,8 +42,8 @@
         <span class="material-icons">settings</span>
         <span class="nav-label">{{ 'nav.settings' | translate }}</span>
     </div>
-    @if (version()) {
-        <div class="sidebar-version">v{{ version() }}</div>
+    @if (formattedVersion()) {
+        <div class="sidebar-version">{{ formattedVersion() }}</div>
     }
 </div>
 

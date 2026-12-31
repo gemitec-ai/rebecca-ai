@@ -233,6 +233,10 @@ dialog.precheckout-dialog::backdrop {
 }
 
 @media (max-width: 560px) {
+  .precheckout-surface {
+    padding: 16px;
+  }
+
   .summary-row {
     grid-template-columns: 1fr;
     gap: 2px;
