@@ -7,8 +7,8 @@ import {
   SUPPORTED_DIALOGUE_LANGUAGES,
 } from '../src/multilingual';
 
-describe('multilingual prompt routing and shared 8-language policies', () => {
-  test('exposes all 8 canonical supported languages with character-agnostic directives', () => {
+describe('multilingual prompt routing and shared 9-language policies', () => {
+  test('exposes all 9 canonical supported languages with character-agnostic directives', () => {
     expect(SUPPORTED_DIALOGUE_LANGUAGES).toEqual([
       'ja',
       'en',
@@ -18,6 +18,7 @@ describe('multilingual prompt routing and shared 8-language policies', () => {
       'zh-HK',
       'vi',
       'th',
+      'ko',
     ]);
     for (const lang of SUPPORTED_DIALOGUE_LANGUAGES) {
       expect(DIALOGUE_LANGUAGE_LABELS[lang].length).toBeGreaterThan(0);
@@ -45,6 +46,7 @@ describe('multilingual prompt routing and shared 8-language policies', () => {
     expect(routePromptScript('Hôm nay làm việc mệt quá'.normalize('NFD'))).toBe('en');
     expect(routePromptScript('Tô pensando em aprender guitarra, o que você acha?')).toBe('en');
     expect(routePromptScript('好攰呀今日返工返到傻')).toBe('en');
+    expect(routePromptScript('오늘 회사에서 너무 힘들었어요')).toBe('en');
     expect(routePromptScript('Ohayo Rebecca! Kyou mo ganbaru yo!')).toBe('en');
   });
 
@@ -68,7 +70,7 @@ describe('multilingual prompt routing and shared 8-language policies', () => {
     expect(routePromptScript('👍', [])).toBe('en');
   });
 
-  test('buildMultilingualAutoDetectGuidelines emits all 8 directives cleanly and validates options', () => {
+  test('buildMultilingualAutoDetectGuidelines emits all 9 directives cleanly and validates options', () => {
     const enGuide = buildMultilingualAutoDetectGuidelines('en');
     expect(enGuide).toContain('[MULTILINGUAL DETECTION & OUTPUT LANGUAGE LOCK');
     expect(enGuide).toContain("STRICTLY from the interlocutor's (user's) own message(s)");
@@ -82,6 +84,9 @@ describe('multilingual prompt routing and shared 8-language policies', () => {
     expect(enGuide).toContain(DIALOGUE_LANGUAGE_DIRECTIVES['zh-HK']);
     expect(enGuide).toContain(DIALOGUE_LANGUAGE_DIRECTIVES.vi);
     expect(enGuide).toContain(DIALOGUE_LANGUAGE_DIRECTIVES.th);
+    expect(enGuide).toContain(DIALOGUE_LANGUAGE_DIRECTIVES.ko);
+    expect(enGuide).not.toMatch(/unsupported language \(e\.g\.,[^)]*Korean/i);
+    expect(enGuide).toContain('Korean Hangul');
     expect(enGuide).not.toContain('Character Limit');
 
     const cappedGuide = buildMultilingualAutoDetectGuidelines('en', {
@@ -89,10 +94,10 @@ describe('multilingual prompt routing and shared 8-language policies', () => {
       latinMaxChars: 240,
       replyFieldName: 'replyBody',
     });
-    expect(cappedGuide).toContain('Keep "replyBody" <= 130 chars for "ja" and "zh-HK", and <= 240 chars');
+    expect(cappedGuide).toContain('Keep "replyBody" <= 130 chars for "ja", "zh-HK", and "ko", and <= 240 chars');
 
     const cjkOnlyLimit = buildMultilingualAutoDetectGuidelines('en', { cjkMaxChars: 120 });
-    expect(cjkOnlyLimit).toContain('<= 120 chars for "ja" and "zh-HK"');
+    expect(cjkOnlyLimit).toContain('<= 120 chars for "ja", "zh-HK", and "ko"');
     expect(cjkOnlyLimit).not.toContain('<= undefined');
 
     const latinOnlyLimit = buildMultilingualAutoDetectGuidelines('en', { latinMaxChars: 220 });
@@ -109,6 +114,7 @@ describe('multilingual prompt routing and shared 8-language policies', () => {
     expect(jaGuide).toContain(DIALOGUE_LANGUAGE_DIRECTIVES['zh-HK']);
     expect(jaGuide).toContain(DIALOGUE_LANGUAGE_DIRECTIVES.vi);
     expect(jaGuide).toContain(DIALOGUE_LANGUAGE_DIRECTIVES.th);
+    expect(jaGuide).toContain(DIALOGUE_LANGUAGE_DIRECTIVES.ko);
     expect(jaGuide).not.toContain('[MULTILINGUAL DETECTION');
     expect(jaGuide).not.toContain('文字数制限');
 

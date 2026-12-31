@@ -578,7 +578,7 @@ export const DASHBOARD_TRANSLATIONS_EN: Readonly<Record<string, string>> = {
     'lounge.ann_body_label': 'Markdown Body',
     'lounge.ann_tab_edit': 'Write',
     'lounge.ann_tab_preview': 'Preview',
-    'lounge.ann_guidance': 'Author in your source language (JA or EN), then use AI Translate to draft the remaining 7 languages. Translations are never auto-published — review each tab before publishing. For Terms amendments (Civil Code Art. 548-4), include intent, revised content URL, and effective date; read receipts never replace re-consent.',
+    'lounge.ann_guidance': 'Author in your source language (JA or EN), then use AI Translate to draft the remaining 8 languages. Translations are never auto-published — review each tab before publishing. For Terms amendments (Civil Code Art. 548-4), include intent, revised content URL, and effective date; read receipts never replace re-consent.',
     'lounge.ann_translate_missing_btn': 'AI Translate Missing',
     'lounge.ann_translate_all_btn': 'Re-translate All',
     'lounge.ann_translating': 'Translating...',

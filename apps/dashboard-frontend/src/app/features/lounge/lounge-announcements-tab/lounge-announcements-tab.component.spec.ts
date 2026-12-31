@@ -92,7 +92,7 @@ describe('LoungeAnnouncementsTabComponent', () => {
     localStorage.clear();
   });
 
-  it('manages 8-language CRUD, AI batch translation, overwrite modal, stale-response guard, and delete modal', async () => {
+  it('manages 9-language CRUD, AI batch translation, overwrite modal, stale-response guard, and delete modal', async () => {
     const fixture = TestBed.createComponent(LoungeAnnouncementsTabComponent);
     const comp = fixture.componentInstance;
 
@@ -120,7 +120,7 @@ describe('LoungeAnnouncementsTabComponent', () => {
     expect(comp.getLocaleStatus('en')).toBe('EMPTY');
     expect(comp.canSaveAnnouncement()).toBe(true);
     expect(comp.canTranslateMissing()).toBe(true);
-    expect(comp.missingTargetLocales()).toHaveLength(7);
+    expect(comp.missingTargetLocales()).toHaveLength(8);
 
     // Partial entry blocks saving until completed or cleared.
     comp.selectAnnLang('de');
@@ -138,7 +138,7 @@ describe('LoungeAnnouncementsTabComponent', () => {
       sourceLocale: 'ja',
       title: '新機能リリース',
       content: '# 更新内容',
-      targetLocales: ['en', 'de', 'pt', 'es', 'zh-HK', 'vi', 'th'],
+      targetLocales: ['en', 'de', 'pt', 'es', 'zh-HK', 'vi', 'th', 'ko'],
     });
     expect(comp.isAiDrafted('en')).toBe(true);
     expect(comp.isAiDrafted('de')).toBe(true);
@@ -185,7 +185,7 @@ describe('LoungeAnnouncementsTabComponent', () => {
       sourceLocale: 'ja',
       title: '直接翻訳テスト',
       content: '本文',
-      targetLocales: ['en', 'de', 'pt', 'es', 'zh-HK', 'vi', 'th'],
+      targetLocales: ['en', 'de', 'pt', 'es', 'zh-HK', 'vi', 'th', 'ko'],
     });
 
     // Promoting an AI-drafted tab to sourceLocale clears its AI marker.
@@ -199,8 +199,8 @@ describe('LoungeAnnouncementsTabComponent', () => {
     comp.onAnnLangTabKeydown(new KeyboardEvent('keydown', { key: 'ArrowLeft' }), 'en');
     expect(comp.activeAnnLang()).toBe('ja');
     comp.onAnnLangTabKeydown(new KeyboardEvent('keydown', { key: 'End' }), 'ja');
-    expect(comp.activeAnnLang()).toBe('th');
-    comp.onAnnLangTabKeydown(new KeyboardEvent('keydown', { key: 'Home' }), 'th');
+    expect(comp.activeAnnLang()).toBe('ko');
+    comp.onAnnLangTabKeydown(new KeyboardEvent('keydown', { key: 'Home' }), 'ko');
     expect(comp.activeAnnLang()).toBe('ja');
 
     // Stale in-flight translation responses are ignored after resetAnnouncementForm().

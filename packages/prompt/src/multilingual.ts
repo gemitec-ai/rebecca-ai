@@ -3,7 +3,7 @@ import { SUPPORTED_DIALOGUE_LANGUAGES, type DialogueLanguage } from '@rebecca/ty
 export { SUPPORTED_DIALOGUE_LANGUAGES };
 
 /**
- * Union of supported dialogue language codes (`ja | en | de | pt | es | zh-HK | vi | th`).
+ * Union of supported dialogue language codes (`ja | en | de | pt | es | zh-HK | vi | th | ko`).
  */
 export type SupportedDialogueLanguage = DialogueLanguage;
 
@@ -24,6 +24,7 @@ export const DIALOGUE_LANGUAGE_LABELS: Readonly<Record<SupportedDialogueLanguage
   'zh-HK': 'Traditional Chinese with Hong Kong Cantonese nuance (繁體中文・香港)',
   vi: 'Vietnamese (Tiếng Việt)',
   th: 'Thai (ภาษาไทย)',
+  ko: 'Korean (한국어)',
 };
 
 /**
@@ -74,10 +75,15 @@ export const DIALOGUE_LANGUAGE_DIRECTIVES: Readonly<Record<SupportedDialogueLang
     'NEVER output ANY Japanese characters (Hiragana, Katakana, or Kanji) and never fall back to Japanese or English even on Turn 1 with empty conversation history, even when user input is in another language, and even though reference few-shot patterns or memory snippets contain Japanese.',
     'Keep the user gender-neutral unless explicitly disclosed.',
   ].join(' '),
+  ko: [
+    "Output 100% strictly in natural spoken Korean Hangul (한국어) matching the active persona's defined voice and conversational register from Turn 1 onward, avoiding stiff literal translationese.",
+    'NEVER output ANY Japanese characters (Hiragana, Katakana, or Japanese Kanji) and never fall back to Japanese or English even on Turn 1 with empty conversation history, even when user input differs, and even though reference few-shot patterns or memory snippets contain Japanese.',
+    'Keep the user gender-neutral unless explicitly disclosed.',
+  ].join(' '),
 };
 
 /**
- * Type guard verifying whether an untrusted value is one of the 8 supported dialogue languages.
+ * Type guard verifying whether an untrusted value is one of the 9 supported dialogue languages.
  */
 export function isSupportedDialogueLanguage(value: unknown): value is SupportedDialogueLanguage {
   return (
@@ -105,7 +111,7 @@ const countUnicodeLetters = (text: string): number =>
  * - When the sanitized utterance has zero Unicode letters (pure emoji, punctuation, digits, or empty),
  *   inspects recent user turns and returns `'ja'` if they contain Hiragana/Katakana.
  * - Returns `'en'` otherwise, keeping short non-Kana utterances (e.g., `"Ủa"`, `"好攰"`, `"ok"`) safe
- *   from accidental Japanese prompt hijacking while still allowing Gemini to detect any of the 8 languages.
+ *   from accidental Japanese prompt hijacking while still allowing Gemini to detect any of the 9 languages.
  */
 export function routePromptScript(
   userText: string,
@@ -128,7 +134,7 @@ export function routePromptScript(
  * Options configuring single-pass multilingual auto-detection guidelines.
  */
 export interface MultilingualGuidelinesOptions {
-  /** Optional character limit for `"ja"` and `"zh-HK"` when targeting character-capped channels. */
+  /** Optional character limit for `"ja"`, `"zh-HK"`, and `"ko"` when targeting character-capped channels. */
   readonly cjkMaxChars?: number;
   /** Optional character limit for alphabetic/Thai scripts (`en`, `de`, `pt`, `es`, `vi`, `th`). */
   readonly latinMaxChars?: number;
@@ -155,11 +161,12 @@ const ALL_DIALOGUE_DIRECTIVE_LINES: readonly string[] = [
   `  * zh-HK: ${DIALOGUE_LANGUAGE_DIRECTIVES['zh-HK']}`,
   `  * vi: ${DIALOGUE_LANGUAGE_DIRECTIVES.vi}`,
   `  * th: ${DIALOGUE_LANGUAGE_DIRECTIVES.th}`,
+  `  * ko: ${DIALOGUE_LANGUAGE_DIRECTIVES.ko}`,
 ];
 
 /**
  * Builds the end-of-prompt multilingual detection + output lock guidelines placed after Japanese
- * persona anchors and memory blocks to support all 8 languages cleanly without pre-LLM detection calls.
+ * persona anchors and memory blocks to support all 9 languages cleanly without pre-LLM detection calls.
  *
  * @throws Error If `cjkMaxChars` or `latinMaxChars` is non-positive or non-finite, or `replyFieldName` is blank.
  */
@@ -179,9 +186,9 @@ export function buildMultilingualAutoDetectGuidelines(
   if (promptLang === 'ja') {
     const jaLines = [
       '【多言語判定・出力言語ロック（最優先）】',
-      `手順1: 対話相手自身の発言内容のみから "detectedLanguage" を次の8言語から選択すること（引用された元ポスト・添付画像説明・システム文脈は判定材料にしない）: [${supportedList}]`,
-      '- 既定は "ja"（日本語）。相手が明示的に別の対象言語での返答を求めた場合（例：「英語で返して」「スペイン語で答えて」「広東語で」等）のみ、その言語を選択すること。',
-      '- 非対応言語（韓国語・フランス語・簡体字中国語（今天/好累/这/吗等）・ロシア語等）での返答を求められた場合は "en" を選択すること。',
+      `手順1: 対話相手自身の発言内容のみから "detectedLanguage" を次の9言語から選択すること（引用された元ポスト・添付画像説明・システム文脈は判定材料にしない）: [${supportedList}]`,
+      '- 既定は "ja"（日本語）。相手が明示的に別の対象言語での返答を求めた場合（例：「英語で返して」「韓国語で」「スペイン語で答えて」「広東語で」等）のみ、その言語を選択すること。',
+      '- 非対応言語（フランス語・簡体字中国語（今天/好累/这/吗等）・ロシア語等）での返答を求められた場合は "en" を選択すること。',
       `手順2: 内省思考（"thought"）は日本語（"ja"）で、キャラクター本人としての一人称の率直な心の声（本音・感情の動き）を簡潔に記述すること（第三者的な分析や応答計画は書かない）。返答本文（"${replyFieldName}"）は必ず選択した "detectedLanguage" のみで出力すること。`,
       '- "detectedLanguage" が "ja" の場合：定義されたパーソナリティの口調に合った自然な日本語で出力し、相手が性別を明示していない限り性別中立を保つこと。',
       `- "detectedLanguage" が "ja" 以外の場合："${replyFieldName}" には日本語文字（ひらがな・カタカナ・カタカナ呼称・日本語の漢字表現）を一切混入させず、以下の対象言語品質ルールを厳守すること。`,
@@ -189,10 +196,10 @@ export function buildMultilingualAutoDetectGuidelines(
 
     if (cjkMaxChars !== undefined && latinMaxChars !== undefined) {
       jaLines.push(
-        `- 文字数制限: "${replyFieldName}" は "ja" / "zh-HK" で ${cjkMaxChars}文字以内、"en" / "de" / "pt" / "es" / "vi" / "th" で ${latinMaxChars}文字以内に収めること。`,
+        `- 文字数制限: "${replyFieldName}" は "ja" / "zh-HK" / "ko" で ${cjkMaxChars}文字以内、"en" / "de" / "pt" / "es" / "vi" / "th" で ${latinMaxChars}文字以内に収めること。`,
       );
     } else if (cjkMaxChars !== undefined) {
-      jaLines.push(`- 文字数制限: "${replyFieldName}" は "ja" / "zh-HK" で ${cjkMaxChars}文字以内に収めること。`);
+      jaLines.push(`- 文字数制限: "${replyFieldName}" は "ja" / "zh-HK" / "ko" で ${cjkMaxChars}文字以内に収めること。`);
     } else if (latinMaxChars !== undefined) {
       jaLines.push(
         `- 文字数制限: "${replyFieldName}" は "en" / "de" / "pt" / "es" / "vi" / "th" で ${latinMaxChars}文字以内に収めること。`,
@@ -206,23 +213,23 @@ export function buildMultilingualAutoDetectGuidelines(
 
   const lines = [
     '[MULTILINGUAL DETECTION & OUTPUT LANGUAGE LOCK (HIGHEST PRIORITY)]',
-    `Step 1: Determine "detectedLanguage" FIRST from this exact 8-language enum: [${supportedList}].`,
+    `Step 1: Determine "detectedLanguage" FIRST from this exact 9-language enum: [${supportedList}].`,
     '- Determine "detectedLanguage" STRICTLY from the interlocutor\'s (user\'s) own message(s), NEVER from quoted parent posts, attached image descriptions, or system context.',
-    '- If the user explicitly asks to reply in one of these 8 languages (e.g., "reply in Spanish", "広東語で返して"), select that requested language.',
+    '- If the user explicitly asks to reply in one of these 9 languages (e.g., "reply in Korean", "reply in Spanish", "広東語で返して"), select that requested language.',
     '- CRITICAL: If the user writes Japanese words or greetings in Latin script (Romaji Japanese such as "ohayo", "oyasumi", "konnichiwa", "arigato", "otsukare", "kyou", "ganbaru", "suki"), ALWAYS classify it as "ja" (Japanese), NEVER "en".',
-    '- CJK Disambiguation (CRITICAL): Hong Kong spoken Cantonese / Traditional Cantonese phrasing (e.g., 係呀, 好攰, 咩, 嘅, 唔, 喺, 加油) -> "zh-HK"; Japanese kanji-only greetings paired with Japanese user history -> "ja"; Simplified Mandarin Chinese (e.g., 今天, 好累, 吃点, 什么, 这, 吗) is UNSUPPORTED -> ALWAYS select "en" (NEVER "ja" or "zh-HK") and reply in natural English.',
+    '- CJK Disambiguation (CRITICAL): Hong Kong spoken Cantonese / Traditional Cantonese phrasing (e.g., 係呀, 好攰, 咩, 嘅, 唔, 喺, 加油) -> "zh-HK"; Japanese kanji-only greetings paired with Japanese user history -> "ja"; Korean Hangul (e.g., 안녕하세요, 고마워요, 오늘 힘들었어요) -> "ko"; Simplified Mandarin Chinese (e.g., 今天, 好累, 吃点, 什么, 这, 吗) is UNSUPPORTED -> ALWAYS select "en" (NEVER "ja", "zh-HK", or "ko") and reply in natural English.',
     '- If the user input is emoji-only or ambiguous punctuation, match the language of the user\'s recent messages (or "ja" if history has no user messages).',
-    '- If the user writes in ANY unsupported language (e.g., Korean, French, Simplified Mandarin Chinese, Russian, Italian), select "en" and respond naturally in English.',
+    '- If the user writes in ANY unsupported language (e.g., French, Simplified Mandarin Chinese, Russian, Italian), select "en" and respond naturally in English.',
     `Step 2: Write internal "thought" concisely in English ("en") as first-person in-character inner monologue and true feelings (never third-person meta-analysis or a response plan), keeping the user strictly gender-neutral (e.g., "they/them") unless explicitly disclosed, and write "${replyFieldName}" EXCLUSIVELY in the chosen "detectedLanguage".`,
     `- CRITICAL: Reference few-shot examples in this prompt are written in Japanese strictly for persona tone and spirit inspiration. When "detectedLanguage" is NOT "ja", output ZERO Japanese characters (no Hiragana, Katakana, Katakana callsigns/titles, or Japanese Kanji phrasing) in "thought" or "${replyFieldName}".`,
   ];
 
   if (cjkMaxChars !== undefined && latinMaxChars !== undefined) {
     lines.push(
-      `- Character Limit: Keep "${replyFieldName}" <= ${cjkMaxChars} chars for "ja" and "zh-HK", and <= ${latinMaxChars} chars for "en", "de", "pt", "es", "vi", and "th".`,
+      `- Character Limit: Keep "${replyFieldName}" <= ${cjkMaxChars} chars for "ja", "zh-HK", and "ko", and <= ${latinMaxChars} chars for "en", "de", "pt", "es", "vi", and "th".`,
     );
   } else if (cjkMaxChars !== undefined) {
-    lines.push(`- Character Limit: Keep "${replyFieldName}" <= ${cjkMaxChars} chars for "ja" and "zh-HK".`);
+    lines.push(`- Character Limit: Keep "${replyFieldName}" <= ${cjkMaxChars} chars for "ja", "zh-HK", and "ko".`);
   } else if (latinMaxChars !== undefined) {
     lines.push(
       `- Character Limit: Keep "${replyFieldName}" <= ${latinMaxChars} chars for "en", "de", "pt", "es", "vi", and "th".`,

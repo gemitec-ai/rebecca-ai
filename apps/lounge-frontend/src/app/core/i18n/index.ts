@@ -53,6 +53,10 @@ export async function loadLoungeDictionary(lang: LoungeLanguage): Promise<Lounge
       const mod = await import('./dictionaries/th');
       return mod.LOUNGE_COPY_TH;
     }
+    case 'ko': {
+      const mod = await import('./dictionaries/ko');
+      return mod.LOUNGE_COPY_KO;
+    }
     case 'en':
       return LOUNGE_COPY_EN;
   }
