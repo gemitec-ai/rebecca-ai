@@ -72,7 +72,7 @@ export interface ReplyTaskUseCaseConfig {
 /**
  * Use case for handling mention reply tasks.
  * Consolidates script pre-routing, direct context-window RAG retrieval, inline multimodal
- * image understanding, and single-pass 8-language structured synthesis.
+ * image understanding, and single-pass 9-language structured synthesis.
  */
 export class ReplyTaskUseCase {
   constructor(

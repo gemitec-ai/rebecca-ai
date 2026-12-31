@@ -133,6 +133,8 @@ describe('LoungeShellStore', () => {
     ['ATTACHMENT_CORRUPT', 'errorAttachmentCorrupt'],
     ['ATTACHMENT_DIMENSIONS_EXCEEDED', 'errorAttachmentDimensionsExceeded'],
     ['ATTACHMENT_NOT_FOUND', 'errorAttachmentNotFound'],
+    ['TURN_IN_PROGRESS', 'errorTurnInProgress'],
+    ['AI_TEMPORARILY_UNAVAILABLE', 'errorAiTemporarilyUnavailable'],
   ] as const)('maps API error code %s without leaking internal message', (code, expectedKey) => {
     const mapped = store.mapUiError(new LoungeClientApiError(400, 'raw secret trace', code));
     expect(mapped).toBe(store.t(expectedKey));
@@ -146,6 +148,7 @@ describe('LoungeShellStore', () => {
     [409, 'errorAccountConflict'],
     [413, 'errorAttachmentTooLarge'],
     [429, 'errorRateLimited'],
+    [503, 'errorAiTemporarilyUnavailable'],
     [500, 'errorGeneric'],
   ] as const)('maps HTTP status %i cleanly without leaking URLs', (status, expectedKey) => {
     const mapped = store.mapUiError(

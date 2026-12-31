@@ -24,6 +24,7 @@ describe('LoungeAuthStore', () => {
     isConfigured: jest.Mock<boolean, []>;
     configure: jest.Mock;
     hasPersistedSessionHint: jest.Mock<Promise<boolean>, []>;
+    getDefaultAuthMode: jest.Mock<'LOGIN' | 'SIGNUP', []>;
     waitForInit: jest.Mock<Promise<void>, []>;
     getToken: jest.Mock<Promise<string | null>, []>;
     isXOAuth2Configured: jest.Mock<boolean, []>;
@@ -43,6 +44,7 @@ describe('LoungeAuthStore', () => {
       isConfigured: jest.fn(() => authServiceStub.configured),
       configure: jest.fn(),
       hasPersistedSessionHint: jest.fn(async () => true),
+      getDefaultAuthMode: jest.fn(() => 'SIGNUP'),
       waitForInit: jest.fn(async () => undefined),
       getToken: jest.fn(async () => 'fb-token-1'),
       isXOAuth2Configured: jest.fn(() => true),
@@ -153,7 +155,7 @@ describe('LoungeAuthStore', () => {
     expect(window.location.search).toBe('');
   });
 
-  it('maps unregistered callback login 401 to ACCOUNT_NOT_FOUND and clears Firebase session', async () => {
+  it('maps unregistered callback login 401 to ACCOUNT_NOT_FOUND, switches to SIGNUP with guidance banner, and clears Firebase session', async () => {
     await store.submitLoginWithX('', async () => undefined);
     window.history.replaceState({}, '', '/auth/x/callback?code=x_unreg&state=s1');
     jest
@@ -162,6 +164,13 @@ describe('LoungeAuthStore', () => {
 
     await expect(store.restoreSession()).rejects.toMatchObject({ code: 'ACCOUNT_NOT_FOUND' });
     expect(authServiceStub.signOutFirebase).toHaveBeenCalledTimes(1);
+    expect(store.authMode()).toBe('SIGNUP');
+    expect(store.showAccountNotFoundSignUpBanner()).toBe(true);
+    expect(shell.errorMessage()).toBeNull();
+
+    // Switching tabs clears the guidance banner.
+    store.setAuthMode('LOGIN');
+    expect(store.showAccountNotFoundSignUpBanner()).toBe(false);
   });
 
   it('handles OAuth 2.0 callback cancellation (access_denied) silently and ignores unrelated routes', async () => {
@@ -191,13 +200,23 @@ describe('LoungeAuthStore', () => {
     );
   });
 
-  it('maps explicit login 404 to ACCOUNT_NOT_FOUND and triggers signOut on logout', async () => {
+  it('auto-switches to SIGNUP with banner on explicit login 404/401, clears on signup success, and triggers signOut on logout', async () => {
+    store.setAuthMode('LOGIN');
     jest
       .spyOn(fakeBff, 'loginWithX')
       .mockRejectedValueOnce(new LoungeClientApiError(404, 'Unregistered'));
     await store.submitLoginWithX('explicit-jwt', async () => undefined);
-    expect(shell.errorMessage()).toBe(shell.t('errorAccountNotFound'));
+    expect(store.authMode()).toBe('SIGNUP');
+    expect(store.showAccountNotFoundSignUpBanner()).toBe(true);
+    expect(shell.errorMessage()).toBeNull();
     expect(authServiceStub.signOutFirebase).toHaveBeenCalledTimes(1);
+
+    // Completing sign-up clears the guidance banner.
+    store.updateDisclaimerScroll(100, 100, 100);
+    store.setDisclaimerChecked(true);
+    store.setNonEeaEligibilityChecked(true);
+    await store.submitSignUpWithX('signup-jwt', undefined, async () => undefined);
+    expect(store.showAccountNotFoundSignUpBanner()).toBe(false);
 
     const onReset = jest.fn();
     await store.logout(onReset);

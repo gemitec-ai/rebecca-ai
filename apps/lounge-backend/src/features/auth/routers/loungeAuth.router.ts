@@ -15,7 +15,7 @@ export function createLoungeAuthRouter(
   const router = Router();
   const oauthExchangeLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
-    max: 30,
+    max: 60,
     standardHeaders: true,
     legacyHeaders: false,
   });

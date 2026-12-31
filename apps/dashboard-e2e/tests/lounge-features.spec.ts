@@ -415,7 +415,7 @@ test.describe('Dashboard Private Lounge Admin & Multi-Language Announcements E2E
     expect(capturedBodies['unsuspend']).toEqual({ confirmDisputeOverride: true });
   });
 
-  test('supports 8-language announcements CRUD, WAI-ARIA tabs, Markdown preview, AI translate, and overwrite modal', async ({
+  test('supports 9-language announcements CRUD, WAI-ARIA tabs, Markdown preview, AI translate, and overwrite modal', async ({
     page,
   }) => {
     const titleJa = `E2E メンテナンス通知 ${runId}`;
@@ -438,6 +438,7 @@ test.describe('Dashboard Private Lounge Admin & Multi-Language Announcements E2E
             'zh-HK': { title: 'E2E 維護通知', content: '# 通知' },
             vi: { title: 'E2E Bảo trì', content: '# Thông báo' },
             th: { title: 'แจ้งปิดปรับปรุง E2E', content: '# ประกาศ' },
+            ko: { title: 'E2E 점검 안내', content: '# 공지' },
           },
         }),
       });
@@ -509,7 +510,7 @@ test.describe('Dashboard Private Lounge Admin & Multi-Language Announcements E2E
 
     const createdRow = page.locator('.lounge-table tbody tr', { hasText: String(runId) });
     await expect(createdRow).toBeVisible({ timeout: 10000 });
-    await expect(createdRow).toContainText('8/8');
+    await expect(createdRow).toContainText('9/9');
     await expect(createdRow.locator('.status-badge[data-audience="ALL"]')).toBeVisible();
 
     // Edit & PATCH both JA/EN titles and toggle targetAudience ALL -> EXISTING_ONLY

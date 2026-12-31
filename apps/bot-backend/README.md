@@ -83,7 +83,7 @@ All `/worker/*` routes require a verified OIDC Bearer Token dispatched by Cloud 
 
 | Endpoint | Method | Trigger | Description |
 |---|---|---|---|
-| `/worker/reply` | `POST` | Cloud Tasks (1-3 min delay) | Generates single-pass 8-language structured `{ detectedLanguage, thought, reply, imageSummary? }` response using direct context-window RAG, inline multimodal vision, `search_web` grounding, and persona few-shot anchors. Dispatches reply to X. |
+| `/worker/reply` | `POST` | Cloud Tasks (1-3 min delay) | Generates single-pass 9-language structured `{ detectedLanguage, thought, reply, imageSummary? }` response using direct context-window RAG, inline multimodal vision, `search_web` grounding, and persona few-shot anchors. Dispatches reply to X. |
 
 ---
 

@@ -10,6 +10,7 @@ import type {
   LoungeSubscriptionTier,
   LoungeUser,
 } from '@rebecca/types';
+import { LoungeClientApiError } from '../errors/lounge-client.errors';
 import type { LoungeLocaleCopy } from '../i18n';
 import { LoungeAccountPort } from '../ports/lounge-account.port';
 import { LoungeGalleryPort } from '../ports/lounge-gallery.port';
@@ -73,6 +74,7 @@ export class LoungeFacadeService {
 
   // Auth & disclaimer signals
   public readonly authMode = this.authStore.authMode;
+  public readonly showAccountNotFoundSignUpBanner = this.authStore.showAccountNotFoundSignUpBanner;
   public readonly isReconsentRequired = this.authStore.isReconsentRequired;
   public readonly disclaimerScrollProgress = this.authStore.disclaimerScrollProgress;
   public readonly disclaimerScrolledToBottom = this.authStore.disclaimerScrolledToBottom;
@@ -129,6 +131,7 @@ export class LoungeFacadeService {
   public readonly pendingDeleteMessage = this.chatStore.pendingDeleteMessage;
   public readonly deleteMessageError = this.chatStore.deleteMessageError;
   public readonly messageDeletedNotice = this.chatStore.messageDeletedNotice;
+  public readonly retryableSendError = this.chatStore.retryableSendError;
   public readonly hasMoreMessages = this.chatStore.hasMoreMessages;
   public readonly oldestMessageCursor = this.chatStore.oldestMessageCursor;
   public readonly messagesTotalItems = this.chatStore.messagesTotalItems;
@@ -190,7 +193,11 @@ export class LoungeFacadeService {
           this.shell.loadRuntimeConfig(),
         ]);
       } catch (err) {
-        this.shell.configLoadError.set(this.shell.mapUiError(err, 'configLoadErrorBody'));
+        this.shell.configLoadError.set(
+          err instanceof LoungeClientApiError && err.statusCode === 503
+            ? this.shell.t('configLoadErrorBody')
+            : this.shell.mapUiError(err, 'configLoadErrorBody'),
+        );
         this.shell.activeView.set('AUTH');
         return;
       }
@@ -210,7 +217,7 @@ export class LoungeFacadeService {
       }
     } catch (err) {
       this.shell.activeView.set('AUTH');
-      if (this.shell.configLoadError() === null) {
+      if (this.shell.configLoadError() === null && !this.authStore.showAccountNotFoundSignUpBanner()) {
         this.shell.errorMessage.set(this.shell.mapUiError(err, 'errorGeneric'));
       }
     } finally {
@@ -399,6 +406,11 @@ export class LoungeFacadeService {
   /** Dismisses the polite message-deleted completion toast. */
   public dismissMessageDeletedNotice(): void {
     this.chatStore.dismissMessageDeletedNotice();
+  }
+
+  /** Dismisses the inline retry recovery banner shown after 503/network send errors. */
+  public dismissRetryableSendError(): void {
+    this.chatStore.dismissRetryableSendError();
   }
 
   /** Dismisses any transient options-saved toast notice. */

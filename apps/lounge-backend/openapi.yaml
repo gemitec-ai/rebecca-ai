@@ -33,7 +33,7 @@ paths:
             default: 20
       responses:
         '200':
-          description: Paginated announcement history resolved per user language (`user.language` -> `en` -> `sourceLocale`) with per-user read status and bounded unreadCount (contentLocale enum is `ja | en | de | pt | es | zh-HK | vi | th`)
+          description: Paginated announcement history resolved per user language (`user.language` -> `en` -> `sourceLocale`) with per-user read status and bounded unreadCount (contentLocale enum is `ja | en | de | pt | es | zh-HK | vi | th | ko`)
         '403':
           description: ACCOUNT_DELETING or Geo-IP restricted
 
@@ -399,6 +399,12 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '503':
           description: Upstream AI provider is transiently rate-limited or unavailable (`AI_TEMPORARILY_UNAVAILABLE`)
+          headers:
+            Retry-After:
+              description: Suggested delay in seconds before retrying the transient failure
+              schema:
+                type: integer
+                example: 3
           content:
             application/json:
               schema:
@@ -894,7 +900,7 @@ components:
           minimum: 0
     LoungeLanguage:
       type: string
-      enum: [ja, en, de, pt, es, zh-HK, vi, th]
+      enum: [ja, en, de, pt, es, zh-HK, vi, th, ko]
     LoungeEmotionState:
       type: string
       enum: [NEUTRAL, HAPPY, TEASING, SHY, EXCITED, THOUGHTFUL, SURPRISED]

@@ -1,4 +1,5 @@
 import { GoogleGenAI } from '@google/genai';
+import type { Storage } from '@google-cloud/storage';
 import { UsersUseCase } from '../../src/features/users/usecase';
 import { UsersRepository } from '../../src/features/users/repository';
 import { AssetsUseCase, UploadedFile } from '../../src/features/assets/usecase';
@@ -475,6 +476,109 @@ describe('Dashboard Backend UseCases Unit Tests', () => {
       expect(createData.caption).toBe('キャプションはあるが埋め込みが失敗する画像');
       expect(createData.embedding).toBeUndefined();
       expect(createData.status).toBe(AssetStatus.FAILED);
+    });
+
+    it('uploadImages should eagerly persist portrait 400px WebP thumbnail before repo.create and warm RAM cache', async () => {
+      const { PhotonImage } = await import('@silvia-odwyer/photon-node');
+      const {
+        ASSET_THUMBNAIL_CACHE_CONTROL,
+        resolveAssetThumbnailId,
+      } = await import('../../src/features/assets/usecase');
+      const rgba = new Uint8Array(250 * 500 * 4).fill(180);
+      const portrait = new PhotonImage(rgba, 250, 500);
+      const portraitPng = Buffer.from(portrait.get_bytes());
+      portrait.free();
+
+      const validEmbedding = Array.from({ length: 768 }, (_, i) => (i + 1) * 0.001);
+      const callOrder: string[] = [];
+      const savedObjects = new Map<string, { data: Buffer; options: Record<string, unknown> }>();
+      const downloadSpy = jest.fn();
+
+      const trackingStorage = {
+        bucket: jest.fn().mockReturnValue({
+          file: jest.fn().mockImplementation((objectPath: string) => ({
+            save: jest.fn().mockImplementation(async (data: Buffer, options: Record<string, unknown>) => {
+              callOrder.push(`save:${objectPath}`);
+              savedObjects.set(objectPath, { data, options });
+            }),
+            download: downloadSpy,
+          })),
+        }),
+      } as unknown as Storage;
+
+      const trackingUseCase = new AssetsUseCase(repo, trackingStorage);
+      repo.create.mockImplementationOnce(async (docId: string) => {
+        callOrder.push(`repo.create:${docId}`);
+      });
+      mockGenerateContent.mockResolvedValueOnce({ text: '縦長のイラスト' });
+      mockEmbedContent.mockResolvedValueOnce({ embeddings: [{ values: validEmbedding }] });
+
+      const res = await trackingUseCase.uploadImages([
+        { originalname: 'portrait.png', mimetype: 'image/png', buffer: portraitPng },
+      ]);
+
+      expect(res).toHaveLength(1);
+      const docId = res[0].id;
+      const cleanId = resolveAssetThumbnailId(docId);
+      const thumbPath = `thumbnails/${cleanId}.webp`;
+      const savedThumb = savedObjects.get(thumbPath);
+      expect(savedThumb).toBeDefined();
+      expect(savedThumb?.options).toEqual({
+        resumable: false,
+        metadata: {
+          contentType: 'image/webp',
+          cacheControl: ASSET_THUMBNAIL_CACHE_CONTROL,
+        },
+      });
+
+      const decodedThumb = PhotonImage.new_from_byteslice(new Uint8Array(savedThumb!.data));
+      expect(decodedThumb.get_width()).toBe(200);
+      expect(decodedThumb.get_height()).toBe(400);
+      decodedThumb.free();
+
+      expect(callOrder.indexOf(`save:${thumbPath}`)).toBeGreaterThan(-1);
+      expect(callOrder.indexOf(`save:${thumbPath}`)).toBeLessThan(
+        callOrder.indexOf(`repo.create:${docId}`),
+      );
+
+      // RAM cache should serve subsequent thumbnail reads without hitting GCS download.
+      const cachedBinary = await trackingUseCase.getAssetBinary(docId, 'thumbnail');
+      expect(cachedBinary?.contentType).toBe('image/webp');
+      expect(cachedBinary?.buffer).toEqual(savedThumb!.data);
+      expect(downloadSpy).not.toHaveBeenCalled();
+    });
+
+    it('uploadImages should isolate thumbnail GCS write failure without blocking repo.create', async () => {
+      const { PhotonImage } = await import('@silvia-odwyer/photon-node');
+      const rgba = new Uint8Array(60 * 120 * 4).fill(140);
+      const img = new PhotonImage(rgba, 60, 120);
+      const pngBuffer = Buffer.from(img.get_bytes());
+      img.free();
+
+      const validEmbedding = Array.from({ length: 768 }, (_, i) => (i + 1) * 0.001);
+      const failingThumbStorage = {
+        bucket: jest.fn().mockReturnValue({
+          file: jest.fn().mockImplementation((objectPath: string) => ({
+            save: jest.fn().mockImplementation(async () => {
+              if (objectPath.startsWith('thumbnails/')) {
+                throw new Error('GCS thumbnail transient failure');
+              }
+            }),
+          })),
+        }),
+      } as unknown as Storage;
+
+      const isolatedUseCase = new AssetsUseCase(repo, failingThumbStorage);
+      mockGenerateContent.mockResolvedValueOnce({ text: 'サムネ失敗テスト' });
+      mockEmbedContent.mockResolvedValueOnce({ embeddings: [{ values: validEmbedding }] });
+
+      const res = await isolatedUseCase.uploadImages([
+        { originalname: 'thumb_fail.png', mimetype: 'image/png', buffer: pngBuffer },
+      ]);
+
+      expect(res).toHaveLength(1);
+      expect(res[0].status).toBe(AssetStatus.SUCCESS);
+      expect(repo.create).toHaveBeenCalledTimes(1);
     });
 
     it('regenerateCaptions should update existing assets with new captions and embeddings using image binary', async () => {

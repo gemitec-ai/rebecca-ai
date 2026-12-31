@@ -1,0 +1,156 @@
+[
+  {
+    "id": "guidelines-scope-ip",
+    "category": "guidelines",
+    "authoritativePath": "/guidelines#scope",
+    "title": "基本方針・MITライセンスとキャラクターIPの区分 / Open-Source MIT vs. Character IP Ownership (Sections 01–02)",
+    "summary": "GitHub上のシステムソースコードおよびコアアーキテクチャはMIT Licenseで公開されており、独自オリジナルキャラクターを用いた利用・改変・商用展開が可能です。一方、固有キャラクター「{{CHARACTER_ENGLISH_NAME}}（{{CHARACTER_NAME}}）」および「{{ORG_NAME}}」の名称・ブランド標章・ロゴ・世界観設定・ペルソナ定義データセット・公式イラスト・音声・映像・公式LoRAモデル等のキャラクターIPはMIT License対象外です。作中設定上の研究機関「{{ORG_NAME}}」は演出上のプロジェクト名であり、実際の開発・運営および一切の知的財産権（著作権法第27条・第28条、著作者人格権、商標権を含む）は独立開発者AKINA（運営者）に帰属します。有料サポーターデジタルリワードの権利取扱いは利用規約（/tos）第4条に準拠します。 | Core source code on GitHub is MIT-licensed (original personas allowed), while Character IP for {{CHARACTER_ENGLISH_NAME}} / {{ORG_NAME}} (name, marks, logos, lore, persona datasets, official illustrations, audio/video, official LoRA models) is excluded from MIT and owned by independent developer AKINA (distinct from fictional project {{ORG_NAME}}). All copyrights (incl. Articles 27 & 28 of the Copyright Act of Japan), moral rights, and trademarks are reserved; Supporter Digital Rewards are governed by /tos Article 4."
+  },
+  {
+    "id": "guidelines-ok-fanworks",
+    "category": "guidelines",
+    "authoritativePath": "/guidelines#permitted",
+    "title": "OK: 非商用の二次創作イラスト・ファンワークの制作とSNS・X投稿 / Non-Commercial Fan Art & Fan Works (Section 03 OK-1)",
+    "summary": "個人または法人格を有しない任意団体（個人事業主が個人の趣味として行う場合を含む）による非営利・非商用の活動であれば、事前連絡・個別申請不要で、{{CHARACTER_ENGLISH_NAME}}（{{CHARACTER_NAME}}）のイラスト・漫画・小説・動画・楽曲・立体物・コスプレ等を制作し、X・SNS・投稿サイト等で無料公開できます。 | Individuals or unincorporated hobbyist groups (incl. sole proprietors acting in a personal hobby capacity) may create and publicly share non-commercial fan works—illustrations, comics, fiction, videos, music, crafts, and cosplay—free of charge on social media or art platforms without prior notice or approval."
+  },
+  {
+    "id": "guidelines-ok-ai-lora",
+    "category": "guidelines",
+    "authoritativePath": "/guidelines#permitted",
+    "title": "OK: 公式LoRA・生成AIファンアート / Official LoRA & AI Fan Art (Section 03 OK-2)",
+    "summary": "運営者が公式に共有・公開しているLoRAモデル（PixAI 公式共有モデル: {{PIXAI_URL}} 等）を用いた非商用AIファンアートの生成・公開は事前連絡不要で許可されています。各外部プラットフォームの利用規約を遵守してください。外部プラットフォームやベースモデルのライセンス条項によって本キャラクターIPの許諾範囲が本ガイドラインを超えて拡大されることはなく、生成物に対する独占的な権利を主張することはできません。公開時は #AIイラスト 等のタグ併記またはAI生成である旨の明記を推奨します。 | Non-commercial AI fan art generated with officially shared LoRA models (e.g., official PixAI model: {{PIXAI_URL}}) is permitted without prior notice, subject to each external platform's ToS. Platform or base-model licenses do NOT expand Character IP permissions beyond the Guidelines, and creators may not claim exclusive ownership over generated outputs. Tagging #AIイラスト or clearly disclosing AI generation is recommended."
+  },
+  {
+    "id": "guidelines-ok-monetization",
+    "category": "guidelines",
+    "authoritativePath": "/guidelines#permitted",
+    "title": "OK: 無料公開動画・配信の付随収益 / Incidental Built-In Platform Monetization (Section 03 OK-3)",
+    "summary": "誰でも無料で閲覧できる動画・生配信・SNS投稿において、YouTube パートナープログラム（広告収益・Super Chat）、Twitch、ニコニコ動画クリエイター奨励プログラム、X クリエイター収益配分等のプラットフォーム標準機能で付随的な収益を得ることは許可されています。コンテンツ自体を有料販売したり、有料会員・メンバーシップ限定（ペイウォール）で公開する行為は禁止です。 | Incidental revenue via built-in platform monetization (YouTube Partner Program ads and Super Chats, Twitch, Niconico Creators Incentive Program, X creator revenue sharing) is permitted on derivative videos, streams, and posts that remain freely accessible to the public. Paywalled or subscriber-exclusive content is excluded and prohibited."
+  },
+  {
+    "id": "guidelines-ok-commissions",
+    "category": "guidelines",
+    "authoritativePath": "/guidelines#permitted",
+    "title": "OK: Skeb等の個人観賞用手描きコミッション / Personal Hand-Drawn Fan-Art Commissions (Section 03 OK-4)",
+    "summary": "個人のファンが非商用・個人観賞の目的で、Skeb等のコミッションサービスを通じてイラストレーター等に{{CHARACTER_ENGLISH_NAME}}（{{CHARACTER_NAME}}）の「手描き」二次創作イラストを依頼すること、およびクリエイターがこれを受注することはいずれも許可されています。ただし納品物を商用グッズや営利目的へ転用・再販することは禁止です。 | Commissioning AND accepting personal, hand-drawn fan-art requests (e.g., via Skeb) strictly for personal, non-commercial appreciation is permitted. Commercial resale or merchandising of commissioned works is prohibited."
+  },
+  {
+    "id": "guidelines-ok-screenshots-quotes",
+    "category": "guidelines",
+    "authoritativePath": "/guidelines#permitted",
+    "title": "OK: 公開Xポスト・リプライのスクショ共有とレビュー引用 / Public X Post Screenshots & Review Quotes (Section 03 OK-5)",
+    "summary": "有料サポーター限定リワードを除き、{{CHARACTER_ENGLISH_NAME}}（{{CHARACTER_NAME}}）のX上の公開ポストおよび公開リプライのスクリーンショット共有や、非商用のレビュー・紹介記事・紹介動画において出典を明記したうえでの公式公開ビジュアル引用は許可されています。有料サポーター限定デジタルリワードは対象外です。 | Sharing screenshots of public X posts and public X replies, or quoting publicly released official visuals with clear attribution in non-commercial reviews, commentary, or introductory articles is permitted. Paid Supporter Digital Rewards are strictly excluded."
+  },
+  {
+    "id": "guidelines-ok-doujin",
+    "category": "guidelines",
+    "authoritativePath": "/guidelines#permitted",
+    "title": "OK: 小規模な同人誌・同人グッズ頒布（実費回収範囲） / Small-Scale Hobbyist Doujin Distribution (Section 03 OK-6)",
+    "summary": "同人即売会（コミックマーケット等）やBOOTH等において、個人・同人サークル規模で印刷費・原材料費・イベント出展費等の直接的な制作・頒布実費の回収範囲を超えない少部数の非営利同人誌・グッズ頒布は許可されています。ただし、生成AIの出力画像をそのまま（または軽微な加工のみで）印刷した物理グッズの制作・頒布は明確に対象外（禁止）です。 | Small-batch hobbyist distribution of doujinshi or fan goods by individuals/unincorporated circles at events (e.g., Comiket) or BOOTH is permitted strictly within direct cost-recovery scale (printing, materials, booth fees). Physical merchandise printed directly from raw or lightly edited AI-generated images is explicitly excluded and prohibited."
+  },
+  {
+    "id": "guidelines-community-sharing",
+    "category": "guidelines",
+    "authoritativePath": "/guidelines#community",
+    "title": "公開時のハッシュタグ・クレジット・公式紹介許諾 / Hashtags, Credits & Official Showcase License (Section 04)",
+    "summary": "二次創作公開時に特定のハッシュタグや正式なクレジット表記は必須ではありません（任意で {{DEFAULT_HASHTAG}} や #{{CHARACTER_ENGLISH_NAME}}FanArt を利用可能）。AI生成ファンアートは #AIイラスト 等の併記またはAI生成である旨の明記を推奨します。運営者（{{ORG_NAME}}）や公式制作物・公式認定と誤認させる表記は控えてください。公式タグ付きまたは公式アカウント（{{X_HANDLE}}）宛てに公開・言及された二次創作物は、運営者・公式アカウントが「いいね」・リポスト・リプライ等の反応や、公式Webサイト・SNS上で無償かつ地域・期間限定なく紹介・引用・掲載（サムネイルやレイアウトのための合理的なトリミング・リサイズ等の軽微な調整を含む）することをあらかじめ許諾し、著作者人格権を行使しないことに同意したものとみなされます（原則として創作者名または元投稿リンクを明記、取り下げ希望は公式窓口へ連絡）。 | No specific hashtags or formal credit notices are required (optional: {{DEFAULT_HASHTAG}}, #{{CHARACTER_ENGLISH_NAME}}FanArt; #AIイラスト recommended for AI art). Avoid misrepresenting fan works as official {{ORG_NAME}} releases. Sharing publicly with official tags or mentioning {{X_HANDLE}} grants a non-exclusive, royalty-free, worldwide license for official engagement and showcases (incl. reasonable cropping/resizing for thumbnails/layouts) and moral-rights non-assertion (credit/link provided where practical; opt-out/removal available via official desk)."
+  },
+  {
+    "id": "guidelines-ng-commercial-paywall",
+    "category": "guidelines",
+    "authoritativePath": "/guidelines#prohibited",
+    "title": "NG: 無断商用販売・有料ペイウォール・NFT・企業広告 / Commercial Sales, Paywalls & NFTs (Section 05 NG-1)",
+    "summary": "事前の書面許諾なく、グッズ・印刷物・デジタルデータの営利販売、有料ダウンロード、FANBOX・Patreon等の有料会員・支援者限定（ペイウォール）コンテンツ配信、NFT・暗号資産化、および企業広告・プロモーションへの無断起用を行うことは禁止です。 | Unauthorized commercial sales or merchandise manufacturing, paid digital downloads, paywalled/subscriber-exclusive distribution (e.g., FANBOX, Patreon), NFTs or crypto-assets, and corporate advertising or promotional use without prior written authorization are strictly prohibited."
+  },
+  {
+    "id": "guidelines-ng-clone-bots",
+    "category": "guidelines",
+    "authoritativePath": "/guidelines#prohibited",
+    "title": "NG: クローンBot・なりすましアカウント・対話サービスの公開 / Public Clone Bots & Impersonation (Section 05 NG-2)",
+    "summary": "MIT Licenseの公開ソースコードの利用有無を問わず、また「非公式（unofficial）」と明記していても、{{CHARACTER_ENGLISH_NAME}}（{{CHARACTER_NAME}}）の名称・ビジュアル・音声・ペルソナ定義データセット・世界観設定を流用して模倣・クローン・なりすましを行う対話Bot、SNSアカウント、対話サービス等を一般公開・運営する行為は厳禁です。 | Regardless of whether MIT-licensed source code is used and regardless of an \"unofficial\" label, deploying or operating public clone bots, social accounts, or conversational services that impersonate, mimic, or clone {{CHARACTER_ENGLISH_NAME}} ({{CHARACTER_NAME}}) using the character's name, likeness, voice, or persona lore/datasets is strictly prohibited."
+  },
+  {
+    "id": "guidelines-ng-rewards-and-models",
+    "category": "guidelines",
+    "authoritativePath": "/guidelines#prohibited",
+    "title": "NG: 有料リワード流出・改変・AI学習投入・AIモデル商用化や公式詐称 / Supporter Rewards & Model Misuse (Section 05 NG-3, NG-4)",
+    "summary": "有料サポーター限定デジタルリワードの無断転載・再配布・改変・AI学習や画像生成ツールへの投入、ならびに公式イラストの自作発言・トレス・そのままの再配布は禁止です。また、{{CHARACTER_ENGLISH_NAME}}に関するLoRA・ファインチューニングモデル・音声モデル等の商用販売、重みファイルやAPIの販売、無断の有償API/外部生成サービスでのホスティング、公式モデルと詐称・誤認させる配布も禁止です。 | Reposting, redistributing, altering, or feeding paid Supporter Digital Rewards into AI training/generation tools is prohibited, as is claiming authorship, tracing, or redistributing official illustrations as-is. Commercializing or spoofing LoRA/fine-tuned/voice models, selling weights or APIs, unauthorized paid third-party API hosting, or distributing models under false \"official\" representation is strictly prohibited."
+  },
+  {
+    "id": "guidelines-ng-ai-merch",
+    "category": "guidelines",
+    "authoritativePath": "/guidelines#prohibited",
+    "title": "NG: AI生成画像単体（無加工・軽微加工）の物理グッズ化 / Raw or Lightly Edited AI Physical Merch (Section 05 NG-5)",
+    "summary": "生成AIの出力画像をそのまま、または軽微な加工のみで印刷した物理グッズ（アクスタ・缶バッジ・アパレル・印刷物等）の制作・頒布・販売は、趣味の小規模同人頒布であっても禁止です。 | Producing, distributing, or selling physical merchandise printed directly from raw or lightly edited AI-generated images is strictly prohibited, even in small-scale hobbyist doujin contexts."
+  },
+  {
+    "id": "guidelines-ng-harmful-content",
+    "category": "guidelines",
+    "authoritativePath": "/guidelines#prohibited",
+    "title": "NG: R-18/NSFW・暴力・政治宗教宣伝・誹謗中傷・権利侵害 / NSFW, Hate, Political Advocacy & Infringement (Section 05 NG-6)",
+    "summary": "R-18・R-18G・露骨な性的表現（NSFW）、過度な暴力・残虐表現（グロテスク）、特定の政治・宗教・思想的信条の宣伝、他者への誹謗中傷・ヘイトスピーチ・ハラスメント、法令または公序良俗に反する行為、および第三者の著作権・商標権・肖像権・パブリシティ権・プライバシー権その他の権利侵害は禁止です。 | Explicit R-18/R-18G/NSFW sexual content, extreme violence or gore, political/religious/ideological advocacy, defamation, hate speech, harassment, acts contrary to law or public order and morals, and infringement of third-party copyrights, trademarks, publicity, or privacy rights are strictly prohibited."
+  },
+  {
+    "id": "guidelines-commercial-contact",
+    "category": "guidelines",
+    "authoritativePath": "/guidelines#commercial",
+    "title": "法人利用・商用ライセンス・個別問い合わせ窓口 / Commercial Licensing & Corporate Inquiries (Section 06)",
+    "summary": "法人によるコラボレーション企画、キャラクター起用、商用グッズ化、メディア掲載、その他ガイドラインの範囲を超えるご利用を希望される法人・個人の方は、事前に公式Xアカウント（{{X_HANDLE}}）のダイレクトメッセージ（DM）までお問い合わせください。 | For corporate collaborations, commercial licensing, merchandising, media features, or any request beyond the scope of the Guidelines, please contact {{X_HANDLE}} via Direct Message (DM) on X in advance."
+  },
+  {
+    "id": "guidelines-disclaimer-amendments",
+    "category": "guidelines",
+    "authoritativePath": "/guidelines#disclaimer",
+    "title": "免責事項・削除要請・ガイドライン改定手順 / Enforcement, Disclaimer & Amendments (Section 07)",
+    "summary": "ガイドライン違反またはブランド品位を著しく損なう二次創作物について、運営者は個別に公開停止・削除等を要請する権利を有します。二次創作活動に起因する第三者との紛争・権利侵害・損害について運営者は責任を負いません。「{{ORG_NAME}}」の事業設定は利用規約（/tos）第2条に準拠します。利用者に不利益となる重要な制限的改定を行う場合は、緊急時（法令対応・重大な権利侵害防止等）を除き、効力発生日および変更内容を事前に /guidelines または {{X_HANDLE}} で周知します。 | The Operator may request suspension or removal of violating or brand-damaging works and assumes no liability for third-party disputes, infringements, or damages. The nature of {{ORG_NAME}} follows /tos Article 2. Material restrictive amendments are announced in advance with an effective date on /guidelines or via {{X_HANDLE}}, except in urgent legal compliance or serious infringement cases."
+  },
+  {
+    "id": "guidelines-governing-law",
+    "category": "guidelines",
+    "authoritativePath": "/guidelines#governing-law",
+    "title": "準拠法・専属管轄・日本語正文 / Governing Law, Jurisdiction & Authoritative Text (Section 08)",
+    "summary": "本ガイドラインの解釈・適用は日本法に準拠し、一切の紛争は東京地方裁判所を第一審の専属的合意管轄裁判所とします。ガイドラインは日本語版が正文であり、英語その他翻訳版との間に相違がある場合は日本語版が優先されます。正文ページは {{PORTAL_ORIGIN}}/guidelines です。 | Japanese law governs these Guidelines, and the Tokyo District Court has exclusive agreed first-instance jurisdiction. The Japanese original text is authoritative and prevails over English or other translations. Authoritative page: {{PORTAL_ORIGIN}}/guidelines."
+  },
+  {
+    "id": "quota-daily-reset",
+    "category": "quota",
+    "authoritativePath": "/",
+    "title": "毎日の利用回数（デイリー枠）リセット時刻 / Daily Quota Reset Timing (User Local Midnight)",
+    "summary": "Private Loungeのデイリー会話枠は、固定のUTCや日本時間9時ではなく、ユーザーごとに設定された「ローカルタイムゾーンの午前0時（深夜00:00）」に毎日リセットされます。未使用のデイリー枠は翌日に繰り越されません（非ロールオーバー）。タイムゾーン変更時は不正な早期リセット防止のため、前回リセットから最低24時間経過するまで次回リセット時刻が調整（クランプ）されます。あなたの正確なタイムゾーン・次回リセット時刻・残り枠は同時に返却される userSnapshot（userTimezone / nextDailyResetAtLocal / dailyTurnQuota / dailyRemainingTurns）を最優先で参照してください。 | Daily turn quota resets at the user's configured local midnight (00:00 in userTimezone)—NOT fixed UTC or 09:00 JST unless that matches the user's local midnight. Unused daily turns do NOT roll over. Timezone changes clamp the next reset to at least 24 hours after the last reset to prevent early-reset abuse. Always cite the dynamic userSnapshot (userTimezone, nextDailyResetAtLocal, dailyTurnQuota, dailyRemainingTurns) for the user's exact reset time and allowance."
+  },
+  {
+    "id": "quota-fifo-tickets-expiry",
+    "category": "quota",
+    "authoritativePath": "/",
+    "title": "消費順序（FIFO）とチケット・保有ロット有効期限 / Turn Consumption Order (FIFO) & Per-Lot Expiry",
+    "summary": "会話回数は必ず「本日のデイリー枠」から先に消費され、使い切った後に「購入済み・ボーナスチケット等のクレジットロット」から有効期限が早い順（FIFO）に消費されます。レガシーロットや契約プランによって日次上限・各ロットの有効期限は異なる場合があるため、一律の数値や一律の有効期限を決め打ちせず、必ず「Billing Hub（課金・クレジット管理画面）」に表示されている各ロットの正確な残数と有効期限、および userSnapshot（tier / status / dailyTurnQuota / dailyRemainingTurns / purchasedRemainingTurns）を確認するよう案内してください。 | Turns are consumed strictly DAILY first, then purchased/bonus credit lots in FIFO order (earliest expiry first). Daily allowances and per-lot expiry dates depend on the user's active plan and individual lot terms (legacy lots may differ), so never claim a blanket quota or blanket expiry duration. Direct users to check exact per-lot balances and expiry dates inside the Billing Hub and rely on userSnapshot for current counts."
+  },
+  {
+    "id": "access-x-login-no-follow",
+    "category": "access",
+    "authoritativePath": "/",
+    "title": "Xフォロー不要・新規登録とログイン方法 / No X Follow Required & Sign-Up vs. Login",
+    "summary": "Private Loungeの利用・新規登録・ログインにあたり、公式Xアカウント（{{X_HANDLE}}）のフォローや相互フォローは一切不要です。X OAuth 2.0認証で直接利用できます。初回利用時は利用規約・免責事項のスクロール確認と言語・タイムゾーン設定を含む「新規登録（Sign-Up）オンボーディング」から進み、登録済みの方はそのまま「ログイン（Login）」から入室できます。 | Following or mutual-following {{X_HANDLE}} on X is NOT required to register or use Private Lounge. Users authenticate directly via X OAuth 2.0: new users complete the Sign-Up onboarding flow (scroll-gated consent + language/timezone setup), while existing accounts can enter directly via Login."
+  },
+  {
+    "id": "billing-plans-stripe",
+    "category": "billing",
+    "authoritativePath": "/",
+    "title": "料金プラン・Stripe決済・解約と再開 / Plans, Pricing, Stripe SAQ-A Checkout & Cancellation",
+    "summary": "現在の提供プラン、最新価格・通貨・税区分、買い切りチケット、月額サブスクリプション、支払い方法変更、解約・再開手続きはすべてアプリ内の「Billing Hub」で確認・操作できます。決済はStripe Checkout（SAQ-A準拠）で処理され、Private Lounge側にクレジットカード番号等の決済情報が保存されることはありません。会話内で価格を推測・固定回答せず、常に最新のBilling Hubを参照するよう案内してください。 | Current plans, pricing, currency/tax details, one-time tickets, monthly subscription terms, payment updates, and cancel/resume controls are all managed directly inside the Billing Hub. Payments run through Stripe SAQ-A Checkout (card details are never stored on Lounge servers). Do not guess or hardcode prices—direct users to the Billing Hub."
+  },
+  {
+    "id": "privacy-memory-isolation",
+    "category": "privacy",
+    "authoritativePath": "/privacy",
+    "title": "一方向メモリ隔離・メッセージ削除・退会 / One-Way Memory Isolation, Message Deletion & Account Withdrawal",
+    "summary": "Private Loungeは公開Xとは厳格に分離されており、公開Xの記憶をPrivate Lounge側が読み取り専用で参照することはありますが、Private Loungeでの会話内容（lounge_*）が公開Xの記憶や投稿へ書き戻されることは一切ない「一方向隔離」設計です。ユーザーは自身が送信した個別メッセージを削除でき、削除するとUI表示から消去され、紐づくRAG記憶およびDreaming待機バッファからも消去されます（消費済みターンの返金や解放済みギャラリー画像の取り消しは行われません）。アカウント全体の退会・完全削除は設定画面から実行できます。 | Strict one-way memory isolation: Public X memory may be read read-only into Private Lounge, while Private Lounge conversations (lounge_*) are NEVER written back to Public X. Users can delete individual user messages (removes UI display and scrubs linked RAG/episodic Dreaming buffer; does not refund consumed turns or revoke unlocked gallery items), and can withdraw/delete their entire account from Account Settings."
+  },
+  {
+    "id": "gallery-unlock-basics",
+    "category": "gallery",
+    "authoritativePath": "/",
+    "title": "ギャラリー解放・再閲覧の仕組み / Artwork Gallery Unlocks",
+    "summary": "Private Loungeの会話の中で{{CHARACTER_ENGLISH_NAME}}（{{CHARACTER_NAME}}）が共有したイラストは、自動的にユーザー専用の「ギャラリー（Gallery）」へ解放・保存され、後からいつでも再閲覧できます。一度解放されたギャラリー画像は、個別のユーザーメッセージを削除した場合でも引き続き閲覧可能です。 | Illustrations shared by {{CHARACTER_ENGLISH_NAME}} ({{CHARACTER_NAME}}) during Private Lounge conversations are automatically unlocked and saved in the user's personal Gallery for re-viewing anytime. Previously unlocked gallery items remain accessible even if an individual user message is deleted."
+  }
+]

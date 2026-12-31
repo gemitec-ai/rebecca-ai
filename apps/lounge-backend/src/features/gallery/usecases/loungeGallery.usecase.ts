@@ -85,6 +85,9 @@ export interface ILoungeGalleryUseCase {
  * streaming with strict per-user unlock authorization.
  */
 export class LoungeGalleryUseCase implements ILoungeGalleryUseCase {
+  private readonly inFlightThumbnails = new Map<string, Promise<LoungeGalleryBinaryImage>>();
+  private thumbnailDecodeQueue: Promise<void> = Promise.resolve();
+
   constructor(
     private readonly galleryRepository: ILoungeGalleryRepository,
     private readonly authRepository: ILoungeAuthRepository,
@@ -191,7 +194,40 @@ export class LoungeGalleryUseCase implements ILoungeGalleryUseCase {
         return { buffer: preCached, mimeType: 'image/webp' };
       }
 
-      const originalForThumb = await this.imageStorage.readOriginalObject(parsedUri.objectPath);
+      return this.getOrGenerateThumbnail(uid, cleanId, cleanThumbId, parsedUri.objectPath);
+    }
+
+    const original = await this.imageStorage.readOriginalObject(parsedUri.objectPath);
+    if (!original) {
+      throw new LoungeNotFoundError('Gallery image not found');
+    }
+    return { buffer: original.buffer, mimeType: original.contentType };
+  }
+
+  /**
+   * Deduplicates concurrent cache misses for the same illustration key and serializes on-demand
+   * Photon WebAssembly decodes to max concurrency `1` so simultaneous high-resolution Bot catalog
+   * misses cannot exhaust Cloud Run's memory limit. Always releases both the single-flight map
+   * entry and queue slot inside `finally` even on failure.
+   */
+  private getOrGenerateThumbnail(
+    uid: string,
+    cleanId: string,
+    cleanThumbId: string,
+    objectPath: string,
+  ): Promise<LoungeGalleryBinaryImage> {
+    const existing = this.inFlightThumbnails.get(cleanThumbId);
+    if (existing) {
+      return existing;
+    }
+
+    const pending = this.runWithSingleDecodeSlot(async (): Promise<LoungeGalleryBinaryImage> => {
+      const warmHit = this.thumbnailCache.get(cleanThumbId);
+      if (warmHit) {
+        return { buffer: warmHit, mimeType: 'image/webp' };
+      }
+
+      const originalForThumb = await this.imageStorage.readOriginalObject(objectPath);
       if (!originalForThumb) {
         throw new LoungeNotFoundError('Gallery image not found');
       }
@@ -204,19 +240,34 @@ export class LoungeGalleryUseCase implements ILoungeGalleryUseCase {
         this.thumbnailCache.set(cleanThumbId, generatedThumb);
         return { buffer: generatedThumb, mimeType: 'image/webp' };
       } catch (err) {
-        loungeLogger.warn('Failed to generate Bot gallery thumbnail; falling back to original binary', {
-          uid,
-          assetId: toSingleLineLog(cleanId),
-          reason: toSingleLineLog(err instanceof Error ? err.message : String(err)),
-        });
+        loungeLogger.warn(
+          'Failed to generate Bot gallery thumbnail; falling back to original binary',
+          {
+            uid,
+            assetId: toSingleLineLog(cleanId),
+            reason: toSingleLineLog(err instanceof Error ? err.message : String(err)),
+          },
+        );
         return { buffer: originalForThumb.buffer, mimeType: originalForThumb.contentType };
       }
-    }
+    }).finally(() => {
+      this.inFlightThumbnails.delete(cleanThumbId);
+    });
 
-    const original = await this.imageStorage.readOriginalObject(parsedUri.objectPath);
-    if (!original) {
-      throw new LoungeNotFoundError('Gallery image not found');
-    }
-    return { buffer: original.buffer, mimeType: original.contentType };
+    this.inFlightThumbnails.set(cleanThumbId, pending);
+    return pending;
+  }
+
+  /**
+   * Runs `task` strictly sequentially (max concurrency `1`) while ensuring a rejected task never
+   * stalls subsequent queued thumbnail generations.
+   */
+  private runWithSingleDecodeSlot<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.thumbnailDecodeQueue.then(task, task);
+    this.thumbnailDecodeQueue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
   }
 }

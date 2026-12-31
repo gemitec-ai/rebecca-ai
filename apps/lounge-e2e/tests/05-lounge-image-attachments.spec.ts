@@ -11,8 +11,7 @@ test.describe('Private Lounge CUJ 05: User Image Attachment Upload, BFF Proxy De
     const uniqueXId = `e2e_img_${Date.now()}`;
 
     await page.goto(`/?emuXUser=${uniqueXId}`);
-    await expect(page.locator('#btn-switch-to-signup')).toBeVisible({ timeout: 15000 });
-    await page.locator('#btn-switch-to-signup').click();
+    await expect(page.locator('#disclaimer-scroll-box')).toBeVisible({ timeout: 15000 });
     await page.locator('#disclaimer-scroll-box').evaluate((el) => {
       el.scrollTop = el.scrollHeight;
       el.dispatchEvent(new Event('scroll'));

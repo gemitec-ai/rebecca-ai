@@ -49,7 +49,7 @@ The core bot service (`bot-backend`) exposes authenticated `/batch/*` routes tri
 | `/batch/soliloquy-post` | `GET` | 21:00 Daily | 180s | Posts autonomous thoughts reflecting time-of-day, timeline summary, and evolved personality traits. |
 | `/batch/asset-embeddings` | `GET` | 03:30, 09:30, 15:30, 21:30 (4x/day) | 300s | Generates vector embeddings for image assets missing representations (self-healing backfill). |
 | `/batch/campaign-post` | `GET` | Hourly at :00 | 180s | **Campaign Slot Dispatcher**: Evaluates active campaign itinerary slots and publishes narrative story tweets with grounded persona anchors. |
-| `/worker/reply` | `POST` | Cloud Tasks (1-3 min delay) | - | Generates single-pass 8-language structured `{ detectedLanguage, thought, reply, imageSummary? }` response and posts reply to X. |
+| `/worker/reply` | `POST` | Cloud Tasks (1-3 min delay) | - | Generates single-pass 9-language structured `{ detectedLanguage, thought, reply, imageSummary? }` response and posts reply to X. |
 
 ## 2. Character Specification & Persona
 Rebecca is officially specified as an Autonomous Personal AI (Flagship Model **Unit-001**) developed by **Gemitec**. Her official master data is maintained as a strongly typed Single Source of Truth (`PersonaMetadata`: `profile` / `visuals` / `hardware` / `stance`) inside `@rebecca/persona`, enabling both direct programmatic lookup across services and automatic synthesis of her Layer 0 core identity prompt (`getCoreIdentityPrompt`), cleanly decoupled from runtime execution context rules (X replies, timeline posts, Admin Copilot).
@@ -72,15 +72,15 @@ Rebecca is officially specified as an Autonomous Personal AI (Flagship Model **U
   - Encapsulates a 120-pattern situational master dataset (Trigger, Internal Thought, Behavior, Sample Response).
   - Matches user input embeddings against trigger vectors via cosine similarity to dynamically inject top-3 behavioral anchors into the prompt.
 - **Structured Internal Monologue, Multilingual Auto-Detect & Reply**:
-  - Employs Gemini API Structured Outputs (`{ detectedLanguage, thought, reply, selectedIllustrationKey?, imageSummary? }`) with `@rebecca/prompt` deterministic Unicode script pre-routing (`routePromptScript`) and `detectedLanguage`-first schema ordering across all 8 canonical languages (`ja`, `en`, `de`, `pt`, `es`, `zh-HK`, `vi`, `th`; unsupported languages route cleanly to `en`). Across both Bot and Private Lounge, internal `thought` is written concisely in the base prompt language (`ja` for Japanese conversations, gender-neutral `en` otherwise) while `reply` is strictly locked to the target language.
+  - Employs Gemini API Structured Outputs (`{ detectedLanguage, thought, reply, selectedIllustrationKey?, imageSummary? }`) with `@rebecca/prompt` deterministic Unicode script pre-routing (`routePromptScript`) and `detectedLanguage`-first schema ordering across all 9 canonical languages (`ja`, `en`, `de`, `pt`, `es`, `zh-HK`, `vi`, `th`, `ko`; unsupported languages route cleanly to `en`). Across both Bot and Private Lounge, internal `thought` is written concisely in the base prompt language (`ja` for Japanese conversations, gender-neutral `en` otherwise) while `reply` is strictly locked to the target language.
   - Incoming user/target media attachments are analyzed inline within the single structured reply turn (`imageSummary`) rather than separate captioning calls, while RAG retrieval embeds the recent context window directly without an extra query-rewrite LLM call.
   - Publishes only the concise `reply` to X, while recording `thought`, language-aligned replies, and `imageSummary` context in Firestore for analytics and memory evolution.
 - **X Platform Constraints (Applied to X Replies only)**:
   1. NEVER output URLs.
-  2. Maintain punchy 1-2 sentence pacing (`<= 110` characters for CJK `ja`/`zh-HK`; `<= 150` characters for Latin/Thai scripts `en`/`de`/`pt`/`es`/`vi`/`th`).
+  2. Maintain punchy 1-2 sentence pacing (`<= 110` characters for CJK `ja`/`zh-HK`/`ko`; `<= 150` characters for Latin/Thai scripts `en`/`de`/`pt`/`es`/`vi`/`th`).
   3. Strictly refuse excessive sexual expressions, R-18, or physical intimacy (firmly rejecting it due to being on a public SNS).
   4. When exhaustion is detected, switch to "Ultra-Sweet Defense Mode" (1200% affirmation, ignoring all formalities).
-  5. Maintain natural persona register and strict gender-neutrality across all 8 supported languages (`@rebecca/prompt` shared multilingual policy).
+  5. Maintain natural persona register and strict gender-neutrality across all 9 supported languages (`@rebecca/prompt` shared multilingual policy).
 - **1-on-1 Private Dialogue Context (`chat`)**:
   - Context for private interaction with Master unconstrained by Twitter/public SNS barriers (130-char limit, defensive disclaimers).
   - Prioritizes turn-pair awareness in conversational history (Contents), seamless integration of RAG episodic memories, and an engaging conversational pacing guideline (100 to 180 characters).
@@ -344,7 +344,7 @@ When the daily reply limit is reached (either the global budget or the 5 replies
    - For destructive or batch actions (blocking/unblocking a user, deleting a post, manual Post Sync `SYNC_POSTS`, manual Reply Execution `TRIGGER_REPLY`, forcing memory dreaming, and bulk caption regeneration), Rebecca generates an interactive Action Card rather than executing directly.
    - Operations are executed only when the administrator (Master) clicks the "Approve & Execute" button.
 5. **Global 1-Hour Timezone Spectrum**:
-   - Supports 29 standard 1-hour interval timezones (UTC-12:00 through UTC+14:00).
+   - Supports 30 standard global IANA timezones (UTC-12:00 through UTC+14:00, including dedicated `Asia/Seoul`).
    - Selections are hydrated instantly via `localStorage` and synchronized with Firestore (`/settings/system`), standardizing all UI timestamps in `YYYY/MM/DD HH:mm:ss`.
 6. **Bilingual Internationalization (JA / EN i18n)**:
    - Powered by Angular Signals and a reactive `TranslationService` / `TranslatePipe`, enabling instant zero-reload language switching.
@@ -410,8 +410,8 @@ All Private Lounge persistence resides exclusively inside twelve dedicated `loun
   - Two-tier access guards allow `SUSPENDED` users to view status, history, unlocked gallery, receipts, announcements, language preference, and `subscription_cancel` portal while blocking chat, attachments, purchases, and other portal flows (`403 ACCOUNT_SUSPENDED`).
   - Withdrawal (`DELETE /api/v1/lounge/account`) is risk-differentiated: `DISPUTE_HOLD` / `COMPLIANCE_INVESTIGATION` / `STRIPE_DISPUTE` -> `403 ACCOUNT_DELETION_HELD`; `TOS_VIOLATION` -> allowed while writing non-PII `riskStatus: 'SUSPENDED_BLOCKED'` to `lounge_trial_grants`.
 - **In-App Announcements (`lounge_announcements`, `lounge_announcement_reads`)**:
-  - Multi-language `sourceLocale` (`'ja' | 'en'`) + `translations` map across all 8 Lounge languages (`ja`, `en`, `de`, `pt`, `es`, `zh-HK`, `vi`, `th`). Lounge BFF resolves content per user in deterministic order `user.language` -> `'en'` -> `sourceLocale` and returns the resolved BCP-47 tag in `contentLocale` (WCAG 3.1.2).
-  - Admin Dashboard `/lounge` provides an 8-language tabbed editor with completion indicators, a `targetAudience` selector on both create and edit (`ALL` for all users including newly signed-up users within the 90-day lookback, `EXISTING_ONLY` requiring `publishedAt >= user.createdAt` and defaulting for legacy docs), and a rate-limited (`20 req / 15m`) HITL AI batch translation endpoint (`POST /api/v1/lounge/announcements/translate`, Gemini Structured Output) that populates editable drafts without auto-publishing.
+  - Multi-language `sourceLocale` (`'ja' | 'en'`) + `translations` map across all 9 Lounge languages (`ja`, `en`, `de`, `pt`, `es`, `zh-HK`, `vi`, `th`, `ko`). Lounge BFF resolves content per user in deterministic order `user.language` -> `'en'` -> `sourceLocale` and returns the resolved BCP-47 tag in `contentLocale` (WCAG 3.1.2).
+  - Admin Dashboard `/lounge` provides a 9-language tabbed editor with completion indicators, a `targetAudience` selector on both create and edit (`ALL` for all users including newly signed-up users within the 90-day lookback, `EXISTING_ONLY` requiring `publishedAt >= user.createdAt` and defaulting for legacy docs), and a rate-limited (`20 req / 15m`) HITL AI batch translation endpoint (`POST /api/v1/lounge/announcements/translate`, Gemini Structured Output) that populates editable drafts without auto-publishing.
   - Deterministic `${uid}_${announcementId}` receipts enable constant 2-RPC bounded queries (history + 90-day / latest-50 pre-filter unread active window, then filtered by `targetAudience` and sorted `IMPORTANT` first, then newest; if more than 50 announcements are published within 90 days, older items fall outside the pre-filter scan cap).
   - Rendered identically in Lounge and Dashboard preview via a strict `DOMPurify` allowlist (`marked` GFM, heading shift `#` -> `<h3>`, `https:`/`mailto:` only with `target="_blank" rel="noopener noreferrer"`, zero `<img>`/`<form>`/`<style>`/`style`/`on*`, keyboard-scrollable table wrapper).
   - Startup `<dialog>.showModal()` unread stepper is strictly gated behind `!isReconsentRequired() && deleteAccountStep() === 0`; primary button marks read, while secondary "Read later", close button, `Escape`, and backdrop click safely keep items unread.

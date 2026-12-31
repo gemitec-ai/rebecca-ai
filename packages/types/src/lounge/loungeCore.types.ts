@@ -56,9 +56,9 @@ export type LoungeOrderStatus =
 export type LoungePortalFlow = 'default' | 'payment_method_update' | 'subscription_cancel';
 
 /**
- * Canonical 8 dialogue languages supported across the platform.
+ * Canonical 9 dialogue languages supported across the platform.
  */
-export type DialogueLanguage = 'ja' | 'en' | 'de' | 'pt' | 'es' | 'zh-HK' | 'vi' | 'th';
+export type DialogueLanguage = 'ja' | 'en' | 'de' | 'pt' | 'es' | 'zh-HK' | 'vi' | 'th' | 'ko';
 
 /**
  * Single Source of Truth list of canonical supported dialogue BCP-47 language codes.
@@ -72,6 +72,7 @@ export const SUPPORTED_DIALOGUE_LANGUAGES: readonly DialogueLanguage[] = [
   'zh-HK',
   'vi',
   'th',
+  'ko',
 ] as const;
 
 /**

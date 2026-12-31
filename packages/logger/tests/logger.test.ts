@@ -334,6 +334,145 @@ describe('packages/logger', () => {
       expect(rawLine).not.toContain('secret-tok');
     });
 
+    it('emits sanitized single- and multi-level cause chains and safe string/numeric codes for top-level Error', () => {
+      const logger = createLogger('unit-service', { serviceVersion: '1.0.0', projectId: 'test-project' });
+
+      // Single-level cause with string code and CR/LF stripping
+      const singleCause = Object.assign(new Error('permission\r\ndenied'), { code: 7 });
+      const singleErr = Object.assign(new Error('Failed to\nrevoke tokens', { cause: singleCause }), {
+        code: 'auth/insufficient-permission',
+        headers: { authorization: 'Bearer leak-top' },
+        apiKey: 'secret-top-key',
+      });
+      singleErr.name = 'FirebaseAuth\r\nError';
+
+      logger.error('Auth mutation failed', singleErr);
+      expect(stderrWriteSpy).toHaveBeenCalledTimes(1);
+      const singleRawLine: string = stderrWriteSpy.mock.calls[0][0];
+      expect(singleRawLine.trimEnd()).not.toContain('\n');
+      expect(singleRawLine.trimEnd()).not.toContain('\r');
+      const singleOutput = JSON.parse(singleRawLine);
+      expect(singleOutput.error).toEqual({
+        name: 'FirebaseAuth Error',
+        message: 'Failed to revoke tokens',
+        stack: singleErr.stack,
+        code: 'auth/insufficient-permission',
+        cause: {
+          name: 'Error',
+          message: 'permission denied',
+          code: 7,
+        },
+      });
+      expect(singleRawLine).not.toContain('leak-top');
+      expect(singleRawLine).not.toContain('secret-top-key');
+
+      // Multi-level cause with numeric top-level code and nested plain object redaction
+      stderrWriteSpy.mockClear();
+      const level3 = {
+        authorization: 'Bearer deep-secret',
+        apiKey: 'deep-api-key',
+        email: 'user@example.com',
+        reason: 'missing\r\npermission',
+      };
+      const level2 = Object.assign(new Error('grpc\ncall failed', { cause: level3 }), {
+        code: 'grpc/permission-denied',
+      });
+      const level1 = Object.assign(new Error('outer error', { cause: level2 }), { code: 7 });
+
+      logger.error('Multi-level failure', level1);
+      const multiRawLine: string = stderrWriteSpy.mock.calls[0][0];
+      const multiOutput = JSON.parse(multiRawLine);
+      expect(multiOutput.error).toEqual({
+        name: 'Error',
+        message: 'outer error',
+        stack: level1.stack,
+        code: 7,
+        cause: {
+          name: 'Error',
+          message: 'grpc call failed',
+          code: 'grpc/permission-denied',
+          cause: {
+            authorization: '[REDACTED]',
+            apiKey: '[REDACTED]',
+            email: '[REDACTED]',
+            reason: 'missing permission',
+          },
+        },
+      });
+      expect(multiRawLine).not.toContain('deep-secret');
+      expect(multiRawLine).not.toContain('deep-api-key');
+      expect(multiRawLine).not.toContain('user@example.com');
+    });
+
+    it('truncates oversized top-level Error fields without double truncation and drops non-safe codes', () => {
+      const logger = createLogger('unit-service');
+      const longMessage = 'm'.repeat(600);
+      const longCode = `err\r\n${'c'.repeat(600)}`;
+      const errWithLongFields = Object.assign(new Error(longMessage), { code: longCode });
+
+      logger.error('Oversized error', errWithLongFields);
+      const longOutput = JSON.parse(stderrWriteSpy.mock.calls[0][0]);
+      expect(longOutput.error.message).toBe(`${'m'.repeat(512)}...[truncated]`);
+      expect(longOutput.error.code).toBe(`err ${'c'.repeat(508)}...[truncated]`);
+      expect(longOutput.error.code).not.toContain('...[truncated]...[truncated]');
+      expect(longOutput.error.message).not.toContain('...[truncated]...[truncated]');
+
+      const unsafeCodes: unknown[] = [true, { secret: 'nope' }, Number.NaN, Number.POSITIVE_INFINITY];
+      for (const unsafeCode of unsafeCodes) {
+        stderrWriteSpy.mockClear();
+        const err = Object.assign(new Error('bad code'), { code: unsafeCode });
+        logger.error('Unsafe code test', err);
+        const output = JSON.parse(stderrWriteSpy.mock.calls[0][0]);
+        expect(output.error.code).toBeUndefined();
+        expect('code' in output.error).toBe(false);
+      }
+    });
+
+    it('handles circular and deeply nested cause chains without crashing', () => {
+      const logger = createLogger('unit-service');
+
+      // Direct self-referential cause
+      const selfRef = new Error('self cycle');
+      (selfRef as { cause?: unknown }).cause = selfRef;
+      logger.error('Self cycle error', selfRef);
+      const selfOutput = JSON.parse(stderrWriteSpy.mock.calls[0][0]);
+      expect(selfOutput.error).toEqual({
+        name: 'Error',
+        message: 'self cycle',
+        stack: selfRef.stack,
+        cause: '[Circular]',
+      });
+
+      // Indirect two-node cycle
+      stderrWriteSpy.mockClear();
+      const first = new Error('first');
+      const second = new Error('second', { cause: first });
+      (first as { cause?: unknown }).cause = second;
+      logger.error('Indirect cycle error', first);
+      const indirectOutput = JSON.parse(stderrWriteSpy.mock.calls[0][0]);
+      expect(indirectOutput.error.cause).toEqual({
+        name: 'Error',
+        message: 'second',
+        cause: '[Circular]',
+      });
+
+      // Chain deeper than max depth (6)
+      stderrWriteSpy.mockClear();
+      let deepErr = new Error('level-7');
+      for (let i = 6; i >= 0; i -= 1) {
+        deepErr = new Error(`level-${i}`, { cause: deepErr });
+      }
+      logger.error('Deep chain error', deepErr);
+      const deepOutput = JSON.parse(stderrWriteSpy.mock.calls[0][0]);
+      let cursor: any = deepOutput.error;
+      for (let i = 0; i < 5; i += 1) {
+        expect(cursor.message).toBe(`level-${i}`);
+        cursor = cursor.cause;
+      }
+      expect(cursor.message).toBe('level-5');
+      expect(cursor.cause).toBe('[MaxDepth]');
+    });
+
     it('preserves Date ISO strings, strips CR/LF in nested Error.name, redacts non-boolean emailVerified, and guards function/toJSON properties', () => {
       const logger = createLogger('unit-service');
       const createdAt = new Date('2026-12-26T12:00:00.000Z');

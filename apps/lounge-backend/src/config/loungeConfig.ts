@@ -360,6 +360,8 @@ export interface LoungeRuntimeEnvironmentConfig {
   readonly geminiSearchModel: string;
   readonly geminiDreamingModel: string;
   readonly geminiEmbeddingModel: string;
+  /** Embedding model strictly dedicated to Private Lounge FAQ/guidelines semantic search (separate from `geminiEmbeddingModel`). */
+  readonly faqEmbeddingModel: string;
   readonly geminiThinkingLevel: LoungeThinkingLevel;
   readonly geminiMaxOutputTokens: number;
   readonly geminiPaidTierEnabled: boolean;
@@ -700,6 +702,8 @@ export function loadLoungeRuntimeConfig(
     geminiDreamingModel:
       readOptionalEnv(env, 'LOUNGE_GEMINI_DREAMING_MODEL') ?? 'gemini-3.1-flash-lite',
     geminiEmbeddingModel: readOptionalEnv(env, 'LOUNGE_GEMINI_EMBEDDING_MODEL') ?? 'gemini-embedding-2',
+    faqEmbeddingModel:
+      readOptionalEnv(env, 'LOUNGE_GEMINI_FAQ_EMBEDDING_MODEL') ?? 'gemini-embedding-001',
     geminiThinkingLevel: parseThinkingLevelEnv(env, 'LOUNGE_GEMINI_THINKING_LEVEL', 'MEDIUM'),
     geminiMaxOutputTokens: parsePositiveIntEnv(env, 'LOUNGE_MAX_OUTPUT_TOKENS', 2048, 4096),
     geminiPaidTierEnabled,

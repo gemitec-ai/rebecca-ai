@@ -23,6 +23,7 @@ import {
 } from '@rebecca/persona';
 import {
   createFindIllustrationTool,
+  createLookupLoungeHelpTool,
   createSearchWebTool,
   type DialogueTurn,
   type FindIllustrationCandidate,
@@ -54,7 +55,14 @@ import {
   buildLoungeSynthesisReminder,
   type LoungeIllustrationLookupOutcome,
 } from '../domain/loungeLanguagePolicy.constants';
+import {
+  FAQ_EMBEDDING_DIMENSIONS,
+  FAQ_EMBEDDING_MODEL,
+  l2NormalizeVector,
+  rankLoungeHelpEntriesByVector,
+} from '../domain/loungeHelpCatalog';
 import { composeLoungeDialoguePrompt } from '../domain/loungePrompt.composer';
+import { LoungeUpstreamUnavailableError } from '../../../utils/errors';
 import type {
   ILoungeChatPipelinePort,
   ILoungeEmbeddingPort,
@@ -370,7 +378,7 @@ function mapGeminiStepResult(response: {
   };
 }
 
-const TOOL_DISPATCH_MAX_OUTPUT_TOKENS = 256;
+const TOOL_DISPATCH_MAX_OUTPUT_TOKENS = 384;
 
 interface ParsedStructuredReplyPayload {
   readonly thought: string;
@@ -455,15 +463,17 @@ function parseStructuredReplyPayload(
 
 /**
  * Gemini 3.5 Flash-Lite (`MEDIUM` thinking by default, structured reply + emotion +
- * ReAct `find_illustration` opaque-key selection) + Gemini 3.1 Flash-Lite (`search_web` grounding
- * & Nightly Dreaming synthesis capped at 2048 tokens) + `gemini-embedding-2` (768-dim) adapter
- * with bounded 503 exponential backoff retry and `MAX_TOKENS` fail-fast guards backed strictly
- * by `@rebecca/persona`, `@rebecca/prompt`, `@rebecca/memory`, and `@rebecca/tools`.
+ * ReAct `find_illustration` opaque-key selection + `lookup_lounge_help` semantic FAQ/guidelines)
+ * + Gemini 3.1 Flash-Lite (`search_web` grounding & Nightly Dreaming synthesis capped at 2048 tokens)
+ * + `gemini-embedding-2` (768-dim memory/image search) + `gemini-embedding-001` (768-dim L2-normalized
+ * FAQ/guidelines search) adapter with bounded 503 exponential backoff retry and `MAX_TOKENS` fail-fast
+ * guards backed strictly by `@rebecca/persona`, `@rebecca/prompt`, `@rebecca/memory`, and `@rebecca/tools`.
  */
 export class GeminiLoungeAiAdapter
   implements ILoungeEmbeddingPort, ILoungeChatPipelinePort, IDreamingSynthesizer
 {
   private readonly ai: GoogleGenAI;
+  private readonly faqEmbeddingModel: string;
 
   constructor(
     private readonly options: {
@@ -472,16 +482,69 @@ export class GeminiLoungeAiAdapter
       readonly searchModel: string;
       readonly dreamingModel: string;
       readonly embeddingModel: string;
+      readonly faqEmbeddingModel?: string;
       readonly maxOutputTokens: number;
       readonly activePersonaId: string;
       readonly thinkingLevel?: LoungeThinkingLevel;
-      readonly retryDelaysMs?: readonly number[];
+      readonly maxRetries?: number;
+      readonly baseDelayMs?: number;
+      readonly maxDelayMs?: number;
+      readonly random?: () => number;
       readonly sleep?: (ms: number) => Promise<void>;
     },
     client?: GoogleGenAI,
   ) {
     // `@google/genai` v3 defaults to `v1`; pin `v1beta` to preserve v2 `generateContent` parity.
     this.ai = client ?? new GoogleGenAI({ apiKey: options.apiKey, apiVersion: 'v1beta' });
+    this.faqEmbeddingModel = options.faqEmbeddingModel ?? FAQ_EMBEDDING_MODEL;
+  }
+
+  /**
+   * Computes a manually L2-normalized 768-dim query embedding via `gemini-embedding-001`
+   * strictly for Private Lounge FAQ / guidelines semantic retrieval.
+   * Zero keyword fallback: fails fast with `LoungeUpstreamUnavailableError` (HTTP `503`)
+   * on exhausted retries, rate limits, empty vectors, wrong dimensions, or zero-norm vectors.
+   *
+   * @throws LoungeUpstreamUnavailableError When embedding fails or returns an invalid vector.
+   */
+  public async embedFaqQuery(text: string): Promise<number[]> {
+    const trimmed = text.trim();
+    if (!trimmed) {
+      throw new Error('Help lookup query must not be empty');
+    }
+    const response = await executeWithGeminiRetry({
+      operation: 'embedFaqQuery',
+      run: () =>
+        this.ai.models.embedContent({
+          model: this.faqEmbeddingModel,
+          contents: trimmed,
+          config: {
+            taskType: 'RETRIEVAL_QUERY',
+            outputDimensionality: FAQ_EMBEDDING_DIMENSIONS,
+          },
+        }),
+      maxRetries: this.options.maxRetries,
+      baseDelayMs: this.options.baseDelayMs,
+      maxDelayMs: this.options.maxDelayMs,
+      random: this.options.random,
+      sleep: this.options.sleep,
+    });
+    const rawValues = response.embeddings?.[0]?.values;
+    if (!rawValues || rawValues.length !== FAQ_EMBEDDING_DIMENSIONS) {
+      throw new LoungeUpstreamUnavailableError(
+        'Help lookup service is temporarily unavailable; please retry shortly',
+        503,
+      );
+    }
+    try {
+      return l2NormalizeVector(rawValues);
+    } catch (err) {
+      throw new LoungeUpstreamUnavailableError(
+        'Help lookup service returned an invalid embedding vector; please retry shortly',
+        503,
+        { cause: err },
+      );
+    }
   }
 
   /** Computes 768-dim semantic embedding via `gemini-embedding-2`. */
@@ -500,7 +563,10 @@ export class GeminiLoungeAiAdapter
             outputDimensionality: EMBEDDING_DIMENSIONS,
           },
         }),
-      retryDelaysMs: this.options.retryDelaysMs,
+      maxRetries: this.options.maxRetries,
+      baseDelayMs: this.options.baseDelayMs,
+      maxDelayMs: this.options.maxDelayMs,
+      random: this.options.random,
       sleep: this.options.sleep,
     });
     return response.embeddings?.[0]?.values ?? [];
@@ -531,7 +597,10 @@ export class GeminiLoungeAiAdapter
               safetySettings: [],
             },
           }),
-        retryDelaysMs: this.options.retryDelaysMs,
+        maxRetries: this.options.maxRetries,
+        baseDelayMs: this.options.baseDelayMs,
+        maxDelayMs: this.options.maxDelayMs,
+        random: this.options.random,
         sleep: this.options.sleep,
       });
       let text = '';
@@ -640,6 +709,27 @@ export class GeminiLoungeAiAdapter
         ),
       );
     }
+    const allowHelpLookup = Boolean(
+      input.lookupLoungeHelpEnabled ?? input.helpUserSnapshot !== undefined,
+    );
+    if (allowHelpLookup) {
+      activeRegistry = activeRegistry.register(
+        createLookupLoungeHelpTool(
+          async (helpInput) => {
+            const queryVec = await this.embedFaqQuery(helpInput.query);
+            const ranked = rankLoungeHelpEntriesByVector(queryVec, helpInput.category, {
+              activePersonaId: this.options.activePersonaId,
+              expectedModel: this.faqEmbeddingModel,
+            });
+            return {
+              ...ranked,
+              ...(input.helpUserSnapshot ? { userSnapshot: input.helpUserSnapshot } : {}),
+            };
+          },
+          { maxCalls: 1 },
+        ),
+      );
+    }
     const maxToolRounds = activeRegistry.getDeclarations().length > 0 ? 1 : 0;
 
     const hasAttachedImage = Boolean(input.attachedImage);
@@ -653,6 +743,7 @@ export class GeminiLoungeAiAdapter
       toolDispatchInstruction = buildLoungeToolDispatchInstruction({
         allowWebSearch: Boolean(input.allowWebSearch),
         allowIllustrationLookup: Boolean(illustrationLookup),
+        allowHelpLookup,
         pacing,
         userTimezone: input.userTimezone,
       });
@@ -747,7 +838,10 @@ export class GeminiLoungeAiAdapter
                 contents: stepContents,
                 config: stepConfig,
               }),
-            retryDelaysMs: this.options.retryDelaysMs,
+            maxRetries: this.options.maxRetries,
+            baseDelayMs: this.options.baseDelayMs,
+            maxDelayMs: this.options.maxDelayMs,
+            random: this.options.random,
             sleep: this.options.sleep,
           });
           if (!isToolDispatchPhase) {
@@ -881,7 +975,10 @@ export class GeminiLoungeAiAdapter
               thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
             },
           }),
-        retryDelaysMs: this.options.retryDelaysMs,
+        maxRetries: this.options.maxRetries,
+        baseDelayMs: this.options.baseDelayMs,
+        maxDelayMs: this.options.maxDelayMs,
+        random: this.options.random,
         sleep: this.options.sleep,
       });
     };
