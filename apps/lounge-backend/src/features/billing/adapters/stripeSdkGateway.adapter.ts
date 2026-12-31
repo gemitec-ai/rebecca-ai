@@ -5,6 +5,7 @@ import {
   LoungeConflictError,
   LoungeNotFoundError,
 } from '../../../utils/errors';
+import { STRIPE_CHECKOUT_SUBMIT_MESSAGE_MAX_LENGTH } from '../domain/loungeCheckoutCopy.helpers';
 import type {
   CreateLoungeStripeCheckoutInput,
   ILoungeStripeGatewayPort,
@@ -226,7 +227,12 @@ export class StripeSdkGatewayAdapter implements ILoungeStripeGatewayPort {
     input: CreateLoungeStripeCheckoutInput,
   ): Promise<{ readonly id: string; readonly url: string }> {
     const metadata: Record<string, string> = { ...input.metadata };
-    const submitMessage = input.submitMessage.slice(0, 1200);
+    if (input.submitMessage.length > STRIPE_CHECKOUT_SUBMIT_MESSAGE_MAX_LENGTH) {
+      throw new Error(
+        `Stripe Checkout submitMessage exceeds maximum length (${input.submitMessage.length} > ${STRIPE_CHECKOUT_SUBMIT_MESSAGE_MAX_LENGTH})`,
+      );
+    }
+    const submitMessage = input.submitMessage;
 
     const sessionParams: Stripe.Checkout.SessionCreateParams = {
       customer: input.customerId,
@@ -235,6 +241,7 @@ export class StripeSdkGatewayAdapter implements ILoungeStripeGatewayPort {
       success_url: input.successUrl,
       cancel_url: input.cancelUrl,
       metadata,
+      ...(input.locale ? { locale: input.locale } : {}),
       custom_text: {
         submit: { message: submitMessage },
       },

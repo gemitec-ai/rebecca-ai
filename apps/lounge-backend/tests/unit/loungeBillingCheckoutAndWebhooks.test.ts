@@ -620,7 +620,9 @@ describe('Private Lounge Billing Checkout, Webhooks & Withdrawal', () => {
       const { sessionId } = await buyAndVerify(app, 'uid_a', 'TRIAL_TICKET_50');
       expect(createSessionSpy).toHaveBeenCalledWith(
         expect.objectContaining({
-          submitMessage: 'One-time credit lot valid for 60 days from payment confirmation.',
+          locale: 'ja',
+          submitMessage:
+            '都度購入です。決済確定日から60日間有効で、自動更新はありません。法令に基づく場合を除き返金はできません。',
         }),
       );
 

@@ -36,6 +36,7 @@ import {
   type LoungeBillingUseCaseConfig,
 } from '../domain/loungeBilling.helpers';
 import { LOUNGE_CREDIT_LOT_VALIDITY_DAYS, LOUNGE_PRODUCT_CATALOG_SPECS } from '../domain/loungeCatalog.constants';
+import { buildCheckoutSubmitMessage } from '../domain/loungeCheckoutCopy.helpers';
 import type {
   ILoungeStripeGatewayPort,
   LoungeStripeCheckoutSession,
@@ -167,10 +168,12 @@ export class LoungeBillingCheckoutUseCase {
       ...(validated.euDigitalWaiverAccepted ? { euWithdrawalWaivedAt: nowIso } : {}),
     };
 
-    const submitMessage =
-      validated.productId === 'STANDARD_MONTHLY'
-        ? 'Monthly subscription auto-renews until canceled in Customer Portal.'
-        : `One-time credit lot valid for ${LOUNGE_CREDIT_LOT_VALIDITY_DAYS} days from payment confirmation.`;
+    const submitMessage = buildCheckoutSubmitMessage({
+      productId: validated.productId,
+      language: user.language,
+      validityDays: LOUNGE_CREDIT_LOT_VALIDITY_DAYS,
+      currency,
+    });
 
     const session = await this.stripeGateway.createCheckoutSession({
       customerId,
@@ -185,6 +188,7 @@ export class LoungeBillingCheckoutUseCase {
       enableInvoiceCreation:
         this.config.phase2EeaEnabled && isEeaResident && spec.mode === 'payment',
       submitMessage,
+      locale: user.language,
       metadata,
     });
 
