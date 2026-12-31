@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { completeSignUpAndOnboarding } from './lounge-e2e-helper';
 
 test.describe('Private Lounge CUJ 01: Scroll-Gated Onboarding, Empty States, Chat, Gallery & Geo-Block', () => {
   test('enforces 4-clause scroll gate, Rebecca branding, empty states, persistent chat/options, and Phase 1 EEA geo-block', async ({
@@ -11,9 +12,15 @@ test.describe('Private Lounge CUJ 01: Scroll-Gated Onboarding, Empty States, Cha
     await page.goto(`/?emuXUser=${uniqueXId}`);
     await expect(page).toHaveTitle(/Rebecca Private Lounge/, { timeout: 15000 });
     await expect(page.locator('.brand-pill')).toContainText('Rebecca Private Lounge');
-    await expect(page.locator('#btn-x-login')).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('#tab-signup')).toHaveAttribute('aria-selected', 'true', {
+      timeout: 15000,
+    });
+    const tabIds = await page.locator('[role="tab"]').evaluateAll((els) => els.map((el) => el.id));
+    expect(tabIds).toEqual(['tab-signup', 'tab-login']);
 
-    // Switch to Sign-Up and verify scroll gate locks both disclaimer & non-EEA checkboxes initially
+    // Verify registered-member Login tab and switch back to Sign-Up
+    await page.locator('#tab-login').click();
+    await expect(page.locator('#btn-x-login')).toBeVisible({ timeout: 15000 });
     await page.locator('#btn-switch-to-signup').click();
     const consentCheckbox = page.locator('#checkbox-disclaimer-consent');
     const nonEeaCheckbox = page.locator('#checkbox-non-eea-eligibility');
@@ -124,8 +131,7 @@ test.describe('Private Lounge CUJ 01: Scroll-Gated Onboarding, Empty States, Cha
     try {
       const eeaPage = await eeaContext.newPage();
       await eeaPage.goto(`http://127.0.0.1:4300/?emuXUser=e2e_eea_${Date.now()}`);
-      await expect(eeaPage.locator('#btn-switch-to-signup')).toBeVisible({ timeout: 15000 });
-      await eeaPage.locator('#btn-switch-to-signup').click();
+      await expect(eeaPage.locator('#disclaimer-scroll-box')).toBeVisible({ timeout: 15000 });
       await eeaPage.locator('#disclaimer-scroll-box').evaluate((el) => {
         el.scrollTop = el.scrollHeight;
         el.dispatchEvent(new Event('scroll'));
@@ -137,5 +143,74 @@ test.describe('Private Lounge CUJ 01: Scroll-Gated Onboarding, Empty States, Cha
     } finally {
       await eeaContext.close();
     }
+  });
+
+  test('redirects unregistered 401 login seamlessly to Sign Up with guidance banner and no error toast', async ({
+    page,
+  }) => {
+    const unregXId = `e2e_unreg_${Date.now()}`;
+    await page.goto(`/?emuXUser=${encodeURIComponent(unregXId)}`);
+    await expect(page.locator('#tab-signup')).toHaveAttribute('aria-selected', 'true', {
+      timeout: 15000,
+    });
+
+    await page.locator('#tab-login').click();
+    await expect(page.locator('#btn-x-login')).toBeVisible({ timeout: 15000 });
+    await page.locator('#btn-x-login').click();
+
+    await expect(page.locator('#tab-signup')).toHaveAttribute('aria-selected', 'true', {
+      timeout: 15000,
+    });
+    await expect(page.locator('#signup-account-not-found-banner')).toBeVisible({
+      timeout: 15000,
+    });
+    await expect(page.locator('#lounge-error-toast')).toHaveCount(0);
+  });
+
+  test('shows inline 503 retry banner without duplicate toast, preserves draft, and succeeds on one-tap retry', async ({
+    page,
+  }) => {
+    test.setTimeout(90000);
+    const uniqueXId = `e2e_retry_${Date.now()}`;
+    await completeSignUpAndOnboarding(page, uniqueXId);
+
+    let interceptedFirstSend = false;
+    await page.route('**/api/v1/lounge/session/messages', async (route) => {
+      if (route.request().method() === 'POST' && !interceptedFirstSend) {
+        interceptedFirstSend = true;
+        await route.fulfill({
+          status: 503,
+          headers: {
+            'Content-Type': 'application/json',
+            'Retry-After': '3',
+            'Access-Control-Expose-Headers': 'Retry-After',
+          },
+          body: JSON.stringify({
+            error: 'AI service is temporarily experiencing high demand; please retry shortly',
+            code: 'AI_TEMPORARILY_UNAVAILABLE',
+          }),
+        });
+        return;
+      }
+      await route.continue();
+    });
+
+    const draftText = 'E2E retry after transient 503!';
+    const composer = page.locator('#chat-composer-input');
+    await composer.fill(draftText);
+    await page.locator('#btn-send-message').click();
+
+    await expect(page.locator('#chat-retry-banner')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('#lounge-error-toast')).toHaveCount(0);
+    await expect(composer).toHaveValue(draftText);
+
+    await page.locator('#btn-retry-send').click();
+    await expect(page.locator('#chat-retry-banner')).toBeHidden({ timeout: 15000 });
+    await expect(page.locator('#chat-message-stream')).toContainText(draftText, {
+      timeout: 20000,
+    });
+    await expect(page.locator('#topbar-turns-value')).toHaveText(/^\s*22\s+\S+/, {
+      timeout: 15000,
+    });
   });
 });

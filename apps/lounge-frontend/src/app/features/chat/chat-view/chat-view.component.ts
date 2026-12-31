@@ -167,6 +167,9 @@ export class ChatViewComponent {
     if (target.value !== clamped) {
       target.value = clamped;
     }
+    if (clamped !== this.facade.composerDraft() && this.facade.retryableSendError() !== null) {
+      this.facade.dismissRetryableSendError();
+    }
     this.facade.composerDraft.set(clamped);
     target.style.height = 'auto';
     if (target.scrollHeight > 0) {

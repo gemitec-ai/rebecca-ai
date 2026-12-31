@@ -277,6 +277,8 @@ export class LoungeShellStore {
         return this.t('errorMessageDeleteForbidden');
       case 'TURN_IN_PROGRESS':
         return this.t('errorTurnInProgress');
+      case 'AI_TEMPORARILY_UNAVAILABLE':
+        return this.t('errorAiTemporarilyUnavailable');
       default:
         break;
     }
@@ -298,6 +300,9 @@ export class LoungeShellStore {
       }
       if (err.statusCode === 429) {
         return this.t('errorRateLimited');
+      }
+      if (err.statusCode === 503) {
+        return this.t('errorAiTemporarilyUnavailable');
       }
     }
     return this.t(fallbackKey);

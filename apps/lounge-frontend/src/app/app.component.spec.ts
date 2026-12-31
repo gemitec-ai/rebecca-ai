@@ -57,7 +57,7 @@ describe('AppComponent (Root Shell)', () => {
     expect(appConfig.providers.length).toBeGreaterThanOrEqual(5);
     expect(facade.isBootstrapping()).toBe(false);
     expect(facade.activeView()).toBe('AUTH');
-    expect(facade.authMode()).toBe('LOGIN');
+    expect(facade.authMode()).toBe('SIGNUP');
     expect(component.formattedVersion()).toBe('v1.46.0');
 
     facade.appVersion.set('   ');

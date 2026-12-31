@@ -58,21 +58,6 @@
           >
             <button
               #authTabBtn
-              id="tab-login"
-              type="button"
-              role="tab"
-              class="auth-tab"
-              [class.active]="facade.authMode() === 'LOGIN'"
-              [attr.aria-selected]="facade.authMode() === 'LOGIN'"
-              [attr.tabindex]="facade.authMode() === 'LOGIN' ? 0 : -1"
-              [attr.focusgroupstart]="facade.authMode() === 'LOGIN' ? '' : null"
-              (click)="facade.setAuthMode('LOGIN')"
-              (keydown)="onAuthTabKeydown($event, 0)"
-            >
-              {{ facade.t('tabLogin') }}
-            </button>
-            <button
-              #authTabBtn
               id="tab-signup"
               type="button"
               role="tab"
@@ -82,9 +67,24 @@
               [attr.tabindex]="facade.authMode() === 'SIGNUP' ? 0 : -1"
               [attr.focusgroupstart]="facade.authMode() === 'SIGNUP' ? '' : null"
               (click)="facade.setAuthMode('SIGNUP')"
-              (keydown)="onAuthTabKeydown($event, 1)"
+              (keydown)="onAuthTabKeydown($event, 0)"
             >
               {{ facade.t('tabSignUp') }}
+            </button>
+            <button
+              #authTabBtn
+              id="tab-login"
+              type="button"
+              role="tab"
+              class="auth-tab"
+              [class.active]="facade.authMode() === 'LOGIN'"
+              [attr.aria-selected]="facade.authMode() === 'LOGIN'"
+              [attr.tabindex]="facade.authMode() === 'LOGIN' ? 0 : -1"
+              [attr.focusgroupstart]="facade.authMode() === 'LOGIN' ? '' : null"
+              (click)="facade.setAuthMode('LOGIN')"
+              (keydown)="onAuthTabKeydown($event, 1)"
+            >
+              {{ facade.t('tabLogin') }}
             </button>
           </div>
 
@@ -104,6 +104,20 @@
 
         @if (facade.authMode() === 'SIGNUP') {
           <div class="auth-panel-body">
+            @if (facade.showAccountNotFoundSignUpBanner()) {
+              <div
+                id="signup-account-not-found-banner"
+                class="signup-guidance-banner"
+                role="status"
+                aria-live="polite"
+              >
+                <span class="material-icons signup-guidance-icon" aria-hidden="true"
+                  >info_outline</span
+                >
+                <span>{{ facade.t('loginAccountNotFoundBanner') }}</span>
+              </div>
+            }
+
             <div class="disclaimer-heading">
               <span class="material-icons disclaimer-heading-icon" aria-hidden="true">gavel</span>
               <span>{{ facade.t('disclaimerInstruction') }}</span>

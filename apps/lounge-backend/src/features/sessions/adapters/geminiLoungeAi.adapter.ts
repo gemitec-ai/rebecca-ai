@@ -475,7 +475,10 @@ export class GeminiLoungeAiAdapter
       readonly maxOutputTokens: number;
       readonly activePersonaId: string;
       readonly thinkingLevel?: LoungeThinkingLevel;
-      readonly retryDelaysMs?: readonly number[];
+      readonly maxRetries?: number;
+      readonly baseDelayMs?: number;
+      readonly maxDelayMs?: number;
+      readonly random?: () => number;
       readonly sleep?: (ms: number) => Promise<void>;
     },
     client?: GoogleGenAI,
@@ -500,7 +503,10 @@ export class GeminiLoungeAiAdapter
             outputDimensionality: EMBEDDING_DIMENSIONS,
           },
         }),
-      retryDelaysMs: this.options.retryDelaysMs,
+      maxRetries: this.options.maxRetries,
+      baseDelayMs: this.options.baseDelayMs,
+      maxDelayMs: this.options.maxDelayMs,
+      random: this.options.random,
       sleep: this.options.sleep,
     });
     return response.embeddings?.[0]?.values ?? [];
@@ -531,7 +537,10 @@ export class GeminiLoungeAiAdapter
               safetySettings: [],
             },
           }),
-        retryDelaysMs: this.options.retryDelaysMs,
+        maxRetries: this.options.maxRetries,
+        baseDelayMs: this.options.baseDelayMs,
+        maxDelayMs: this.options.maxDelayMs,
+        random: this.options.random,
         sleep: this.options.sleep,
       });
       let text = '';
@@ -747,7 +756,10 @@ export class GeminiLoungeAiAdapter
                 contents: stepContents,
                 config: stepConfig,
               }),
-            retryDelaysMs: this.options.retryDelaysMs,
+            maxRetries: this.options.maxRetries,
+            baseDelayMs: this.options.baseDelayMs,
+            maxDelayMs: this.options.maxDelayMs,
+            random: this.options.random,
             sleep: this.options.sleep,
           });
           if (!isToolDispatchPhase) {
@@ -881,7 +893,10 @@ export class GeminiLoungeAiAdapter
               thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
             },
           }),
-        retryDelaysMs: this.options.retryDelaysMs,
+        maxRetries: this.options.maxRetries,
+        baseDelayMs: this.options.baseDelayMs,
+        maxDelayMs: this.options.maxDelayMs,
+        random: this.options.random,
         sleep: this.options.sleep,
       });
     };

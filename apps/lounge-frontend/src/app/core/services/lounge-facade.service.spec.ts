@@ -251,6 +251,8 @@ describe('LoungeFacadeService', () => {
     await facade.submitLoginWithX();
     facade.errorMessage.set('err');
     facade.dismissError();
+    facade.retryableSendError.set('High demand');
+    facade.dismissRetryableSendError();
     facade.billingBannerNotice.set({ tone: 'info', text: 'b' });
     facade.dismissBillingBanner();
     facade.optionsSavedNotice.set('saved');
@@ -260,6 +262,7 @@ describe('LoungeFacadeService', () => {
     facade.dismissLowQuotaNudge();
 
     expect(facade.errorMessage()).toBeNull();
+    expect(facade.retryableSendError()).toBeNull();
     expect(facade.billingBannerNotice()).toBeNull();
     expect(facade.optionsSavedNotice()).toBeNull();
     expect(facade.newlyUnlockedGalleryItem()).toBeNull();
@@ -270,5 +273,27 @@ describe('LoungeFacadeService', () => {
     await facade.refreshSubscriptionSummarySilently();
     await facade.syncLatestChatOnResume();
     expect(typeof facade.shouldSyncSubscriptionOnVisibility()).toBe('boolean');
+  });
+
+  it('auto-switches to SIGNUP with inline guidance banner and suppresses error toast on missing account login', async () => {
+    fakeBff.shouldFailLogin = false;
+    jest
+      .spyOn(fakeBff, 'loginWithX')
+      .mockRejectedValueOnce(new LoungeClientApiError(401, 'Not found', 'ACCOUNT_NOT_FOUND'));
+
+    await facade.submitLoginWithX('explicit-token');
+    expect(facade.authMode()).toBe('SIGNUP');
+    expect(facade.showAccountNotFoundSignUpBanner()).toBe(true);
+    expect(facade.errorMessage()).toBeNull();
+  });
+
+  it('uses configLoadErrorBody instead of retryable chat copy on HTTP 503 during bootstrap', async () => {
+    jest
+      .spyOn(fakeBff, 'getRuntimeConfig')
+      .mockRejectedValueOnce(new LoungeClientApiError(503, 'Service unavailable'));
+
+    await facade.initializeLounge();
+    expect(facade.configLoadError()).toBe(facade.t('configLoadErrorBody'));
+    expect(facade.configLoadError()).not.toBe(facade.t('errorAiTemporarilyUnavailable'));
   });
 });

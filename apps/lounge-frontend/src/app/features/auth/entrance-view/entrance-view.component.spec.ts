@@ -39,24 +39,33 @@ describe('EntranceViewComponent', () => {
     TestBed.resetTestingModule();
   });
 
-  it('defaults to LOGIN tab and supports roving keyboard focus across auth tabs', () => {
-    const loginTab = queryRequired<HTMLButtonElement>(fixture, '#tab-login');
-    const signUpTab = queryRequired<HTMLButtonElement>(fixture, '#tab-signup');
-    loginTab.focus();
+  it('defaults to SIGNUP tab first (left) and supports roving keyboard focus across auth tabs', () => {
+    const tabButtons = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>('[role="tab"]'),
+    );
+    expect(tabButtons.map((b) => b.id)).toEqual(['tab-signup', 'tab-login']);
+    const [signUpTab, loginTab] = tabButtons;
+    expect(facade.authMode()).toBe('SIGNUP');
+    expect(signUpTab.getAttribute('aria-selected')).toBe('true');
 
-    loginTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    signUpTab.focus();
+    signUpTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    expect(document.activeElement).toBe(loginTab);
+    loginTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
     expect(document.activeElement).toBe(signUpTab);
-    signUpTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    signUpTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
     expect(document.activeElement).toBe(loginTab);
-    loginTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+    loginTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
     expect(document.activeElement).toBe(signUpTab);
-    signUpTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
-    expect(document.activeElement).toBe(loginTab);
-    loginTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }));
-    expect(document.activeElement).toBe(loginTab);
+    signUpTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }));
+    expect(document.activeElement).toBe(signUpTab);
   });
 
-  it('renders a concise login callout with heading and CTA only and omits removed body copy', () => {
+  it('renders a concise login callout with registered-user CTA and omits removed body copy', async () => {
+    queryRequired<HTMLButtonElement>(fixture, '#tab-login').click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
     const root = fixture.nativeElement as HTMLElement;
     const callout = queryRequired<HTMLElement>(fixture, '.login-callout');
     expect(callout.querySelector('.login-callout-body')).toBeNull();
@@ -69,8 +78,20 @@ describe('EntranceViewComponent', () => {
     expect(root.querySelector('.login-panel-body')?.textContent ?? '').not.toContain('復元');
   });
 
+  it('renders inline guidance banner inside Sign Up panel when account-not-found redirect occurs', async () => {
+    expect((fixture.nativeElement as HTMLElement).querySelector('#signup-account-not-found-banner')).toBeNull();
+    facade.showAccountNotFoundSignUpBanner.set(true);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const banner = queryRequired<HTMLElement>(fixture, '#signup-account-not-found-banner');
+    expect(banner.getAttribute('role')).toBe('status');
+    expect(banner.getAttribute('aria-live')).toBe('polite');
+    expect(banner.textContent).toContain(LOUNGE_COPY_JA.loginAccountNotFoundBanner);
+  });
+
   it('renders 6 disclaimer clauses, 3 safe legal links, and omits native select or forbidden UI text', async () => {
-    queryRequired<HTMLButtonElement>(fixture, '#btn-switch-to-signup').click();
+    expect(facade.authMode()).toBe('SIGNUP');
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -96,7 +117,7 @@ describe('EntranceViewComponent', () => {
   });
 
   it('gates sign-up checkboxes until disclaimer scroll reaches bottom and auto-unlocks zero-overflow containers', async () => {
-    queryRequired<HTMLButtonElement>(fixture, '#btn-switch-to-signup').click();
+    expect(facade.authMode()).toBe('SIGNUP');
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -139,7 +160,7 @@ describe('EntranceViewComponent', () => {
   });
 
   it('completes sign-up -> ONBOARDING language/timezone confirmation -> CHAT transition', async () => {
-    queryRequired<HTMLButtonElement>(fixture, '#btn-switch-to-signup').click();
+    expect(facade.authMode()).toBe('SIGNUP');
     await fixture.whenStable();
     fixture.detectChanges();
 

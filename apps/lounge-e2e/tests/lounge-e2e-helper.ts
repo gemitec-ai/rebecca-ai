@@ -6,8 +6,7 @@ import { expect, type Page } from '@playwright/test';
  */
 export async function completeSignUpAndOnboarding(page: Page, emuXUserId: string): Promise<void> {
   await page.goto(`/?emuXUser=${encodeURIComponent(emuXUserId)}`);
-  await expect(page.locator('#btn-switch-to-signup')).toBeVisible({ timeout: 15000 });
-  await page.locator('#btn-switch-to-signup').click();
+  await expect(page.locator('#disclaimer-scroll-box')).toBeVisible({ timeout: 15000 });
 
   await page.locator('#disclaimer-scroll-box').evaluate((el) => {
     el.scrollTop = el.scrollHeight;
