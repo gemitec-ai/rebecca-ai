@@ -1,3 +1,4 @@
+import type { LoungeHelpUserSnapshot } from '@rebecca/tools';
 import type {
   LoungeEmotionState,
   LoungeLanguage,
@@ -87,6 +88,10 @@ export interface LoungeChatPipelineInput {
   readonly responseLanguage: LoungeLanguage;
   readonly userTimezone: string;
   readonly allowWebSearch?: boolean;
+  /** Enables the turn-scoped `lookup_lounge_help` ReAct tool backed by `gemini-embedding-001`. */
+  readonly lookupLoungeHelpEnabled?: boolean;
+  /** Projected quota & reset snapshot surfaced alongside retrieved FAQ/guideline entries. */
+  readonly helpUserSnapshot?: LoungeHelpUserSnapshot;
   /** Optional turn-scoped vector lookup callback backing the ReAct `find_illustration` tool. */
   readonly findIllustrationCandidates?: (
     sceneQuery: string,

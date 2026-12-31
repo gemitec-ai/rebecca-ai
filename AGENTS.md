@@ -127,6 +127,7 @@ Every change affecting external or cross-module contracts **MUST** update its au
 - **Firestore Collections / Memory Tiers / Rules / Indexes**: `docs/database-schema.md`, `packages/db/firestore.rules`, `packages/db/firestore.indexes.json`
 - **Dashboard UI Components / Theme / UX Rules**: `docs/ui-design-guide.md`
 - **System Behavior & Functional Specifications**: `docs/specification_en.md` and `docs/specification_ja.md`
+- **Portal Legal Pages, Guidelines & Private Lounge Help Corpus**: Whenever `apps/portal-web/guidelines.html`, `tos.html`, `privacy.html`, `legal.html`, `tokushoho.html`, or FAQ/pricing policies change, update `apps/lounge-backend/src/features/sessions/data/loungeFaqEntries.json` and regenerate `apps/lounge-backend/src/features/sessions/data/loungeFaqVectors.json` via `npx tsx apps/lounge-backend/scripts/build-lounge-faq-vectors.ts` (also required after swapping the active persona)
 - **Environment Variables, CLI Scripts, or Setup**: `.env.example`, `apps/*/.env.example`, root `README.md`, and workspace `README.md` files
 
 ## 8. Git, Issues, Pull Requests & Release Pipeline
