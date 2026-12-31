@@ -25,4 +25,21 @@ describe('SidebarComponent', () => {
     expect(component.publicSiteUrl()).toBeDefined();
     expect(component.version()).toBeDefined();
   });
+
+  it('should omit sidebar version when empty and normalize single v prefix', () => {
+    const configService = TestBed.inject(ConfigService);
+    const el = fixture.nativeElement as HTMLElement;
+
+    configService.version.set('');
+    fixture.detectChanges();
+    expect(el.querySelector('.sidebar-version')).toBeNull();
+
+    configService.version.set('1.59.0');
+    fixture.detectChanges();
+    expect(el.querySelector('.sidebar-version')?.textContent?.trim()).toBe('v1.59.0');
+
+    configService.version.set('v1.59.0');
+    fixture.detectChanges();
+    expect(el.querySelector('.sidebar-version')?.textContent?.trim()).toBe('v1.59.0');
+  });
 });

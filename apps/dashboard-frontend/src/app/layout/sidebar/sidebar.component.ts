@@ -15,6 +15,7 @@ export class SidebarComponent implements AfterViewInit {
   readonly brandName = this.configService.brandName;
   readonly publicSiteUrl = this.configService.publicSiteUrl;
   readonly version = this.configService.version;
+  readonly formattedVersion = this.configService.formattedVersion;
 
   @ViewChild('sidebarNav') sidebarNavRef?: ElementRef<HTMLDivElement>;
 

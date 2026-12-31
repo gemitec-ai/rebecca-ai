@@ -33,7 +33,9 @@
                       <div class="dropdown-item" (click)="logout()" style="padding: 8px 16px; font-size: 0.85rem; color: var(--danger); cursor: pointer; display: flex; align-items: center; gap: 8px;">
                           <span class="material-icons" style="font-size: 1rem;">logout</span> {{ 'topbar.logout' | translate }}
                       </div>
-                      <div class="user-dropdown-version">v{{ configService.version() }}</div>
+                      @if (configService.formattedVersion()) {
+                          <div class="user-dropdown-version">{{ configService.formattedVersion() }}</div>
+                      }
                   </div>
               </div>
             }

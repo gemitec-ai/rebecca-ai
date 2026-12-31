@@ -150,4 +150,24 @@ describe('ConfigService', () => {
     expect(service.getPersonaName('ja')).toBe('レベッカ (カスタム)');
     expect(service.getPersonaName('en')).toBe('Rebecca (Custom)');
   });
+
+  it('should normalize formattedVersion with a single lowercase v prefix', () => {
+    service.version.set('');
+    expect(service.formattedVersion()).toBe('');
+
+    service.version.set('   ');
+    expect(service.formattedVersion()).toBe('');
+
+    service.version.set('1.59.0');
+    expect(service.formattedVersion()).toBe('v1.59.0');
+
+    service.version.set('v1.59.0');
+    expect(service.formattedVersion()).toBe('v1.59.0');
+
+    service.version.set('V1.59.0');
+    expect(service.formattedVersion()).toBe('v1.59.0');
+
+    service.version.set('  v1.59.0  ');
+    expect(service.formattedVersion()).toBe('v1.59.0');
+  });
 });
