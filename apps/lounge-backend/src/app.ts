@@ -71,6 +71,7 @@ export function createLoungeApp(deps: LoungeAppDependencies): Express {
         callback(null, false);
       },
       credentials: true,
+      exposedHeaders: ['Retry-After'],
     }),
   );
   // Prevent browser or proxy caching on all /api/v1/lounge/* and /internal/lounge/* responses.

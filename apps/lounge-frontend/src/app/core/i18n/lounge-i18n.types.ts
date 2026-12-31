@@ -258,6 +258,10 @@ export interface LoungeLocaleCopy {
   readonly errorForbidden: string;
   readonly errorAccountConflict: string;
   readonly errorRateLimited: string;
+  readonly errorAiTemporarilyUnavailable: string;
+  readonly retryBannerRetry: string;
+  readonly retryBannerDismiss: string;
+  readonly loginAccountNotFoundBanner: string;
   readonly errorBillingComingSoon: string;
   readonly errorNewPurchasesPaused: string;
   readonly errorTrialAlreadyUsed: string;

@@ -1,6 +1,7 @@
 import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import type { LoungeEmotionState, LoungeSendMessageResponseDto } from '@rebecca/types';
+import { LoungeClientApiError } from '../../../core/errors/lounge-client.errors';
 import { LoungeFacadeService } from '../../../core/services/lounge-facade.service';
 import { MAX_LOUNGE_COMPOSER_LENGTH } from '../../../core/stores/lounge-chat.store';
 import {
@@ -435,5 +436,60 @@ describe('ChatViewComponent', () => {
     });
     await flushMicrotasks();
     expect(document.activeElement?.getAttribute('data-tombstone-id')).toBe('msg_focus_1');
+  });
+
+  it('renders accessible inline retry banner on 503, retries draft, clears on edit or dismiss', async () => {
+    const textarea = queryRequired<HTMLTextAreaElement>(fixture, '#chat-composer-input');
+    const sendSpy = jest.spyOn(fakeBff, 'sendMessage');
+    sendSpy.mockRejectedValueOnce(
+      new LoungeClientApiError(503, 'Busy', 'AI_TEMPORARILY_UNAVAILABLE'),
+    );
+
+    textarea.value = 'Retry me';
+    textarea.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    await fixture.componentInstance.onSendMessage();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const banner = queryRequired<HTMLElement>(fixture, '#chat-retry-banner');
+    expect(banner.getAttribute('role')).toBe('status');
+    expect(banner.getAttribute('aria-live')).toBe('polite');
+    expect(banner.textContent).toContain(facade.t('errorAiTemporarilyUnavailable'));
+    expect(facade.composerDraft()).toBe('Retry me');
+
+    // One-tap retry clears the banner and re-submits the preserved draft.
+    sendSpy.mockResolvedValueOnce({
+      session: fakeBff.session,
+      userMessage: createSyntheticMessage({ id: 'u_retry', role: 'USER', content: 'Retry me' }),
+      assistantMessage: createSyntheticMessage({ id: 'a_retry', role: 'ASSISTANT', content: 'Recovered!' }),
+      remainingChatTurns: 4,
+    });
+    queryRequired<HTMLButtonElement>(fixture, '#btn-retry-send').click();
+    await flushMicrotasks();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).querySelector('#chat-retry-banner')).toBeNull();
+    expect(sendSpy).toHaveBeenCalledTimes(2);
+
+    // Editing the draft clears the retry banner automatically.
+    facade.retryableSendError.set(facade.t('errorAiTemporarilyUnavailable'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(queryRequired<HTMLElement>(fixture, '#chat-retry-banner')).not.toBeNull();
+    textarea.value = 'Edited draft';
+    textarea.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).querySelector('#chat-retry-banner')).toBeNull();
+
+    // Dismiss button clears the banner manually.
+    facade.retryableSendError.set(facade.t('errorNetwork'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    queryRequired<HTMLButtonElement>(fixture, '#btn-dismiss-retry-banner').click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).querySelector('#chat-retry-banner')).toBeNull();
   });
 });

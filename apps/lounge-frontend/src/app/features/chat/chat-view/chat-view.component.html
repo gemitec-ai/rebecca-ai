@@ -342,6 +342,40 @@
       </div>
     }
 
+    @if (facade.retryableSendError(); as retryError) {
+      <div id="chat-retry-banner" class="retry-send-banner" role="status" aria-live="polite">
+        <span class="material-icons retry-send-icon" aria-hidden="true">cloud_off</span>
+        <span class="hud-banner-text">{{ retryError }}</span>
+        <div class="retry-send-actions">
+          <button
+            id="btn-retry-send"
+            type="button"
+            class="hud-banner-btn retry-send-btn"
+            [disabled]="
+              facade.isSuspended() ||
+              facade.isLoading() ||
+              facade.deletingMessageId() !== null ||
+              (!facade.composerDraft().trim() && !facade.pendingAttachment()) ||
+              (facade.accountSummary()?.subscription?.remainingChatTurns ?? 0) <= 0
+            "
+            (click)="onSendMessage()"
+          >
+            <span class="material-icons retry-btn-icon" aria-hidden="true">refresh</span>
+            <span>{{ facade.t('retryBannerRetry') }}</span>
+          </button>
+          <button
+            id="btn-dismiss-retry-banner"
+            type="button"
+            class="hud-banner-close-btn"
+            [attr.aria-label]="facade.t('retryBannerDismiss')"
+            (click)="facade.dismissRetryableSendError()"
+          >
+            <span class="material-icons" aria-hidden="true">close</span>
+          </button>
+        </div>
+      </div>
+    }
+
     @if (facade.pendingAttachment(); as pending) {
       <div id="composer-attachment-preview" class="composer-attachment-strip">
         <div class="composer-attachment-chip">

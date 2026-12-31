@@ -53,6 +53,15 @@ function isTransientNetworkDisconnectError(err: unknown): boolean {
   return err instanceof LoungeClientApiError && err.statusCode === 0;
 }
 
+function isRetryableSendError(err: unknown): boolean {
+  return (
+    err instanceof LoungeClientApiError &&
+    (err.statusCode === 0 ||
+      err.statusCode === 503 ||
+      err.code === 'AI_TEMPORARILY_UNAVAILABLE')
+  );
+}
+
 function mergeLatestMessages(
   current: readonly LoungeMessage[],
   latestPage: readonly LoungeMessage[],
@@ -149,6 +158,7 @@ export class LoungeChatStore {
   public readonly pendingDeleteMessage = signal<LoungeMessage | null>(null);
   public readonly deleteMessageError = signal<string | null>(null);
   public readonly messageDeletedNotice = signal<string | null>(null);
+  public readonly retryableSendError = signal<string | null>(null);
   public readonly hasMoreMessages = signal<boolean>(false);
   public readonly oldestMessageCursor = signal<string | null>(null);
   public readonly messagesTotalItems = signal<number>(0);
@@ -269,6 +279,7 @@ export class LoungeChatStore {
     this.shell.isLoading.set(true);
     this.isSendingMessage.set(true);
     this.shell.errorMessage.set(null);
+    this.retryableSendError.set(null);
     this.composerDraft.set('');
     if (pending) {
       this.clearPendingAttachment(false);
@@ -346,7 +357,13 @@ export class LoungeChatStore {
         onReconsentRequired(err.requiredDisclaimerVersion);
         return;
       }
-      this.shell.errorMessage.set(this.shell.mapUiError(err, 'errorGeneric'));
+      const uiError = this.shell.mapUiError(err, 'errorGeneric');
+      if (isRetryableSendError(err)) {
+        this.shell.errorMessage.set(null);
+        this.retryableSendError.set(uiError);
+      } else {
+        this.shell.errorMessage.set(uiError);
+      }
     } finally {
       void wakeLock?.release().catch(() => undefined);
       if (currentResetSeq === this.resetSeq) {
@@ -385,6 +402,11 @@ export class LoungeChatStore {
   /** Clears the polite message-deleted completion toast notice. */
   public dismissMessageDeletedNotice(): void {
     this.messageDeletedNotice.set(null);
+  }
+
+  /** Clears the inline retry recovery banner shown above the composer after 503/network send errors. */
+  public dismissRetryableSendError(): void {
+    this.retryableSendError.set(null);
   }
 
   /**
@@ -527,6 +549,7 @@ export class LoungeChatStore {
     this.pendingDeleteMessage.set(null);
     this.deleteMessageError.set(null);
     this.messageDeletedNotice.set(null);
+    this.retryableSendError.set(null);
     this.hasMoreMessages.set(false);
     this.oldestMessageCursor.set(null);
     this.messagesTotalItems.set(0);

@@ -26,6 +26,23 @@ export function isSafeEmulatorXUserId(value: string): boolean {
 }
 
 /**
+ * Resolves the default entrance authentication mode from `localStorage`:
+ * returning browsers (`'1'` or `'0'`) default to `'LOGIN'`, while first-time visitors
+ * or storage-restricted contexts default to `'SIGNUP'`.
+ */
+export function resolveDefaultAuthMode(): 'LOGIN' | 'SIGNUP' {
+  if (typeof window === 'undefined') {
+    return 'SIGNUP';
+  }
+  try {
+    const hint = window.localStorage?.getItem(HAS_FIREBASE_SESSION_HINT_KEY);
+    return hint === '1' || hint === '0' ? 'LOGIN' : 'SIGNUP';
+  } catch {
+    return 'SIGNUP';
+  }
+}
+
+/**
  * Credential bundle returned after interactive X (`twitter.com`) authentication.
  */
 export interface LoungeXAuthCredentialResult {
@@ -60,6 +77,11 @@ export class LoungeAuthService {
   /** Returns `true` once Firebase Web configuration has been applied from `/api/v1/lounge/config`. */
   public isConfigured(): boolean {
     return this.firebaseConfig !== null;
+  }
+
+  /** Returns `'LOGIN'` for returning browsers (`'1'`/`'0'` hint) or `'SIGNUP'` for first-time/restricted contexts. */
+  public getDefaultAuthMode(): 'LOGIN' | 'SIGNUP' {
+    return resolveDefaultAuthMode();
   }
 
   private isLocalEmulatorAllowed(): boolean {

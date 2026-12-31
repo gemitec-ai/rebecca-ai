@@ -240,6 +240,98 @@ describe('Private Lounge Prompt Composer & Language Policies', () => {
       expect(composed.systemInstruction).toContain('Likes latte');
     });
 
+    it.each([
+      {
+        lang: 'en' as const,
+        welcomeHeader: '[First-Turn Welcome Context]',
+        absenceHeader: '[Context: Absence Reaction]',
+      },
+      {
+        lang: 'ja' as const,
+        welcomeHeader: '【初回ターン歓迎コンテキスト】',
+        absenceHeader: '【状況コンテキスト：放置】',
+      },
+    ])(
+      'suppresses absence reaction and injects Turn-1 welcome context when messageCount === 0 ($lang)',
+      async ({ lang, welcomeHeader, absenceHeader }) => {
+        const staleIso = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+        const composed = await composeLoungeDialoguePrompt({
+          input: {
+            uid: 'uid_prompt_turn1',
+            session: createSessionFixture({ messageCount: 0 }),
+            userPrompt: lang === 'ja' ? 'はじめまして！' : 'Nice to meet you!',
+            queryEmbedding: [0.1, 0.2],
+            privateMemory: {
+              coreProfile: {},
+              recentRawMessages: [],
+              vectorMemories: [],
+              lastReplyAt: staleIso,
+            },
+            publicXMemory: {
+              xUserId: 'x_turn1',
+              xDisplayName: 'New User',
+              xUsername: 'new_user',
+              userStructuredProfile: null,
+              userRecentTurns: [],
+              userVectorMemories: [],
+              personaLayer1ExtendedPrompt: '',
+              personaLayer2TimelineSummary: '',
+              personaLayer3RecentPosts: [],
+              lastPublicReplyAt: staleIso,
+              syncedAt: staleIso,
+            },
+            responseLanguage: lang,
+            userTimezone: 'UTC',
+          },
+          activePersonaId: 'rebecca',
+          embedQuery: async () => [],
+        });
+
+        expect(composed.systemInstruction).not.toContain(absenceHeader);
+        expect(composed.systemInstruction).toContain(welcomeHeader);
+      },
+    );
+
+    it.each([
+      {
+        lang: 'en' as const,
+        welcomeHeader: '[First-Turn Welcome Context]',
+        absenceHeader: '[Context: Absence Reaction]',
+      },
+      {
+        lang: 'ja' as const,
+        welcomeHeader: '【初回ターン歓迎コンテキスト】',
+        absenceHeader: '【状況コンテキスト：放置】',
+      },
+    ])(
+      'preserves absence reaction and omits Turn-1 welcome context when messageCount > 0 ($lang)',
+      async ({ lang, welcomeHeader, absenceHeader }) => {
+        const staleIso = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+        const composed = await composeLoungeDialoguePrompt({
+          input: {
+            uid: 'uid_prompt_turn2',
+            session: createSessionFixture({ messageCount: 2 }),
+            userPrompt: lang === 'ja' ? 'ひさしぶり！' : 'Been a while!',
+            queryEmbedding: [0.1, 0.2],
+            privateMemory: {
+              coreProfile: {},
+              recentRawMessages: [],
+              vectorMemories: [],
+              lastReplyAt: staleIso,
+            },
+            publicXMemory: null,
+            responseLanguage: lang,
+            userTimezone: 'UTC',
+          },
+          activePersonaId: 'rebecca',
+          embedQuery: async () => [],
+        });
+
+        expect(composed.systemInstruction).toContain(absenceHeader);
+        expect(composed.systemInstruction).not.toContain(welcomeHeader);
+      },
+    );
+
     it('composes Japanese prompt with invalid-timezone fallback and calls embedQuery when uncached', async () => {
       const embedderMock = jest.fn(async () => [0.25, 0.5]);
 

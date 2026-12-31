@@ -541,6 +541,47 @@
   opacity: 0.85;
 }
 
+.retry-send-banner {
+  margin: 0 1rem 0.65rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: 0.75rem;
+  border: 1px solid var(--border-purple);
+  background: rgba(139, 92, 246, 0.14);
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.84rem;
+}
+
+.retry-send-icon {
+  flex-shrink: 0;
+  font-size: 1.15rem;
+  color: var(--gemitec-purple-light);
+}
+
+.retry-send-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-shrink: 0;
+}
+
+.retry-send-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.retry-send-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.retry-btn-icon {
+  font-size: 1rem;
+}
+
 .composer-bar {
   display: flex;
   align-items: flex-end;

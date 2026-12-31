@@ -105,6 +105,7 @@ describe('LoungeChatStore', () => {
       expect(store.composerDraft()).toBe('draft text');
       expect(store.pendingAttachment()?.name).toBe('sketch.png');
       expect(shell.errorMessage()).toBe(shell.t('errorAttachmentTooLarge'));
+      expect(store.retryableSendError()).toBeNull();
     } finally {
       URL.createObjectURL = origCreate;
       URL.revokeObjectURL = origRevoke;
@@ -179,7 +180,8 @@ describe('LoungeChatStore', () => {
 
       expect(store.composerDraft()).toBe('Lost before server');
       expect(store.messages().map((m) => m.id)).toEqual(['msg_001']);
-      expect(shell.errorMessage()).toBe(shell.t('errorNetwork'));
+      expect(shell.errorMessage()).toBeNull();
+      expect(store.retryableSendError()).toBe(shell.t('errorNetwork'));
     } finally {
       jest.useRealTimers();
     }
@@ -424,5 +426,52 @@ describe('LoungeChatStore', () => {
     expect(store.messages()[0]).toEqual(serverTombstone);
     expect(store.latestMessageAnchorSeq()).toBe(anchorBefore);
     expect(invalidateSpy).toHaveBeenCalledWith('att_other_tab');
+  });
+
+  it('sets retryableSendError on HTTP 503 preserving draft and attachment, and clears on retry or dismiss', async () => {
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    URL.createObjectURL = jest.fn(() => 'blob:test/att-503');
+    URL.revokeObjectURL = jest.fn();
+    try {
+      const file = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'photo.png', {
+        type: 'image/png',
+      });
+      store.setPendingAttachment(file);
+      store.composerDraft.set('keep me safe');
+      jest
+        .spyOn(fakeBff, 'sendMessage')
+        .mockRejectedValueOnce(
+          new LoungeClientApiError(503, 'AI overloaded', 'AI_TEMPORARILY_UNAVAILABLE'),
+        );
+
+      await store.sendMessage('keep me safe', jest.fn());
+      expect(store.composerDraft()).toBe('keep me safe');
+      expect(store.pendingAttachment()?.name).toBe('photo.png');
+      expect(store.retryableSendError()).toBe(shell.t('errorAiTemporarilyUnavailable'));
+      expect(shell.errorMessage()).toBeNull();
+
+      store.dismissRetryableSendError();
+      expect(store.retryableSendError()).toBeNull();
+
+      // Re-trigger and confirm next send start clears retryableSendError automatically.
+      jest
+        .spyOn(fakeBff, 'sendMessage')
+        .mockRejectedValueOnce(new LoungeClientApiError(503, 'Still busy'));
+      await store.sendMessage('keep me safe', jest.fn());
+      expect(store.retryableSendError()).toBe(shell.t('errorAiTemporarilyUnavailable'));
+
+      jest.spyOn(fakeBff, 'sendMessage').mockResolvedValueOnce({
+        session: createSyntheticSession({ messageCount: 3 }),
+        userMessage: createSyntheticMessage({ id: 'u_ok', role: 'USER', content: 'keep me safe' }),
+        assistantMessage: createSyntheticMessage({ id: 'a_ok', role: 'ASSISTANT', content: 'Back!' }),
+        remainingChatTurns: 39,
+      });
+      await store.sendMessage('keep me safe', jest.fn());
+      expect(store.retryableSendError()).toBeNull();
+    } finally {
+      URL.createObjectURL = origCreate;
+      URL.revokeObjectURL = origRevoke;
+    }
   });
 });

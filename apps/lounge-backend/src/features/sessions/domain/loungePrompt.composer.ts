@@ -245,8 +245,23 @@ export async function composeLoungeDialoguePrompt(params: {
         }
       : null;
 
+  const isFirstTurn = input.session.messageCount === 0;
+  const firstTurnWelcomeSection: PromptSection | null = isFirstTurn
+    ? {
+        header:
+          langForPrompt === 'en'
+            ? '[First-Turn Welcome Context]'
+            : '【初回ターン歓迎コンテキスト】',
+        body:
+          langForPrompt === 'en'
+            ? "This is the user's very first message inside the Private Lounge. Welcome them warmly to this private 1-on-1 space. You may reference shared Public X memory naturally when relevant, and never scold or tease them for being away or not messaging earlier."
+            : 'これはユーザーがプライベートラウンジで最初に送るメッセージです。この特別な1対1の空間へ温かく迎え入れてください。公開Xの記憶がある場合は自然な流れで触れて構いませんが、これまでの空白期間や「放置」を責めたりからかったりしないでください。',
+      }
+    : null;
+
   const additionalSections: PromptSection[] = [
     ...(recentPublicPostsSection ? [recentPublicPostsSection] : []),
+    ...(firstTurnWelcomeSection ? [firstTurnWelcomeSection] : []),
     buildLoungeConversationalDynamicsSection(persona, langForPrompt),
   ];
 
@@ -288,7 +303,7 @@ export async function composeLoungeDialoguePrompt(params: {
         ...(resolvedDisplayName ? { name: resolvedDisplayName } : {}),
         ...(resolvedUsername ? { username: resolvedUsername } : {}),
         coreProfile: input.privateMemory.coreProfile,
-        ...(overlay.effectiveLastReplyDate
+        ...(!isFirstTurn && overlay.effectiveLastReplyDate
           ? { lastReplyDate: overlay.effectiveLastReplyDate }
           : {}),
         ...(input.privateMemory.lastDreamedAt

@@ -52,7 +52,7 @@ jest.mock('firebase/auth', () => ({
   signOut: () => mockSignOut(),
 }));
 
-import { LoungeAuthService } from './lounge-auth.service';
+import { LoungeAuthService, resolveDefaultAuthMode } from './lounge-auth.service';
 import * as trustedOriginUtils from '../utils/trusted-origin.utils';
 
 describe('LoungeAuthService', () => {
@@ -306,6 +306,28 @@ describe('LoungeAuthService', () => {
       expect(window.localStorage.getItem('lounge_has_firebase_session')).toBe('1');
     } finally {
       loopbackSpy.mockRestore();
+    }
+  });
+
+  it('resolves default authMode as SIGNUP for first-visit/throwing localStorage and LOGIN for returning browsers', () => {
+    const svc = new LoungeAuthService();
+    window.localStorage.clear();
+    expect(resolveDefaultAuthMode()).toBe('SIGNUP');
+    expect(svc.getDefaultAuthMode()).toBe('SIGNUP');
+
+    window.localStorage.setItem('lounge_has_firebase_session', '1');
+    expect(resolveDefaultAuthMode()).toBe('LOGIN');
+
+    window.localStorage.setItem('lounge_has_firebase_session', '0');
+    expect(resolveDefaultAuthMode()).toBe('LOGIN');
+
+    const getItemSpy = jest.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new DOMException('Blocked', 'SecurityError');
+    });
+    try {
+      expect(resolveDefaultAuthMode()).toBe('SIGNUP');
+    } finally {
+      getItemSpy.mockRestore();
     }
   });
 });
