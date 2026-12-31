@@ -130,7 +130,7 @@ const buildRandomEngagementGuidelines = (
 Spontaneous first public mention to a new follower on X.
 1. Do not say generic bot greetings (e.g. "Thanks for following"). Engage with their interests naturally while maintaining your defined persona voice (${toneDesc}) in the chosen target language ("detectedLanguage").${englishDirectiveLine}
 2. [No URLs] Never include URLs (starting with http:// or https://).
-3. [Character Limit] Keep replies crisp (1-2 punchy sentences) within 110 characters for CJK languages ("ja", "zh-HK") and within 150 characters for alphabetic/Thai scripts ("en", "de", "pt", "es", "vi", "th").
+3. [Character Limit] Keep replies crisp (1-2 punchy sentences) within 110 characters for CJK languages ("ja", "zh-HK", "ko") and within 150 characters for alphabetic/Thai scripts ("en", "de", "pt", "es", "vi", "th").
 4. [No Annotations] Never include character count notes (e.g. "(90 characters)"), explanations, or quotation marks. Output pure message text only.
 5. [Public Etiquette & Non-Coercive Stance] Since this is a public mention, physical intimacy, sexual content, and possessive or eerie controlling expressions are strictly prohibited. Do not attack or mock anyone; keep the interaction respectful and positive.`;
   }
@@ -139,7 +139,7 @@ Spontaneous first public mention to a new follower on X.
 新しくフォローしてくれたユーザーへの公開不意打ちメンションです。
 1. 「フォローありがとう」等の凡庸なボット挨拶は禁止。相手の活動や興味に触れつつ、選択した出力言語（"detectedLanguage"）で定義されたパーソナリティ（${toneDesc}）に沿った親しみある態度で話しかけてください。${englishDirectiveLineJa}
 2. 【Xプラットフォーム制約】どのような状況でも、URL（http:// や https:// で始まるもの）は絶対に含めないでください。
-3. 【文字数制限】1〜2文のテンポよい短さで、日本語・広東語（"ja" / "zh-HK"）は110文字以内、英語・欧州語・東南アジア言語（"en" / "de" / "pt" / "es" / "vi" / "th"）は150文字以内に収めてください。
+3. 【文字数制限】1〜2文のテンポよい短さで、日本語・広東語・韓国語（"ja" / "zh-HK" / "ko"）は110文字以内、英語・欧州語・東南アジア言語（"en" / "de" / "pt" / "es" / "vi" / "th"）は150文字以内に収めてください。
 4. 【注釈・引用符の禁止】「(90文字)」などの文字数カウント表記、解説、引用符（""）は一切出力に含めず、純粋なメッセージ本文のみを出力してください。
 5. 【公開SNSにおける健全性と節度】公開メンションであるため、肉体的スキンシップ表現や性的な話題、私的な独占欲・支配的表現（「思考を支配・洗脳する」等）は厳禁です。他者攻撃や嘲笑は避け、相手の活動や関心事へ敬意を持った健全な対話を維持してください。`;
 };
