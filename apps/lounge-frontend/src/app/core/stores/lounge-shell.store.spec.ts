@@ -39,6 +39,8 @@ describe('LoungeShellStore', () => {
       phase2EeaEnabled: true,
       billingEnabled: false,
       newPurchasesPaused: true,
+      dailySignupCapReached: true,
+      signupsPaused: true,
       contactEmail: 'help@example.com',
     });
 
@@ -49,6 +51,8 @@ describe('LoungeShellStore', () => {
     expect(store.phase2EeaEnabled()).toBe(true);
     expect(store.billingEnabled()).toBe(false);
     expect(store.newPurchasesPaused()).toBe(true);
+    expect(store.dailySignupCapReached()).toBe(true);
+    expect(store.signupsPaused()).toBe(true);
     expect(store.contactEmail()).toBe('help@example.com');
     expect(store.personaBranding().brandName).toBe(SYNTHETIC_BRANDING.brandName);
     expect(document.title).toBe(SYNTHETIC_BRANDING.brandName);
@@ -119,6 +123,7 @@ describe('LoungeShellStore', () => {
     ['QUOTA_EXHAUSTED', 'quotaExhaustedBanner'],
     ['COMING_SOON', 'errorBillingComingSoon'],
     ['NEW_PURCHASES_PAUSED', 'errorNewPurchasesPaused'],
+    ['DAILY_SIGNUP_CAP_REACHED', 'errorDailySignupCapReached'],
     ['TRIAL_ALREADY_USED', 'errorTrialAlreadyUsed'],
     ['SUBSCRIPTION_ALREADY_ACTIVE', 'errorSubscriptionAlreadyActive'],
     ['SUBSCRIPTION_ALREADY_CANCELING', 'errorSubscriptionAlreadyCanceling'],

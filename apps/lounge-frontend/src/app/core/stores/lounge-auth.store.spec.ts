@@ -342,4 +342,98 @@ describe('LoungeAuthStore', () => {
       expect.objectContaining({ idToken: 'phase2-jwt', xOAuthCode: 'oauth-p2' }),
     );
   });
+
+  it('disables sign-up when dailySignupCapReached or signupsPaused is true while preserving re-consent', async () => {
+    store.setAuthMode('SIGNUP');
+    store.updateDisclaimerScroll(100, 100, 100);
+    store.setDisclaimerChecked(true);
+    store.setNonEeaEligibilityChecked(true);
+    expect(store.canSubmitSignUp()).toBe(true);
+    expect(store.canSubmitReconsent()).toBe(true);
+
+    shell.dailySignupCapReached.set(true);
+    expect(store.canSubmitSignUp()).toBe(false);
+    expect(store.canSubmitReconsent()).toBe(true);
+
+    await store.submitSignUpWithX('capped-jwt', undefined, async () => undefined);
+    expect(shell.errorMessage()).toBe(shell.t('errorDailySignupCapReached'));
+
+    shell.dismissError();
+    shell.dailySignupCapReached.set(false);
+    shell.signupsPaused.set(true);
+    expect(store.canSubmitSignUp()).toBe(false);
+    expect(store.canSubmitReconsent()).toBe(true);
+
+    await store.submitSignUpWithX('paused-jwt', undefined, async () => undefined);
+    expect(shell.errorMessage()).toBe(shell.t('errorDailySignupCapReached'));
+  });
+
+  it('handles explicit 429 DAILY_SIGNUP_CAP_REACHED by signing out Firebase, marking cap reached, and refreshing runtime config', async () => {
+    store.setAuthMode('SIGNUP');
+    store.updateDisclaimerScroll(100, 100, 100);
+    store.setDisclaimerChecked(true);
+    store.setNonEeaEligibilityChecked(true);
+    const loadConfigSpy = jest.spyOn(shell, 'loadRuntimeConfig').mockResolvedValue(undefined);
+    jest
+      .spyOn(fakeBff, 'signUpWithX')
+      .mockRejectedValueOnce(
+        new LoungeClientApiError(429, 'Daily cap reached', 'DAILY_SIGNUP_CAP_REACHED'),
+      );
+
+    await store.submitSignUpWithX('explicit-jwt', undefined, async () => undefined);
+
+    expect(authServiceStub.signOutFirebase).toHaveBeenCalledTimes(1);
+    expect(shell.dailySignupCapReached()).toBe(true);
+    expect(loadConfigSpy).toHaveBeenCalledTimes(1);
+    expect(shell.errorMessage()).toBe(shell.t('errorDailySignupCapReached'));
+  });
+
+  it('handles OAuth2 callback 429 DAILY_SIGNUP_CAP_REACHED during signUpWithX', async () => {
+    const loadConfigSpy = jest.spyOn(shell, 'loadRuntimeConfig').mockResolvedValue(undefined);
+
+    store.setAuthMode('SIGNUP');
+    store.updateDisclaimerScroll(100, 100, 100);
+    store.setDisclaimerChecked(true);
+    store.setNonEeaEligibilityChecked(true);
+    await store.submitSignUpWithX('', undefined, async () => undefined);
+
+    jest
+      .spyOn(fakeBff, 'signUpWithX')
+      .mockRejectedValueOnce(
+        new LoungeClientApiError(429, 'Daily cap reached', 'DAILY_SIGNUP_CAP_REACHED'),
+      );
+    window.history.replaceState({}, '', '/auth/x/callback?code=x_cap_signup&state=s1');
+    await expect(store.restoreSession()).rejects.toMatchObject({
+      statusCode: 429,
+      code: 'DAILY_SIGNUP_CAP_REACHED',
+    });
+    expect(authServiceStub.signOutFirebase).toHaveBeenCalledTimes(1);
+    expect(store.authMode()).toBe('SIGNUP');
+    expect(shell.dailySignupCapReached()).toBe(true);
+    expect(loadConfigSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('handles OAuth2 callback 429 DAILY_SIGNUP_CAP_REACHED during exchangeXOAuth2Code', async () => {
+    const loadConfigSpy = jest.spyOn(shell, 'loadRuntimeConfig').mockResolvedValue(undefined);
+
+    store.setAuthMode('SIGNUP');
+    store.updateDisclaimerScroll(100, 100, 100);
+    store.setDisclaimerChecked(true);
+    store.setNonEeaEligibilityChecked(true);
+    await store.submitSignUpWithX('', undefined, async () => undefined);
+
+    jest
+      .spyOn(fakeBff, 'exchangeXOAuth2Code')
+      .mockRejectedValueOnce(
+        new LoungeClientApiError(429, 'Daily cap reached', 'DAILY_SIGNUP_CAP_REACHED'),
+      );
+    window.history.replaceState({}, '', '/auth/x/callback?code=x_cap_exchange&state=s1');
+    await expect(store.restoreSession()).rejects.toMatchObject({
+      statusCode: 429,
+      code: 'DAILY_SIGNUP_CAP_REACHED',
+    });
+    expect(store.authMode()).toBe('SIGNUP');
+    expect(shell.dailySignupCapReached()).toBe(true);
+    expect(loadConfigSpy).toHaveBeenCalledTimes(1);
+  });
 });

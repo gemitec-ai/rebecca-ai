@@ -1,5 +1,7 @@
 import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
+import { LOUNGE_COPY_EN } from '../../../core/i18n/dictionaries/en';
+import { LOUNGE_COPY_JA } from '../../../core/i18n/dictionaries/ja';
 import { LoungeFacadeService } from '../../../core/services/lounge-facade.service';
 import {
   InMemoryLoungeBffFake,
@@ -109,6 +111,53 @@ describe('PreCheckoutModalComponent', () => {
     const banner = queryRequired<HTMLElement>(fixture, '#precheckout-error-banner');
     expect(banner.getAttribute('role')).toBe('alert');
     expect(banner.textContent).toContain('Temporary checkout error');
+  });
+
+  it('renders strengthened monthly auto-renewal and no-commitment disclosure for STANDARD_MONTHLY', async () => {
+    await facade.setLanguage('ja');
+    fixture.componentRef.setInput('product', subProduct);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const summaryTextJa = queryRequired<HTMLElement>(fixture, '.precheckout-summary').textContent ?? '';
+    expect(summaryTextJa).toContain(LOUNGE_COPY_JA.preCheckoutTimingMonthly);
+    expect(summaryTextJa).toContain('期間の定めなし');
+    expect(summaryTextJa).toContain('2回目以降も同額');
+    expect(summaryTextJa).toContain(LOUNGE_COPY_JA.preCheckoutCancelMonthly);
+    expect(summaryTextJa).toContain('最低利用期間・解約違約金はなく');
+    expect(summaryTextJa).toContain(LOUNGE_COPY_JA.billingTabSubscription);
+
+    await facade.setLanguage('en');
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const summaryTextEn = queryRequired<HTMLElement>(fixture, '.precheckout-summary').textContent ?? '';
+    expect(summaryTextEn).toContain(LOUNGE_COPY_EN.preCheckoutTimingMonthly);
+    expect(summaryTextEn).toContain('no fixed term');
+    expect(summaryTextEn).toContain('same amount from the 2nd month onward');
+    expect(summaryTextEn).toContain(LOUNGE_COPY_EN.preCheckoutCancelMonthly);
+    expect(summaryTextEn).toContain('No minimum commitment or cancellation fee');
+    expect(summaryTextEn).toContain(LOUNGE_COPY_EN.billingTabSubscription);
+  });
+
+  it('preserves one-time ticket timing and cancellation disclosure copy', async () => {
+    await facade.setLanguage('ja');
+    fixture.componentRef.setInput('product', chargeProduct);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const summaryTextJa = queryRequired<HTMLElement>(fixture, '.precheckout-summary').textContent ?? '';
+    expect(summaryTextJa).toContain(LOUNGE_COPY_JA.preCheckoutTimingOneTime);
+    expect(summaryTextJa).toContain(LOUNGE_COPY_JA.preCheckoutCancelOneTime);
+    expect(summaryTextJa).not.toContain('自動更新請求');
+
+    await facade.setLanguage('en');
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const summaryTextEn = queryRequired<HTMLElement>(fixture, '.precheckout-summary').textContent ?? '';
+    expect(summaryTextEn).toContain(LOUNGE_COPY_EN.preCheckoutTimingOneTime);
+    expect(summaryTextEn).toContain(LOUNGE_COPY_EN.preCheckoutCancelOneTime);
   });
 
   it('handles null product and non-input change events safely', async () => {

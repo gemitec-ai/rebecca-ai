@@ -3,11 +3,13 @@ import path from 'node:path';
 import { getActivePersona } from '@rebecca/persona';
 import {
   CURRENT_LOUNGE_DISCLAIMER_VERSION,
+  LOUNGE_DAILY_SIGNUP_CAP_MAX,
   type LoungeCurrency,
   type LoungeFirebaseWebConfig,
   type LoungeLegalUrlsDto,
   type LoungeProductId,
 } from '@rebecca/types';
+import { DEFAULT_LOUNGE_EDGE_SECRET_HEADER } from '../middleware/loungeEdgeAuth';
 import {
   ALLOWED_TRUSTED_GEO_HEADERS,
   DEFAULT_TRUSTED_GEO_HEADER,
@@ -92,6 +94,81 @@ function parsePositiveIntEnv(
     throw new Error(`Invalid positive integer "${raw}" for ${key}`);
   }
   return maxValue !== undefined ? Math.min(parsed, maxValue) : parsed;
+}
+
+function parseNonNegativeIntEnv(
+  env: NodeJS.ProcessEnv,
+  key: string,
+  defaultValue: number,
+  maxValue?: number,
+): number {
+  const raw = readOptionalEnv(env, key);
+  if (raw === undefined) {
+    return defaultValue;
+  }
+  if (!/^\d+$/.test(raw)) {
+    throw new Error(`Invalid non-negative integer "${raw}" for ${key}`);
+  }
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isSafeInteger(parsed) || parsed < 0) {
+    throw new Error(`Invalid non-negative integer "${raw}" for ${key}`);
+  }
+  if (maxValue !== undefined && parsed > maxValue) {
+    throw new Error(`Invalid value "${raw}" for ${key}; expected integer between 0 and ${maxValue}`);
+  }
+  return parsed;
+}
+
+function parseBoundedIntEnv(
+  env: NodeJS.ProcessEnv,
+  key: string,
+  defaultValue: number,
+  minValue: number,
+  maxValue: number,
+): number {
+  const raw = readOptionalEnv(env, key);
+  if (raw === undefined) {
+    return defaultValue;
+  }
+  if (!/^\d+$/.test(raw)) {
+    throw new Error(`Invalid integer "${raw}" for ${key}; expected integer in [${minValue}, ${maxValue}]`);
+  }
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isSafeInteger(parsed) || parsed < minValue || parsed > maxValue) {
+    throw new Error(`Invalid integer "${raw}" for ${key}; expected integer in [${minValue}, ${maxValue}]`);
+  }
+  return parsed;
+}
+
+const EDGE_SECRET_HEADER_PATTERN = /^[a-z0-9-]{4,64}$/;
+const MIN_EDGE_SECRET_LENGTH = 32;
+
+function parseOptionalEdgeSecretEnv(env: NodeJS.ProcessEnv, key: string): string | undefined {
+  const raw = env[key];
+  if (raw === undefined || raw === '') {
+    return undefined;
+  }
+  if (/\s/.test(raw)) {
+    throw new Error(`${key} must not contain whitespace or control line breaks`);
+  }
+  if (raw.length < MIN_EDGE_SECRET_LENGTH) {
+    throw new Error(`${key} must be at least ${MIN_EDGE_SECRET_LENGTH} characters long`);
+  }
+  return raw;
+}
+
+function parseEdgeSecretHeaderNameEnv(env: NodeJS.ProcessEnv, key: string): string {
+  const raw = readOptionalEnv(env, key);
+  if (raw === undefined) {
+    return DEFAULT_LOUNGE_EDGE_SECRET_HEADER;
+  }
+  const normalized = raw.toLowerCase();
+  if (!EDGE_SECRET_HEADER_PATTERN.test(normalized)) {
+    throw new Error(
+      `Invalid ${key} value "${raw}"; expected 4-64 lowercase letters, digits, or hyphens`,
+    );
+  }
+  return normalized;
 }
 
 const ALLOWED_THINKING_LEVELS: readonly LoungeThinkingLevel[] = [
@@ -344,6 +421,14 @@ export interface LoungeRuntimeEnvironmentConfig {
   readonly phase2EeaEnabled: boolean;
   readonly defaultGeoCountryCode: string;
   readonly trustedGeoHeader: TrustedGeoHeaderName;
+  /** Optional shared origin-authentication secret injected by the reverse proxy / CDN edge. */
+  readonly edgeSharedSecret?: string;
+  /** Optional previous shared edge secret accepted during rotation (ignored when `edgeSharedSecret` is unset). */
+  readonly edgeSharedSecretPrevious?: string;
+  /** Lowercase HTTP header name expected to carry the edge secret (default `x-lounge-edge-secret`). */
+  readonly edgeSecretHeaderName: string;
+  /** Express `trust proxy` hop count (`1..5`, default `1`). */
+  readonly trustProxyHops: number;
   readonly trialHmacKeyring: TrialHmacKeyring;
   readonly stripeSecretKey?: string;
   readonly stripeWebhookSecret?: string;
@@ -653,6 +738,14 @@ export function loadLoungeRuntimeConfig(
   if (botImageBucketName && attachmentBucketName && botImageBucketName === attachmentBucketName) {
     throw new Error('IMAGE_BUCKET_NAME must not match LOUNGE_ATTACHMENT_BUCKET_NAME');
   }
+  const edgeSharedSecret = parseOptionalEdgeSecretEnv(env, 'LOUNGE_EDGE_SHARED_SECRET');
+  const edgeSharedSecretPrevious =
+    edgeSharedSecret !== undefined
+      ? parseOptionalEdgeSecretEnv(env, 'LOUNGE_EDGE_SHARED_SECRET_PREVIOUS')
+      : undefined;
+  const edgeSecretHeaderName = parseEdgeSecretHeaderNameEnv(env, 'LOUNGE_EDGE_SECRET_HEADER');
+  const trustProxyHops = parseBoundedIntEnv(env, 'LOUNGE_TRUST_PROXY_HOPS', 1, 1, 5);
+
   const allowedXUserIds = parseOptionalXUserIdAllowlist(env, 'LOUNGE_ALLOWED_X_USER_IDS');
 
   return {
@@ -686,6 +779,10 @@ export function loadLoungeRuntimeConfig(
     phase2EeaEnabled,
     defaultGeoCountryCode: rawDefaultCountry,
     trustedGeoHeader,
+    ...(edgeSharedSecret !== undefined ? { edgeSharedSecret } : {}),
+    ...(edgeSharedSecretPrevious !== undefined ? { edgeSharedSecretPrevious } : {}),
+    edgeSecretHeaderName,
+    trustProxyHops,
     trialHmacKeyring: loadTrialHmacKeyring(env, isLocalEmulatorMode),
     ...(stripeSecretKey ? { stripeSecretKey } : {}),
     ...(stripeWebhookSecret ? { stripeWebhookSecret } : {}),
@@ -708,7 +805,12 @@ export function loadLoungeRuntimeConfig(
     geminiMaxOutputTokens: parsePositiveIntEnv(env, 'LOUNGE_MAX_OUTPUT_TOKENS', 2048, 4096),
     geminiPaidTierEnabled,
     imageSimilarityThreshold: parseUnitIntervalEnv(env, 'LOUNGE_IMAGE_SIMILARITY_THRESHOLD', 0.4),
-    globalDailySignupCap: parsePositiveIntEnv(env, 'LOUNGE_GLOBAL_DAILY_SIGNUP_CAP', 2000),
+    globalDailySignupCap: parseNonNegativeIntEnv(
+      env,
+      'LOUNGE_GLOBAL_DAILY_SIGNUP_CAP',
+      2000,
+      LOUNGE_DAILY_SIGNUP_CAP_MAX,
+    ),
     globalDailyTurnCap: parsePositiveIntEnv(env, 'LOUNGE_GLOBAL_DAILY_TURN_CAP', 50000),
     ...(attachmentBucketName ? { attachmentBucketName } : {}),
     ...(botImageBucketName ? { botImageBucketName } : {}),

@@ -333,4 +333,7 @@ export interface LoungeLocaleCopy {
   readonly announcementMarkReadError: string;
   readonly announcementCrossLocaleNote: string;
   readonly announcementModalProgressLabel: string;
+  readonly errorDailySignupCapReached: string;
+  readonly signUpCapReachedBanner: string;
+  readonly signUpPausedBtn: string;
 }

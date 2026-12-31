@@ -26,6 +26,9 @@ export function initializeLoungeAdminModule(firestore: Firestore): Router {
     },
   });
 
+  router.get('/settings/signup-cap', controller.getSignupCapSettings.bind(controller));
+  router.patch('/settings/signup-cap', controller.updateSignupCapSettings.bind(controller));
+
   router.get('/users', controller.listUsers.bind(controller));
   router.get('/users/:uid', controller.getUserDetail.bind(controller));
   router.post('/users/:uid/suspend', controller.suspendUser.bind(controller));

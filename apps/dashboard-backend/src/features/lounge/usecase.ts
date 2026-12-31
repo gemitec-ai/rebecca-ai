@@ -6,12 +6,14 @@ import {
   LOUNGE_ANNOUNCEMENT_SOURCE_LOCALES,
   LOUNGE_ANNOUNCEMENT_TARGET_AUDIENCES,
   LOUNGE_ANNOUNCEMENT_TITLE_MAX_LENGTH,
+  LOUNGE_DAILY_SIGNUP_CAP_MAX,
   LOUNGE_SUPPORTED_LANGUAGES,
   LOUNGE_SUSPENSION_REASON_MAX_LENGTH,
   projectEffectiveLoungeQuota,
   toPublicLoungeCreditLot,
   type LoungeAdminAnnouncementItemDto,
   type LoungeAdminAnnouncementListResponseDto,
+  type LoungeAdminSignupCapSettingsDto,
   type LoungeAdminSuspendRequestDto,
   type LoungeAdminUnsuspendRequestDto,
   type LoungeAdminUserDetailDto,
@@ -36,6 +38,7 @@ import {
   suspendLoungeUserViaService,
   unsuspendLoungeUserViaService,
 } from '../../core/loungeServiceClient';
+import { logger } from '../../utils/logger';
 import {
   AnnouncementTranslationError,
   GeminiLoungeAnnouncementTranslator,
@@ -136,6 +139,66 @@ export class LoungeAdminUseCase {
     private readonly repository: LoungeAdminRepository,
     private readonly translator: LoungeAnnouncementTranslator = new GeminiLoungeAnnouncementTranslator(),
   ) {}
+
+  /**
+   * Reads the persistent global daily sign-up cap override and today's UTC sign-up counter.
+   */
+  public async getSignupCapSettings(): Promise<LoungeAdminSignupCapSettingsDto> {
+    const dateUtc = new Date().toISOString().slice(0, 10);
+    const { settings, todaySignupCount } = await this.repository.getSignupCapSettings(dateUtc);
+    return {
+      overrideCap: settings ? settings.globalDailySignupCap : null,
+      todaySignupCount,
+      dateUtc,
+      updatedAt: settings ? settings.updatedAt : null,
+      updatedBy: settings ? settings.updatedBy : null,
+    };
+  }
+
+  /**
+   * Validates and persists the global daily new sign-up cap override in Firestore.
+   * Accepts `null` (reset to env default) or a safe integer in `[0, LOUNGE_DAILY_SIGNUP_CAP_MAX]`.
+   *
+   * @throws LoungeAdminHttpError with HTTP `400` if `globalDailySignupCap` is missing or invalid.
+   */
+  public async updateSignupCapSettings(
+    adminUid: string,
+    rawBody: Record<string, unknown>,
+  ): Promise<LoungeAdminSignupCapSettingsDto> {
+    if (!Object.prototype.hasOwnProperty.call(rawBody, 'globalDailySignupCap')) {
+      throw new LoungeAdminHttpError(400, 'Field "globalDailySignupCap" is required');
+    }
+    const rawCap = rawBody['globalDailySignupCap'];
+    if (
+      rawCap !== null &&
+      (typeof rawCap !== 'number' ||
+        !Number.isSafeInteger(rawCap) ||
+        rawCap < 0 ||
+        rawCap > LOUNGE_DAILY_SIGNUP_CAP_MAX)
+    ) {
+      throw new LoungeAdminHttpError(
+        400,
+        `Field "globalDailySignupCap" must be null or an integer between 0 and ${LOUNGE_DAILY_SIGNUP_CAP_MAX}`,
+      );
+    }
+
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const dateUtc = nowIso.slice(0, 10);
+    const saved = await this.repository.updateSignupCapSettings(rawCap, adminUid, nowIso);
+    logger.info('[LoungeAdminUseCase] Updated global daily sign-up cap override', {
+      adminUid,
+      globalDailySignupCap: rawCap,
+    });
+    const { todaySignupCount } = await this.repository.getSignupCapSettings(dateUtc);
+    return {
+      overrideCap: saved.globalDailySignupCap,
+      todaySignupCount,
+      dateUtc,
+      updatedAt: saved.updatedAt,
+      updatedBy: saved.updatedBy,
+    };
+  }
 
   /** Lists paginated Private Lounge account summaries with 1-RPC subscription join. */
   public async listUsers(params: {

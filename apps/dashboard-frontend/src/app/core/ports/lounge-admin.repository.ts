@@ -2,6 +2,7 @@ import { InjectionToken } from '@angular/core';
 import type {
   LoungeAdminAnnouncementItemDto,
   LoungeAdminAnnouncementListResponseDto,
+  LoungeAdminSignupCapSettingsDto,
   LoungeAdminSuspendRequestDto,
   LoungeAdminUnsuspendRequestDto,
   LoungeAdminUserDetailDto,
@@ -12,6 +13,7 @@ import type {
   LoungeTranslateAnnouncementRequestDto,
   LoungeTranslateAnnouncementResponseDto,
   LoungeUpdateAnnouncementRequestDto,
+  UpdateLoungeAdminSignupCapRequestDto,
 } from '@rebecca/types';
 
 /** Transport-agnostic error categories returned by `LoungeAdminRepository` adapters. */
@@ -47,6 +49,12 @@ export interface LoungeAdminUserQuery {
  * Private Lounge account management (#611) and announcements (#612).
  */
 export interface LoungeAdminRepository {
+  /** Reads persistent global daily sign-up cap override and today's UTC sign-up count. */
+  getSignupCapSettings(): Promise<LoungeAdminSignupCapSettingsDto>;
+  /** Updates the persistent global daily sign-up cap override (`null` resets to env default). */
+  updateSignupCapSettings(
+    payload: UpdateLoungeAdminSignupCapRequestDto,
+  ): Promise<LoungeAdminSignupCapSettingsDto>;
   /** Lists paginated privacy-minimized Private Lounge user summaries. */
   listUsers(query: LoungeAdminUserQuery): Promise<LoungeAdminUserListResponseDto>;
   /** Loads detailed account state, sanitized credit lots, and suspension audit metadata. */

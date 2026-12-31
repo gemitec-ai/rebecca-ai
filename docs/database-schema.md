@@ -246,6 +246,10 @@ All collections are mapped to constants in `COLLECTIONS` (`packages/db/src/schem
 | `COLLECTIONS.LOUNGE_QUOTA_LEDGER` | `/lounge_quota_ledger` | Operational hybrid quota mutation & refund audit ledger | 180 days (`expireAt`) |
 | `COLLECTIONS.LOUNGE_TRIAL_GRANTS` | `/lounge_trial_grants` | Non-PII HMAC anti-fraud welcome/trial eligibility registry | `retainUntil` (3y policy) |
 | `COLLECTIONS.LOUNGE_ATTACHMENTS` | `/lounge_attachments` | Isolated Private Lounge user-uploaded WebP thumbnail ownership metadata | 180 days (`expireAt`) |
+| `COLLECTIONS.LOUNGE_SYSTEM_COUNTERS` | `/lounge_system_counters` | Distributed UTC daily counters (e.g. `daily_signups_YYYY-MM-DD`) | 30 days (`expireAt`) |
+| `COLLECTIONS.LOUNGE_RUNTIME_SETTINGS` | `/lounge_runtime_settings` | Persistent runtime overrides singleton (`global`, e.g. daily sign-up cap) | None |
+| `COLLECTIONS.LOUNGE_ANNOUNCEMENTS` | `/lounge_announcements` | Admin-authored localized Private Lounge announcements | None |
+| `COLLECTIONS.LOUNGE_ANNOUNCEMENT_READS` | `/lounge_announcement_reads` | Per-user Private Lounge announcement read receipts | None |
 
 ---
 
@@ -615,7 +619,7 @@ Synthesized by `@rebecca/memory` (`DreamingConsolidationEngine`) and orchestrate
 
 ### 4.18 Isolated Private Lounge Collections (`lounge_*`)
 
-The **Rebecca Private Lounge** enforces a strict **1 X account = 1 Private Lounge account = 1 continuous conversation session** architecture inside twelve dedicated collections completely isolated from the Public X Bot (`users`, `conversation_logs`, `rag_memories`, `processed_events`, `system/persona`, `timeline_history`) and Admin Dashboard (`admin_users`), guarded in application repositories via `createUserScopedLoungeDb(collections, uid)` and `assertLoungeRecordOwnedByUid`:
+The **Rebecca Private Lounge** enforces a strict **1 X account = 1 Private Lounge account = 1 continuous conversation session** architecture inside 15 dedicated collections completely isolated from the Public X Bot (`users`, `conversation_logs`, `rag_memories`, `processed_events`, `system/persona`, `timeline_history`) and Admin Dashboard (`admin_users`), guarded in application repositories via `createUserScopedLoungeDb(collections, uid)` and `assertLoungeRecordOwnedByUid`:
 
 - **Two-Layer Cognitive Memory Architecture**:
   - *Independent Private Lounge Memory (`lounge_*`)*: Stores per-user Dreaming structured profiles (`lounge_users.coreProfile`), sliding episodic turns (`lounge_users.episodicBuffer`), vectorized episodic semantic memories (`lounge_rag_memories.embedding`), and raw turns (`lounge_messages`) completely separate from Public X.
@@ -838,6 +842,15 @@ Document ID = Scoped UTC counter key (e.g., `daily_signups_YYYY-MM-DD`). Transac
 | `count` | `number` | Non-negative integer count recorded for `dateUtc`. |
 | `updatedAt` | `Timestamp` (ISO 8601) | Timestamp of the most recent transactional increment. |
 | `expireAt` | `Timestamp` (ISO 8601) | 30-day Firestore TTL automatic expiration timestamp. |
+
+#### `lounge_runtime_settings` (`COLLECTIONS.LOUNGE_RUNTIME_SETTINGS`)
+Document ID = `global` (singleton). **Persistent non-TTL collection** storing admin-controlled runtime overrides for Private Lounge so operational toggles propagate across Cloud Run instances without redeployment.
+
+| Field Name | Type | Description |
+| :--- | :--- | :--- |
+| `globalDailySignupCap` | `number \| null` | Daily new sign-up cap override: `null` falls back to `LOUNGE_GLOBAL_DAILY_SIGNUP_CAP` env var, `0` pauses new sign-ups (existing users can still log in), `1..100000` sets an explicit daily cap. |
+| `updatedAt` | `Timestamp` (ISO 8601) | Timestamp of the most recent administrator update. |
+| `updatedBy` | `string` | Firebase Auth UID of the administrator who last updated this singleton. |
 
 ---
 

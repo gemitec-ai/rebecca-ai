@@ -83,7 +83,9 @@ function isValidFirebaseWebConfig(raw: unknown): raw is LoungeFirebaseWebConfig 
     typeof obj['projectId'] === 'string' &&
     obj['projectId'].trim().length > 0 &&
     typeof obj['appId'] === 'string' &&
-    obj['appId'].trim().length > 0
+    obj['appId'].trim().length > 0 &&
+    (obj['tenantId'] === undefined ||
+      (typeof obj['tenantId'] === 'string' && obj['tenantId'].trim().length > 0))
   );
 }
 
@@ -139,6 +141,12 @@ export class HttpLoungeConfigAdapter extends LoungeConfigPort {
         : {}),
       ...(typeof parsed.newPurchasesPaused === 'boolean'
         ? { newPurchasesPaused: parsed.newPurchasesPaused }
+        : {}),
+      ...(typeof parsed.dailySignupCapReached === 'boolean'
+        ? { dailySignupCapReached: parsed.dailySignupCapReached }
+        : {}),
+      ...(typeof parsed.signupsPaused === 'boolean'
+        ? { signupsPaused: parsed.signupsPaused }
         : {}),
       ...(typeof parsed.contactEmail === 'string' || parsed.contactEmail === null
         ? { contactEmail: parsed.contactEmail }

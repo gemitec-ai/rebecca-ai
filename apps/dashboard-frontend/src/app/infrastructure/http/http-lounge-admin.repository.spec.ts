@@ -23,6 +23,35 @@ describe('HttpLoungeAdminRepository', () => {
     httpMock.verify();
   });
 
+  it('calls sign-up cap settings GET and PATCH endpoints', async () => {
+    const getP = repo.getSignupCapSettings();
+    const getReq = httpMock.expectOne(`${baseUrl}/settings/signup-cap`);
+    expect(getReq.request.method).toBe('GET');
+    const dto = {
+      overrideCap: null,
+      todaySignupCount: 4,
+      dateUtc: '2026-12-31',
+      updatedAt: null,
+      updatedBy: null,
+    };
+    getReq.flush(dto);
+    expect(await getP).toEqual(dto);
+
+    const patchP = repo.updateSignupCapSettings({ globalDailySignupCap: 0 });
+    const patchReq = httpMock.expectOne(`${baseUrl}/settings/signup-cap`);
+    expect(patchReq.request.method).toBe('PATCH');
+    expect(patchReq.request.body).toEqual({ globalDailySignupCap: 0 });
+    const updatedDto = {
+      overrideCap: 0,
+      todaySignupCount: 4,
+      dateUtc: '2026-12-31',
+      updatedAt: '2026-12-31T10:00:00.000Z',
+      updatedBy: 'admin_1',
+    };
+    patchReq.flush(updatedDto);
+    expect(await patchP).toEqual(updatedDto);
+  });
+
   it('calls account list, detail, suspend, and unsuspend endpoints with encoded params', async () => {
     const listPromise = repo.listUsers({
       page: 2,

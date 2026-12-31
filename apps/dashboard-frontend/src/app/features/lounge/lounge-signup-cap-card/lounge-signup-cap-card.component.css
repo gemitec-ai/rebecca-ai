@@ -1,0 +1,219 @@
+.signup-cap-card {
+  gap: 0.9rem;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.cap-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.cap-title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+  flex: 1 1 260px;
+}
+
+.cap-title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.cap-icon {
+  font-size: 20px;
+  color: var(--color-primary);
+  flex-shrink: 0;
+}
+
+.cap-icon-paused {
+  color: var(--danger);
+}
+
+.cap-description {
+  margin: 0;
+  line-height: 1.45;
+  word-break: auto-phrase;
+  text-wrap: pretty;
+}
+
+.cap-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.28rem 0.75rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+  background: rgba(148, 163, 184, 0.16);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  color: var(--text-main);
+}
+
+.cap-status-badge .material-icons {
+  font-size: 16px;
+}
+
+.cap-status-badge[data-cap-mode='override'] {
+  background: rgba(168, 85, 247, 0.2);
+  border-color: rgba(192, 132, 252, 0.45);
+  color: var(--text-main);
+}
+
+.cap-status-badge[data-cap-mode='paused'] {
+  background: rgba(239, 68, 68, 0.18);
+  border-color: rgba(248, 113, 113, 0.45);
+  color: var(--danger);
+}
+
+.cap-state-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  min-height: 64px;
+  color: var(--text-muted);
+}
+
+.cap-state-box.error {
+  color: var(--danger);
+}
+
+.cap-metrics-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.cap-metric-pill {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.45rem;
+  padding: 0.45rem 0.85rem;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border-color);
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.metric-label {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.metric-value {
+  font-size: 1.05rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-main);
+}
+
+.metric-date {
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.cap-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.85rem;
+  font-size: 0.8rem;
+  min-width: 0;
+}
+
+.cap-updated-by {
+  overflow-wrap: anywhere;
+}
+
+.cap-controls-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.cap-input-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.cap-input-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.cap-number-input {
+  flex: 1 1 140px;
+  min-width: 0;
+  max-width: 220px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cap-number-input.invalid {
+  border-color: var(--danger);
+}
+
+.cap-hint {
+  font-size: 0.78rem;
+  line-height: 1.45;
+  word-break: auto-phrase;
+  text-wrap: pretty;
+}
+
+.cap-validation-error {
+  font-size: 0.78rem;
+  color: var(--danger);
+  line-height: 1.35;
+}
+
+.cap-quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.modal-card .notice-banner {
+  word-break: auto-phrase;
+  text-wrap: pretty;
+}
+
+@media (max-width: 560px) {
+  .signup-cap-card {
+    gap: 0.7rem;
+  }
+
+  .cap-controls-row,
+  .cap-quick-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .cap-number-input {
+    max-width: none;
+  }
+
+  .cap-quick-actions .btn-danger,
+  .cap-quick-actions .btn-secondary {
+    width: 100%;
+  }
+}

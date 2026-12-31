@@ -170,7 +170,7 @@
       id="btn-submit-reconsent"
       type="button"
       class="reconsent-agree-btn"
-      [disabled]="!facade.canSubmitSignUp()"
+      [disabled]="!facade.canSubmitReconsent()"
       (click)="facade.submitDisclaimerReconsent()"
     >
       @if (facade.isLoading()) {

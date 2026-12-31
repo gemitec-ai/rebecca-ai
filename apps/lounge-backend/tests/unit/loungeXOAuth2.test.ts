@@ -84,10 +84,19 @@ function buildExchangeApp() {
       avatarUrl: 'https://pbs.twimg.com/profile_images/avatar.png',
     })),
   };
+  const authRepoStub = {
+    findUserByUid: jest.fn(async () => null),
+    getEffectiveDailySignupStatus: jest.fn(async () => ({
+      effectiveCap: 2000,
+      todaySignupCount: 0,
+      signupsPaused: false,
+      dailySignupCapReached: false,
+    })),
+  } as unknown as ILoungeAuthRepository;
   const deps: LoungeAppDependencies = {
     authVerifier: authVerifierStub,
     authUseCase: new LoungeAuthUseCase(
-      {} as ILoungeAuthRepository,
+      authRepoStub,
       authVerifierStub,
       'v1.45.2',
       1,

@@ -1,0 +1,214 @@
+<section class="glass-panel section-card signup-cap-card" aria-labelledby="signup-cap-heading">
+  <div class="cap-header">
+    <div class="cap-title-group">
+      <div class="cap-title-row">
+        <span
+          class="material-icons cap-icon"
+          [class.cap-icon-paused]="capMode() === 'paused'"
+          aria-hidden="true"
+        >
+          {{
+            capMode() === 'paused'
+              ? 'pause_circle'
+              : capMode() === 'override'
+                ? 'tune'
+                : 'group_add'
+          }}
+        </span>
+        <h2 id="signup-cap-heading" class="section-title">
+          {{ 'lounge.signup_cap_title' | translate }}
+        </h2>
+      </div>
+      <p class="muted cap-description">
+        {{ 'lounge.signup_cap_description' | translate }}
+      </p>
+    </div>
+
+    @if (settings(); as current) {
+      <span
+        id="lounge-signup-cap-badge"
+        class="cap-status-badge"
+        [attr.data-cap-mode]="capMode()"
+      >
+        <span class="material-icons" aria-hidden="true">
+          {{
+            capMode() === 'paused'
+              ? 'pause_circle'
+              : capMode() === 'override'
+                ? 'tune'
+                : 'settings_backup_restore'
+          }}
+        </span>
+        <span>{{ statusBadgeLabel() }}</span>
+      </span>
+    }
+  </div>
+
+  @if (isLoading()) {
+    <div class="cap-state-box" role="status">
+      <span class="material-icons spin-icon">autorenew</span>
+    </div>
+  } @else if (hasError()) {
+    <div class="cap-state-box error" role="alert">
+      <span>{{ 'lounge.signup_cap_load_error' | translate }}</span>
+      <button
+        id="btn-retry-signup-cap"
+        type="button"
+        class="btn-secondary small"
+        (click)="loadSettings()"
+      >
+        <span class="material-icons" aria-hidden="true">refresh</span>
+        <span>{{ 'lounge.signup_cap_btn_retry' | translate }}</span>
+      </button>
+    </div>
+  } @else if (settings(); as current) {
+    <div class="cap-metrics-row">
+      <div class="cap-metric-pill">
+        <span class="metric-label">{{ 'lounge.signup_cap_today_label' | translate }}</span>
+        <strong id="lounge-signup-cap-today-count" class="metric-value">
+          {{ current.todaySignupCount }}
+        </strong>
+        <span class="metric-date muted">{{ current.dateUtc }}</span>
+      </div>
+
+      @if (current.overrideCap !== null && (current.updatedAt !== null || current.updatedBy !== null)) {
+        <div class="cap-meta muted">
+          @if (current.updatedAt !== null) {
+            <span [attr.title]="current.updatedAt">
+              {{ 'lounge.signup_cap_updated_at' | translate }}:
+              {{ current.updatedAt | tzDate:'—':'short':selectedTz() }}
+            </span>
+          }
+          @if (current.updatedBy !== null) {
+            <span class="cap-updated-by">
+              {{ 'lounge.signup_cap_updated_by' | translate }}: {{ current.updatedBy }}
+            </span>
+          }
+        </div>
+      }
+    </div>
+
+    <div class="cap-controls-row">
+      <div class="cap-input-group">
+        <label for="lounge-signup-cap-input" class="field-label">
+          {{ 'lounge.signup_cap_input_label' | translate }}
+        </label>
+        <div class="cap-input-inline">
+          <input
+            id="lounge-signup-cap-input"
+            type="number"
+            inputmode="numeric"
+            min="0"
+            [attr.max]="maxCap"
+            step="1"
+            class="text-input cap-number-input"
+            [class.invalid]="validationError()"
+            [attr.aria-invalid]="validationError()"
+            [attr.aria-describedby]="validationError() ? 'signup-cap-validation-msg' : 'signup-cap-hint-msg'"
+            [placeholder]="'lounge.signup_cap_input_placeholder' | translate"
+            [disabled]="isSaving()"
+            [ngModel]="capInput()"
+            (ngModelChange)="onCapInputChange($event)"
+          />
+          <button
+            id="btn-save-signup-cap"
+            type="button"
+            class="btn-primary"
+            [disabled]="isSaving()"
+            (click)="saveCap()"
+          >
+            @if (isSaving()) {
+              <span class="material-icons spin-icon" aria-hidden="true">autorenew</span>
+            }
+            <span>{{ 'lounge.signup_cap_btn_save' | translate }}</span>
+          </button>
+        </div>
+        @if (validationError()) {
+          <span id="signup-cap-validation-msg" class="cap-validation-error" role="alert">
+            {{ 'lounge.signup_cap_validation_error' | translate }}
+          </span>
+        } @else {
+          <span id="signup-cap-hint-msg" class="muted cap-hint">
+            {{ 'lounge.signup_cap_input_hint' | translate }}
+          </span>
+        }
+      </div>
+
+      <div class="cap-quick-actions">
+        <button
+          id="btn-open-pause-signup-modal"
+          type="button"
+          class="btn-danger"
+          [disabled]="isSaving() || capMode() === 'paused'"
+          (click)="openPauseModal()"
+        >
+          @if (isSaving()) {
+            <span class="material-icons spin-icon" aria-hidden="true">autorenew</span>
+          } @else {
+            <span class="material-icons" aria-hidden="true">pause_circle</span>
+          }
+          <span>{{ 'lounge.signup_cap_btn_pause' | translate }}</span>
+        </button>
+
+        <button
+          id="btn-reset-signup-cap"
+          type="button"
+          class="btn-secondary"
+          [disabled]="isResetDisabled()"
+          (click)="resetToDefault()"
+        >
+          @if (isSaving()) {
+            <span class="material-icons spin-icon" aria-hidden="true">autorenew</span>
+          } @else {
+            <span class="material-icons" aria-hidden="true">restart_alt</span>
+          }
+          <span>{{ 'lounge.signup_cap_btn_reset' | translate }}</span>
+        </button>
+      </div>
+    </div>
+  }
+</section>
+
+@if (isPauseModalOpen()) {
+  <div class="modal-backdrop" (click)="closePauseModal()">
+    <div
+      class="modal-card glass-panel"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="pause-signup-modal-heading"
+      (click)="$event.stopPropagation()"
+    >
+      <h2 id="pause-signup-modal-heading">
+        {{ 'lounge.signup_cap_pause_modal_title' | translate }}
+      </h2>
+      <div class="notice-banner warning">
+        <span class="material-icons" aria-hidden="true">warning_amber</span>
+        <span>{{ 'lounge.signup_cap_pause_modal_body' | translate }}</span>
+      </div>
+      <div class="modal-actions">
+        <button
+          id="btn-cancel-pause-signup"
+          type="button"
+          class="btn-secondary"
+          autofocus
+          [disabled]="isSaving()"
+          (click)="closePauseModal()"
+        >
+          {{ 'lounge.btn_cancel' | translate }}
+        </button>
+        <button
+          id="btn-confirm-pause-signup"
+          type="button"
+          class="btn-danger"
+          [disabled]="isSaving()"
+          (click)="confirmPause()"
+        >
+          @if (isSaving()) {
+            <span class="material-icons spin-icon" aria-hidden="true">autorenew</span>
+          }
+          <span>{{ 'lounge.signup_cap_pause_modal_confirm' | translate }}</span>
+        </button>
+      </div>
+    </div>
+  </div>
+}

@@ -136,6 +136,10 @@ export interface LoungeAppDependencies {
   readonly legalUrls?: LoungeLegalUrlsDto;
   readonly defaultGeoCountryCode: string;
   readonly trustedGeoHeader: TrustedGeoHeaderName;
+  readonly edgeSharedSecret?: string;
+  readonly edgeSharedSecretPrevious?: string;
+  readonly edgeSecretHeaderName?: string;
+  readonly trustProxyHops?: number;
   readonly firebaseWebConfig?: LoungeFirebaseWebConfig;
   readonly xOAuth2ClientId?: string;
   readonly xOAuth2AuthorizeEndpoint?: string;
@@ -154,7 +158,7 @@ export interface LoungeAppDependencies {
 }
 
 /**
- * Instantiates full production/emulator dependencies backed by Firestore (`12 lounge_* collections`),
+ * Instantiates full production/emulator dependencies backed by Firestore (`15 lounge_* collections`),
  * Firebase Auth, Gemini Flash-Lite + Gemini 3 `search_web`, Stripe SDK `^23.2.0` (test-key enforced outside prod),
  * and `@rebecca/memory` Nightly Batch Dreaming.
  */
@@ -421,6 +425,12 @@ export function createProductionLoungeDependencies(
     legalUrls: config.legalUrls,
     defaultGeoCountryCode: config.defaultGeoCountryCode,
     trustedGeoHeader: config.trustedGeoHeader,
+    ...(config.edgeSharedSecret !== undefined ? { edgeSharedSecret: config.edgeSharedSecret } : {}),
+    ...(config.edgeSharedSecretPrevious !== undefined
+      ? { edgeSharedSecretPrevious: config.edgeSharedSecretPrevious }
+      : {}),
+    edgeSecretHeaderName: config.edgeSecretHeaderName,
+    trustProxyHops: config.trustProxyHops,
     firebaseWebConfig: config.firebaseWebConfig,
     ...(effectiveXOAuth2ClientId ? { xOAuth2ClientId: effectiveXOAuth2ClientId } : {}),
     ...(xOAuth2AuthorizeEndpoint ? { xOAuth2AuthorizeEndpoint } : {}),
