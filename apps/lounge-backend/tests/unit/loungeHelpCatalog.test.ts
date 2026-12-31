@@ -116,7 +116,7 @@ describe('loungeHelpCatalog & pure gemini-embedding-001 retrieval', () => {
       const tokens = resolveLoungePersonaPlaceholders(
         persona,
         portalConfig,
-        'https://portal.example.com/',
+        '  https://portal.example.com/  ',
       );
       expect(tokens.PORTAL_ORIGIN).toBe('https://portal.example.com');
       expect(tokens.CHARACTER_ENGLISH_NAME).toBe(persona.metadata.englishName);
@@ -175,7 +175,7 @@ describe('loungeHelpCatalog & pure gemini-embedding-001 retrieval', () => {
       ).toThrow('missing socialHandle');
 
       expect(() =>
-        resolveLoungePersonaPlaceholders(customPersona, customPortalConfig, '///'),
+        resolveLoungePersonaPlaceholders(customPersona, customPortalConfig, '   ///   '),
       ).toThrow('missing lounge.portalOrigin');
 
       expect(() =>
@@ -197,6 +197,15 @@ describe('loungeHelpCatalog & pure gemini-embedding-001 retrieval', () => {
       expect(() =>
         interpolatePersonaPlaceholders('Hello {{UNKNOWN_TOKEN}}', tokens),
       ).toThrow('Unknown persona placeholder "{{UNKNOWN_TOKEN}}"');
+      expect(() =>
+        interpolatePersonaPlaceholders('Hello {{lowercase}}', tokens),
+      ).toThrow('Unknown persona placeholder "{{lowercase}}"');
+      expect(() =>
+        interpolatePersonaPlaceholders('Hello {{TOKEN-1}}', tokens),
+      ).toThrow('Unknown persona placeholder "{{TOKEN-1}}"');
+      expect(() =>
+        interpolatePersonaPlaceholders('Hello {{ CHARACTER_NAME }}', tokens),
+      ).toThrow('Unknown persona placeholder "{{ CHARACTER_NAME }}"');
     });
   });
 
@@ -224,6 +233,11 @@ describe('loungeHelpCatalog & pure gemini-embedding-001 retrieval', () => {
           { id: 'bad', category: 'quota', authoritativePath: '//evil.example.com', title: 'T', summary: 'S' },
         ]),
       ).toThrow('must start with a single "/"');
+      expect(() =>
+        parseRawLoungeFaqEntries([
+          { id: 'bad', category: 'quota', authoritativePath: '/\\evil.example.com', title: 'T', summary: 'S' },
+        ]),
+      ).toThrow('contain no backslashes');
 
       const unnormalized = makeUnitBasis(0);
       unnormalized[0] = 2;
@@ -358,6 +372,30 @@ describe('loungeHelpCatalog & pure gemini-embedding-001 retrieval', () => {
           { entries: customEntries, vectorsById: customVectors },
         ),
       ).toThrow('zero-norm');
+
+      const wrongLengthOverride = new Map<string, readonly number[]>([
+        ['q1', [1, 0, 0]],
+        ['g1', makeUnitBasis(1)],
+      ]);
+      expect(() =>
+        rankLoungeHelpEntriesByVector(makeUnitBasis(0), 'all', {
+          entries: customEntries,
+          vectorsById: wrongLengthOverride,
+        }),
+      ).toThrow(`Precomputed FAQ vector for entry "q1" must have length ${FAQ_EMBEDDING_DIMENSIONS}`);
+
+      const unnormalizedStored = makeUnitBasis(0);
+      unnormalizedStored[0] = 2;
+      const unnormalizedOverride = new Map<string, readonly number[]>([
+        ['q1', unnormalizedStored],
+        ['g1', makeUnitBasis(1)],
+      ]);
+      expect(() =>
+        rankLoungeHelpEntriesByVector(makeUnitBasis(0), 'all', {
+          entries: customEntries,
+          vectorsById: unnormalizedOverride,
+        }),
+      ).toThrow('Precomputed FAQ vector for entry "q1" is not L2-normalized');
     });
   });
 

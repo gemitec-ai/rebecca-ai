@@ -40,7 +40,7 @@ const VALID_ENTRY_CATEGORIES: ReadonlySet<string> = new Set(
   LOUNGE_HELP_CATEGORIES.filter((cat) => cat !== 'all'),
 );
 
-const PLACEHOLDER_TOKEN_PATTERN = /\{\{([A-Z_]+)\}\}/g;
+const PLACEHOLDER_TOKEN_PATTERN = /\{\{([^{}]*)\}\}/g;
 
 const PLACEHOLDER_KEYS: ReadonlySet<string> = new Set<keyof LoungePersonaPlaceholderValues>([
   'CHARACTER_ENGLISH_NAME',
@@ -154,10 +154,11 @@ export function parseRawLoungeFaqEntries(raw: unknown): readonly RawLoungeFaqEnt
     if (
       !isNonEmptyString(authoritativePath) ||
       !authoritativePath.startsWith('/') ||
-      authoritativePath.startsWith('//')
+      authoritativePath.startsWith('//') ||
+      authoritativePath.includes('\\')
     ) {
       throw new Error(
-        `loungeFaqEntries.json entry "${id}".authoritativePath must start with a single "/"`,
+        `loungeFaqEntries.json entry "${id}".authoritativePath must start with a single "/" and contain no backslashes`,
       );
     }
     if (!isNonEmptyString(title) || !isNonEmptyString(summary)) {
@@ -186,10 +187,9 @@ export function resolveLoungePersonaPlaceholders(
   portalConfig: PortalBrandConfig,
   portalOriginOverride?: string,
 ): LoungePersonaPlaceholderValues {
-  const portalOrigin = (portalOriginOverride ?? persona.metadata.lounge.portalOrigin).replace(
-    /\/+$/,
-    '',
-  );
+  const portalOrigin = (portalOriginOverride ?? persona.metadata.lounge.portalOrigin)
+    .trim()
+    .replace(/\/+$/, '');
   if (!portalOrigin) {
     throw new Error(`Persona "${persona.metadata.id}" is missing lounge.portalOrigin`);
   }
