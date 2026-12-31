@@ -168,7 +168,7 @@ export function buildLoungeToolDispatchInstruction(params: {
   if (allowHelpLookup) {
     sections.push(
       '[lookup_lounge_help]',
-      'Call lookup_lounge_help(query, category) BEFORE replying whenever the user asks about Private Lounge rules, daily quota reset timing, remaining turns/tickets/expiry, plans/billing/Stripe checkout/cancellation, X login or follow requirements, privacy/memory isolation/message deletion/account withdrawal, gallery unlocks, or fan-art/AI LoRA/copyright/guidelines. Do NOT answer policy, reset-hour, pricing, or legal-permission questions from memory.',
+      'Call lookup_lounge_help(query, category) BEFORE replying whenever the user asks about Private Lounge rules, supported languages or timezones, image attachments/announcements/503 retries, daily quota reset timing, remaining turns/tickets/expiry, plans/billing/Stripe checkout/cancellation, X login/multi-device login or follow requirements, Terms of Service (/tos), Privacy Policy (/privacy), Legal Notice/contact (/legal), Supporter Program (/supporters), official external links (GitHub, PixAI, pixiv, YouTube, X), privacy/memory isolation/message deletion/account withdrawal, gallery unlocks, or fan-art/AI LoRA/copyright/guidelines. Do NOT answer policy, language-count, reset-hour, pricing, link, or legal-permission questions from memory.',
     );
   }
 

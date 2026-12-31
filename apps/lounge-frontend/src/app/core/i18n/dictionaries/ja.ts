@@ -33,7 +33,7 @@ export const LOUNGE_COPY_JA: LoungeLocaleCopy = {
   loginCalloutTitle: '登録済みの方のXアカウントサインイン',
   loginCta: '登録済みXアカウントでログイン',
   scrollRequiredError: '免責事項を最後までスクロールして同意・確認チェックを行ってください。',
-  disclaimerVersionLabel: '規約バージョン',
+  appVersionLabel: 'バージョン',
   openMenuAria: 'メニューを開く',
   closeMenuAria: 'メニューを閉じる',
   dismissErrorAria: 'エラーを閉じる',

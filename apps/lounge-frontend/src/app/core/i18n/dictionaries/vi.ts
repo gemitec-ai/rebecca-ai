@@ -33,7 +33,7 @@ export const LOUNGE_COPY_VI: LoungeLocaleCopy = {
   loginCalloutTitle: 'Đăng nhập dành cho thành viên đã đăng ký',
   loginCta: 'Đăng nhập bằng tài khoản X đã đăng ký',
   scrollRequiredError: 'Vui lòng cuộn hết điều khoản và tích đủ các ô xác nhận bắt buộc.',
-  disclaimerVersionLabel: 'Phiên bản điều khoản',
+  appVersionLabel: 'Phiên bản',
   openMenuAria: 'Mở menu',
   closeMenuAria: 'Đóng menu',
   dismissErrorAria: 'Đóng thông báo lỗi',

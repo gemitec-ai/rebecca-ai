@@ -46,6 +46,18 @@ describe('createLookupLoungeHelpTool', () => {
     expect(tool.declaration.parameters.properties.category.enum).toEqual([
       ...LOUNGE_HELP_CATEGORIES,
     ]);
+    expect(LOUNGE_HELP_CATEGORIES).toEqual([
+      'guidelines',
+      'legal',
+      'quota',
+      'billing',
+      'access',
+      'privacy',
+      'gallery',
+      'features',
+      'portal',
+      'all',
+    ]);
 
     const result = await tool.execute({
       query: '  When does my quota reset?  ',

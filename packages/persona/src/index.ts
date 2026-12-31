@@ -14,8 +14,9 @@ export {
   parsePersonaPatterns,
 } from './personas/rebecca';
 
+import type { PortalBrandConfig } from '@rebecca/types';
 import { formatPersonaFewShotPrompt, rankPersonaPatternVectors } from './basePersona';
-import { rebeccaPersona } from './personas/rebecca';
+import { rebeccaPersona, REBECCA_PORTAL_CONFIG } from './personas/rebecca';
 import { IPersonaDefinition, PersonaPattern, Language } from './types';
 import { PersonaPatternWithVector } from './personaPatternVectors';
 
@@ -32,6 +33,23 @@ export function getActivePersona(id?: string): IPersonaDefinition {
   const normalizedId = (id?.trim() || 'rebecca').toLowerCase();
   if (normalizedId === 'rebecca') {
     return rebeccaPersona;
+  }
+  throw new Error(`Unknown persona ID: "${id}". Registered personas: ["rebecca"].`);
+}
+
+/**
+ * Registry resolver for the active persona's web portal brand configuration.
+ * Fail-fast: Throws an explicit error if an unrecognized persona ID is requested.
+ * Defaults to `'rebecca'` when `id` is omitted, empty, or whitespace-only.
+ *
+ * @param id - Optional persona identifier to resolve.
+ * @returns The matching `PortalBrandConfig`.
+ * @throws Error if a non-empty unrecognized persona ID is requested.
+ */
+export function getActivePortalConfig(id?: string): PortalBrandConfig {
+  const normalizedId = (id?.trim() || 'rebecca').toLowerCase();
+  if (normalizedId === 'rebecca') {
+    return REBECCA_PORTAL_CONFIG;
   }
   throw new Error(`Unknown persona ID: "${id}". Registered personas: ["rebecca"].`);
 }
