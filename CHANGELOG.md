@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.58.0](https://github.com/gemitec-ai/rebecca-ai/compare/v1.57.2...v1.58.0) (2026-12-31)
+
+
+### Features
+
+* **i18n:** add Korean (ko) 9-language support and Asia/Seoul timezone ([#672](https://github.com/gemitec-ai/rebecca-ai/issues/672)) ([3194b63](https://github.com/gemitec-ai/rebecca-ai/commit/3194b63715d6f4400cdfebb4f6ab06dee4b5ba5f))
+* **lounge:** add lookup_lounge_help ReAct tool with gemini-embedding-001 RAG ([#671](https://github.com/gemitec-ai/rebecca-ai/issues/671)) ([1b9a68e](https://github.com/gemitec-ai/rebecca-ai/commit/1b9a68edf003e01f20835f9dd133f09dfb6d05fe))
+
+
+### Bug Fixes
+
+* **gallery:** pre-generate thumbnails on upload and harden fallback generation ([#665](https://github.com/gemitec-ai/rebecca-ai/issues/665)) ([df6e7b1](https://github.com/gemitec-ai/rebecca-ai/commit/df6e7b17d217e164c08e8434c2654822b941ccd9))
+* **i18n:** update bot-backend schemas, prompts, and READMEs for 9 languages ([#675](https://github.com/gemitec-ai/rebecca-ai/issues/675)) ([200e433](https://github.com/gemitec-ai/rebecca-ai/commit/200e433c5a9fc2e415957683c8745eb25f1e3344))
+* **logger:** serialize sanitized error.cause/code and document tenant update IAM ([#664](https://github.com/gemitec-ai/rebecca-ai/issues/664)) ([5dc57b7](https://github.com/gemitec-ai/rebecca-ai/commit/5dc57b776cf1f6ec03d627a8f32e3168b7d782f8))
+* **lounge:** improve 503 resilience, signup-first entrance, and turn-1 welcome ([#666](https://github.com/gemitec-ai/rebecca-ai/issues/666)) ([7bf6bbf](https://github.com/gemitec-ai/rebecca-ai/commit/7bf6bbfb5ccc20888a087d5a49ff3526ac0b82d3))
+
 ## [1.57.2](https://github.com/gemitec-ai/rebecca-ai/compare/v1.57.1...v1.57.2) (2026-12-30)
 
 
