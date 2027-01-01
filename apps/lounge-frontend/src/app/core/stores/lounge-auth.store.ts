@@ -6,6 +6,7 @@ import type {
   LoungeUserDisclaimerConsent,
 } from '@rebecca/types';
 import { LoungeClientApiError } from '../errors/lounge-client.errors';
+import { LOUNGE_LANGUAGE_OPTIONS } from '../i18n/lounge-locale.utils';
 import { LoungeAccountPort } from '../ports/lounge-account.port';
 import { LoungeAuthPort } from '../ports/lounge-auth.port';
 import { LoungeAuthService } from '../services/lounge-auth.service';
@@ -21,6 +22,7 @@ export type LoungeAuthMode = 'LOGIN' | 'SIGNUP';
 
 const PENDING_X_AUTH_INTENT_KEY = 'lounge_pending_x_auth_intent';
 const PENDING_X_AUTH_INTENT_TTL_MS = 10 * 60 * 1000;
+const PENDING_X_AUTH_INTENT_MAX_FUTURE_SKEW_MS = 60 * 1000;
 
 type PendingXAuthIntent =
   | {
@@ -44,6 +46,92 @@ interface XOAuth2CallbackParams {
 function readNonEmptySearchParam(params: URLSearchParams, key: string): string | undefined {
   const raw = params.get(key)?.trim();
   return raw && raw.length > 0 ? raw : undefined;
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isSupportedLoungeLanguage(value: unknown): value is LoungeLanguage {
+  return (
+    typeof value === 'string' &&
+    LOUNGE_LANGUAGE_OPTIONS.some((option) => option.value === value)
+  );
+}
+
+function isNonEmptyTrimmedString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+function isPendingDisclaimerConsent(value: unknown): value is LoungeUserDisclaimerConsent {
+  if (!isPlainRecord(value)) {
+    return false;
+  }
+  const version = value['disclaimerVersion'];
+  return (
+    typeof version === 'number' &&
+    Number.isInteger(version) &&
+    version >= 1 &&
+    value['agreedToGeminiTrainingUsage'] === true &&
+    value['agreedToZeroPiiProhibition'] === true &&
+    value['agreedToOneWayMemoryIsolation'] === true &&
+    isNonEmptyTrimmedString(value['scrolledToBottomAt']) &&
+    isNonEmptyTrimmedString(value['consentedAt']) &&
+    (value['agreedToNonEeaEligibility'] === undefined ||
+      typeof value['agreedToNonEeaEligibility'] === 'boolean')
+  );
+}
+
+/**
+ * Parses and validates a serialized `lounge_pending_x_auth_intent` payload at the browser storage
+ * trust boundary. Fails closed (`null`) on malformed JSON, non-positive or far-future timestamps
+ * (>60s clock skew), entries older than the 10-minute TTL, unsupported locales, or tampered consent.
+ */
+function parsePendingAuthIntent(raw: string | null): PendingXAuthIntent | null {
+  if (!raw) {
+    return null;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!isPlainRecord(parsed)) {
+    return null;
+  }
+  const createdAtMs = parsed['createdAtMs'];
+  if (typeof createdAtMs !== 'number' || !Number.isFinite(createdAtMs) || createdAtMs <= 0) {
+    return null;
+  }
+  const ageMs = Date.now() - createdAtMs;
+  if (
+    ageMs > PENDING_X_AUTH_INTENT_TTL_MS ||
+    ageMs < -PENDING_X_AUTH_INTENT_MAX_FUTURE_SKEW_MS
+  ) {
+    return null;
+  }
+  if (parsed['mode'] === 'LOGIN') {
+    return {
+      mode: 'LOGIN',
+      createdAtMs,
+    };
+  }
+  if (
+    parsed['mode'] === 'SIGNUP' &&
+    isSupportedLoungeLanguage(parsed['language']) &&
+    isNonEmptyTrimmedString(parsed['timezone']) &&
+    isPendingDisclaimerConsent(parsed['disclaimerConsent'])
+  ) {
+    return {
+      mode: 'SIGNUP',
+      createdAtMs,
+      language: parsed['language'],
+      timezone: parsed['timezone'],
+      disclaimerConsent: parsed['disclaimerConsent'],
+    };
+  }
+  return null;
 }
 
 function mapExplicitLoginFailure(err: unknown): unknown {
@@ -112,18 +200,26 @@ export class LoungeAuthStore {
     }
 
     const oauth2Callback = this.consumeXOAuth2CallbackParams();
-    const pendingIntent = this.consumePendingAuthIntent();
 
     if (oauth2Callback) {
       if (oauth2Callback.error) {
+        this.clearPendingAuthIntent();
         if (oauth2Callback.error === 'access_denied') {
           return null;
         }
         throw new LoungeClientApiError(401, 'X OAuth 2.0 authorization failed');
       }
-      if (!oauth2Callback.code || !oauth2Callback.state || !pendingIntent) {
+      if (!oauth2Callback.code || !oauth2Callback.state) {
+        this.clearPendingAuthIntent();
         throw new LoungeClientApiError(401, 'X OAuth 2.0 state verification failed');
       }
+      // Fall back to LOGIN when client storage did not survive cross-app/cross-browser hops.
+      // Server-side PKCE/CSRF protection remains enforced via the HttpOnly __session cookie,
+      // and unregistered accounts are safely redirected to scroll-gated SIGNUP on 401.
+      const pendingIntent: PendingXAuthIntent = this.consumePendingAuthIntent() ?? {
+        mode: 'LOGIN',
+        createdAtMs: Date.now(),
+      };
 
       let exchanged: Awaited<ReturnType<LoungeAuthPort['exchangeXOAuth2Code']>>;
       try {
@@ -524,8 +620,14 @@ export class LoungeAuthStore {
     if (typeof window === 'undefined') {
       return;
     }
+    const serialized = JSON.stringify(intent);
     try {
-      window.sessionStorage?.setItem(PENDING_X_AUTH_INTENT_KEY, JSON.stringify(intent));
+      window.localStorage?.setItem(PENDING_X_AUTH_INTENT_KEY, serialized);
+    } catch {
+      // Ignore restricted localStorage contexts (e.g., private browsing / SecurityError).
+    }
+    try {
+      window.sessionStorage?.setItem(PENDING_X_AUTH_INTENT_KEY, serialized);
     } catch {
       // Ignore restricted sessionStorage contexts cleanly.
     }
@@ -534,6 +636,11 @@ export class LoungeAuthStore {
   private clearPendingAuthIntent(): void {
     if (typeof window === 'undefined') {
       return;
+    }
+    try {
+      window.localStorage?.removeItem(PENDING_X_AUTH_INTENT_KEY);
+    } catch {
+      // Ignore restricted localStorage contexts cleanly.
     }
     try {
       window.sessionStorage?.removeItem(PENDING_X_AUTH_INTENT_KEY);
@@ -546,44 +653,20 @@ export class LoungeAuthStore {
     if (typeof window === 'undefined') {
       return null;
     }
+    let localRaw: string | null = null;
     try {
-      const raw = window.sessionStorage?.getItem(PENDING_X_AUTH_INTENT_KEY);
-      window.sessionStorage?.removeItem(PENDING_X_AUTH_INTENT_KEY);
-      if (!raw) {
-        return null;
-      }
-      const parsed = JSON.parse(raw) as Partial<PendingXAuthIntent>;
-      if (
-        typeof parsed?.createdAtMs !== 'number' ||
-        Date.now() - parsed.createdAtMs > PENDING_X_AUTH_INTENT_TTL_MS
-      ) {
-        return null;
-      }
-      if (parsed.mode === 'LOGIN') {
-        return {
-          mode: 'LOGIN',
-          createdAtMs: parsed.createdAtMs,
-        };
-      }
-      if (
-        parsed.mode === 'SIGNUP' &&
-        typeof parsed.language === 'string' &&
-        typeof parsed.timezone === 'string' &&
-        parsed.disclaimerConsent &&
-        typeof parsed.disclaimerConsent === 'object'
-      ) {
-        return {
-          mode: 'SIGNUP',
-          createdAtMs: parsed.createdAtMs,
-          language: parsed.language,
-          timezone: parsed.timezone,
-          disclaimerConsent: parsed.disclaimerConsent,
-        };
-      }
-      return null;
+      localRaw = window.localStorage?.getItem(PENDING_X_AUTH_INTENT_KEY) ?? null;
     } catch {
-      return null;
+      // Ignore restricted localStorage contexts cleanly.
     }
+    let sessionRaw: string | null = null;
+    try {
+      sessionRaw = window.sessionStorage?.getItem(PENDING_X_AUTH_INTENT_KEY) ?? null;
+    } catch {
+      // Ignore restricted sessionStorage contexts cleanly.
+    }
+    this.clearPendingAuthIntent();
+    return parsePendingAuthIntent(localRaw) ?? parsePendingAuthIntent(sessionRaw);
   }
 
   private consumeXOAuth2CallbackParams(): XOAuth2CallbackParams | null {
