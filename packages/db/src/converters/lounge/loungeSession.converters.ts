@@ -57,8 +57,8 @@ const LOUNGE_MEMORY_CATEGORIES: readonly LoungeMemoryCategory[] = [
 ];
 const LOUNGE_SAFETY_SIGNALS: readonly LoungeSafetySignal[] = ['NONE', 'SOFT', 'CRISIS'];
 
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+function isPlainRecord(value: object): value is Record<string, unknown> {
+  return !Array.isArray(value);
 }
 
 function parseNullableSafetyTimestamp(
@@ -130,7 +130,7 @@ export const loungeSessionConverter: FirestoreDataConverter<LoungeSessionDoc> = 
     const rawSafety = data['safetyState'];
     let safetyState: LoungeSafetyState | undefined;
     if (rawSafety !== undefined && rawSafety !== null) {
-      if (!isPlainRecord(rawSafety)) {
+      if (typeof rawSafety !== 'object' || !isPlainRecord(rawSafety)) {
         throw new Error(
           `Invalid non-object field "safetyState" in ${COLLECTIONS.LOUNGE_SESSIONS} doc "${id}"`,
         );
