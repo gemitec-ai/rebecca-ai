@@ -251,7 +251,25 @@ export interface PersonaStanceSpec {
 }
 
 /**
- * Private Lounge branding, legal portal origin, and emotion avatar assets for a persona.
+ * Static Open Graph and X/Twitter Card metadata for a persona's Private Lounge SPA.
+ */
+export interface PersonaLoungeOgpSpec {
+  /** Canonical HTTPS/HTTP origin without subpath, query, hash, or credentials (e.g. `https://lounge.example.com`). */
+  readonly publicOrigin: string;
+  /** Escaped HTML `<title>`, `meta[name="title"]`, `og:title`, and `twitter:title` value (no control chars). */
+  readonly title: string;
+  /** Concise meta description shared across SEO, Open Graph, and Twitter Card tags (no control chars). */
+  readonly description: string;
+  /** Relative POSIX asset path with `.jpg`, `.jpeg`, `.png`, or `.webp` extension under the built SPA root. */
+  readonly imagePath: string;
+  /** Accessible alt text emitted for `og:image:alt` and `twitter:image:alt` (no control chars). */
+  readonly imageAlt: string;
+  /** `@`-prefixed X/Twitter handle (`1-15` alphanumeric/underscore chars) used for `twitter:site` and `twitter:creator`. */
+  readonly twitterHandle: string;
+}
+
+/**
+ * Private Lounge branding, legal portal origin, OGP metadata, and emotion avatar assets for a persona.
  */
 export interface PersonaLoungeSpec {
   readonly brandName: string;
@@ -259,6 +277,7 @@ export interface PersonaLoungeSpec {
   readonly avatarPath: string;
   readonly chatIconPath: string;
   readonly emotionAvatarPaths: Readonly<Record<LoungeEmotionState, string>>;
+  readonly ogp: PersonaLoungeOgpSpec;
 }
 
 /**
@@ -332,7 +351,7 @@ export interface PersonaMetadata {
   /** Structured personality, core values, and empathetic safety circuit specifications. */
   readonly stance: PersonaStanceSpec;
 
-  /** Private Lounge branding title, portal origin, and emotion avatar asset mappings. */
+  /** Private Lounge branding title, portal origin, OGP metadata, and emotion avatar asset mappings. */
   readonly lounge: PersonaLoungeSpec;
 }
 

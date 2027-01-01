@@ -64,7 +64,7 @@ test.describe('Dashboard Features E2E Tests', () => {
     // 4. Switch back to Yearly
     await yearlyTab.click();
     await expect(yearlyTab).toHaveClass(/active/);
-    await expect(dateText).toHaveText('2026');
+    await expect(dateText).toHaveText(String(new Date().getFullYear()));
     await expect(topPostsTable.locator('tbody tr').first()).toBeVisible();
 
     // 5. Verify TopNav user avatar reflects authenticated user initial (A for admin@example.com)

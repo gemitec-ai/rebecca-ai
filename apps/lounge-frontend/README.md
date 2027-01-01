@@ -18,6 +18,8 @@ Angular 22 Zoneless single-page application for **Rebecca Private Lounge** (`POR
   - Automatic return synchronization on `?checkout=` and `?portal_return=1` query params.
 - **2-Step Account Withdrawal**:
   Requires explicit confirmation and surfaces `502 STRIPE_CANCELLATION_FAILED` errors cleanly if remote Stripe subscription termination fails before local erasure.
+- **Build-Time Static OGP Injection (`scripts/inject-lounge-ogp.mjs`)**:
+  `npm run build` runs `ng build && node scripts/inject-lounge-ogp.mjs` to inject persona-scoped `<title>`, Open Graph, and Twitter Card meta tags into `dist/lounge-frontend/browser/index.html` using `@rebecca/persona` (`devDependencies` only — forbidden inside `src/` via ESLint). Respects optional build-time env vars `ACTIVE_PERSONA_ID` and `LOUNGE_PUBLIC_ORIGIN` (defaults to the active persona metadata).
 
 ## Deployment Status (Skeleton Stage)
 

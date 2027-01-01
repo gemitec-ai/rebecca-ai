@@ -1,6 +1,7 @@
 export * from './types';
 export * from './basePersona';
 export * from './structuredResponse';
+export * from './loungeOgp.helpers';
 export {
   precomputedPersonaPatternEmbeddings,
   parsePersonaPatternVectors,
