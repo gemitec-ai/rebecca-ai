@@ -177,7 +177,7 @@ async function seedFirestore() {
   }
   console.log(`Seeded ${totalLogsCount} conversation logs for infinite scrolling and dynamic aggregations.`);
 
-  // 3. Seed timeline posts (spanning 365 days across 2025 and 2026)
+  // 3. Seed timeline posts (spanning the trailing 365 days ending at now)
   const posts = [];
   const topics = [
     '水星の魔女、最新話見た！？展開が熱すぎる…',

@@ -1,3 +1,15 @@
+/**
+ * Build-time post-processor injecting active persona Open Graph, Twitter Card, and `<title>` tags
+ * into `dist/lounge-frontend/browser/index.html` after `ng build`.
+ *
+ * Environment variables:
+ * - `ACTIVE_PERSONA_ID`: Optional persona identifier resolved by `@rebecca/persona` (`getActivePersona`).
+ * - `LOUNGE_PUBLIC_ORIGIN`: Optional HTTPS/HTTP origin overriding `persona.metadata.lounge.ogp.publicOrigin`.
+ *
+ * Fails fast (non-zero exit via thrown `Error`) when `index.html` is unreadable, the HTML marker or
+ * `<title>` element is missing, OGP metadata is invalid, or the image asset path escapes the build
+ * output directory or does not reference a regular file.
+ */
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -31,7 +43,12 @@ const validatedImage = normalizeLoungeOgpImagePath(loungeSpec.ogp.imagePath);
 
 const imageAssetPath = path.resolve(browserDir, ...validatedImage.path.split('/'));
 const relPath = path.relative(browserDir, imageAssetPath);
-if (!relPath || relPath.startsWith('..') || path.isAbsolute(relPath)) {
+if (
+  !relPath ||
+  relPath === '..' ||
+  relPath.startsWith(`..${path.sep}`) ||
+  path.isAbsolute(relPath)
+) {
   throw new Error(`Resolved OGP image path escapes build output directory: "${imageAssetPath}"`);
 }
 

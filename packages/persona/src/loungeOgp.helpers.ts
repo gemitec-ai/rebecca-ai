@@ -1,6 +1,6 @@
 import type { PersonaLoungeSpec } from './types';
 
-/** HTML comment marker in `apps/lounge-frontend/src/index.html` replaced at build time. */
+/** HTML comment marker in the Lounge SPA `index.html` shell replaced at build time. */
 export const LOUNGE_OGP_META_MARKER = '<!-- @lounge-ogp-meta -->';
 
 /** Canonical Open Graph banner dimensions shared by all persona Private Lounge OGP images. */
@@ -25,16 +25,32 @@ function escapeHtml(value: string): string {
     .replaceAll("'", '&#39;');
 }
 
+function hasControlChars(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function assertNonBlank(value: string, fieldName: string): string {
   const trimmed = value.trim();
   if (!trimmed) {
     throw new Error(`Lounge OGP field "${fieldName}" must be a non-empty string`);
+  }
+  if (hasControlChars(trimmed)) {
+    throw new Error(`Lounge OGP field "${fieldName}" must not contain control characters`);
   }
   return trimmed;
 }
 
 function normalizePublicOrigin(rawOrigin: string): string {
   const trimmed = assertNonBlank(rawOrigin, 'publicOrigin');
+  if (/[?#]/.test(trimmed)) {
+    throw new Error(`Lounge OGP publicOrigin must not include query or hash: "${trimmed}"`);
+  }
   let parsed: URL;
   try {
     parsed = new URL(trimmed);
@@ -47,10 +63,7 @@ function normalizePublicOrigin(rawOrigin: string): string {
   if (parsed.username || parsed.password) {
     throw new Error(`Lounge OGP publicOrigin must not include credentials: "${trimmed}"`);
   }
-  if (parsed.search || parsed.hash) {
-    throw new Error(`Lounge OGP publicOrigin must not include query or hash: "${trimmed}"`);
-  }
-  if (parsed.pathname !== '/' && parsed.pathname !== '') {
+  if (parsed.pathname !== '/') {
     throw new Error(`Lounge OGP publicOrigin must not include a subpath: "${trimmed}"`);
   }
   return parsed.origin;
@@ -58,8 +71,8 @@ function normalizePublicOrigin(rawOrigin: string): string {
 
 function normalizeImagePath(rawPath: string): { readonly path: string; readonly mimeType: string } {
   const trimmed = assertNonBlank(rawPath, 'imagePath');
-  if (hasControlChars(trimmed)) {
-    throw new Error(`Lounge OGP imagePath must not contain control characters: "${trimmed}"`);
+  if (/[?#\s]/.test(trimmed)) {
+    throw new Error(`Lounge OGP imagePath must not contain query, hash, or whitespace: "${trimmed}"`);
   }
   if (trimmed.includes('\\')) {
     throw new Error(`Lounge OGP imagePath must not contain backslashes: "${trimmed}"`);
@@ -85,17 +98,11 @@ function normalizeImagePath(rawPath: string): { readonly path: string; readonly 
       `Lounge OGP imagePath must end with one of ${Object.keys(IMAGE_MIME_TYPES).join(', ')}: "${trimmed}"`,
     );
   }
-  return { path: normalized, mimeType: extEntry[1] };
-}
-
-function hasControlChars(value: string): boolean {
-  for (let i = 0; i < value.length; i++) {
-    const code = value.charCodeAt(i);
-    if (code <= 0x1f || code === 0x7f) {
-      return true;
-    }
+  const lastSegment = segments[segments.length - 1];
+  if (lastSegment.length <= extEntry[0].length) {
+    throw new Error(`Lounge OGP imagePath must include a filename before extension: "${trimmed}"`);
   }
-  return false;
+  return { path: normalized, mimeType: extEntry[1] };
 }
 
 /**
@@ -133,7 +140,7 @@ function normalizeTwitterHandle(rawHandle: string): string {
 export function renderLoungeOgpMeta(lounge: PersonaLoungeSpec, originOverride?: string): string {
   const trimmedOverride = originOverride?.trim();
   const origin = normalizePublicOrigin(
-    trimmedOverride && trimmedOverride.length > 0 ? trimmedOverride : lounge.ogp.publicOrigin,
+    trimmedOverride ? trimmedOverride : lounge.ogp.publicOrigin,
   );
   const brandName = assertNonBlank(lounge.brandName, 'brandName');
   const title = assertNonBlank(lounge.ogp.title, 'title');
@@ -188,7 +195,13 @@ function findTitleElementSpan(html: string): { readonly start: number; readonly 
       return null;
     }
     const nextChar = lower[openStart + 6];
-    if (nextChar !== '>' && nextChar !== ' ' && nextChar !== '\t' && nextChar !== '\n' && nextChar !== '\r' && nextChar !== '/') {
+    if (
+      nextChar !== '>' &&
+      nextChar !== ' ' &&
+      nextChar !== '\t' &&
+      nextChar !== '\n' &&
+      nextChar !== '\r'
+    ) {
       searchFrom = openStart + 6;
       continue;
     }
@@ -221,9 +234,6 @@ export function injectLoungeOgpHtml(
   lounge: PersonaLoungeSpec,
   originOverride?: string,
 ): string {
-  if (!html.includes(LOUNGE_OGP_META_MARKER)) {
-    throw new Error(`Missing required OGP marker "${LOUNGE_OGP_META_MARKER}" in Lounge HTML`);
-  }
   const titleSpan = findTitleElementSpan(html);
   if (!titleSpan) {
     throw new Error('Missing required <title> element in Lounge HTML');
@@ -233,5 +243,8 @@ export function injectLoungeOgpHtml(
 
   const withTitle =
     `${html.slice(0, titleSpan.start)}<title>${escapedTitle}</title>${html.slice(titleSpan.end)}`;
+  if (!withTitle.includes(LOUNGE_OGP_META_MARKER)) {
+    throw new Error(`Missing required OGP marker "${LOUNGE_OGP_META_MARKER}" in Lounge HTML`);
+  }
   return withTitle.replace(LOUNGE_OGP_META_MARKER, () => metaBlock);
 }

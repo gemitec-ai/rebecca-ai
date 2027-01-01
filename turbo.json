@@ -24,8 +24,7 @@
     },
     "lounge-frontend#build": {
       "dependsOn": [
-        "^build",
-        "@rebecca/persona#build"
+        "^build"
       ],
       "outputs": [
         "dist/**",

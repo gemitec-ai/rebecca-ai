@@ -36,8 +36,12 @@ describe('loungeOgp.helpers', () => {
   test('renders full OGP and Twitter Card meta tags with absolute HTTPS URLs for Rebecca', () => {
     const rendered = renderLoungeOgpMeta(REBECCA_METADATA.lounge);
 
+    expect(rendered).toContain('<meta name="title" content="Rebecca Private Lounge | GEMITEC">');
+    expect(rendered).toContain('<meta name="description" content="');
     expect(rendered).toContain('<link rel="canonical" href="https://lounge.rebecca-ai.net/">');
+    expect(rendered).toContain('<meta property="og:type" content="website">');
     expect(rendered).toContain('<meta property="og:site_name" content="Rebecca Private Lounge">');
+    expect(rendered).toContain('<meta property="og:url" content="https://lounge.rebecca-ai.net/">');
     expect(rendered).toContain('<meta property="og:title" content="Rebecca Private Lounge | GEMITEC">');
     expect(rendered).toContain(
       '<meta property="og:image" content="https://lounge.rebecca-ai.net/assets/ogp_lounge.jpg">',
@@ -52,6 +56,7 @@ describe('loungeOgp.helpers', () => {
     expect(rendered).toContain('<meta name="twitter:card" content="summary_large_image">');
     expect(rendered).toContain('<meta name="twitter:site" content="@rebecca_ai_gal">');
     expect(rendered).toContain('<meta name="twitter:creator" content="@rebecca_ai_gal">');
+    expect(rendered).toContain('<meta name="twitter:url" content="https://lounge.rebecca-ai.net/">');
     expect(rendered).toContain(
       '<meta name="twitter:image" content="https://lounge.rebecca-ai.net/assets/ogp_lounge.jpg">',
     );
@@ -115,29 +120,43 @@ describe('loungeOgp.helpers', () => {
     expect(injected).not.toContain('<title lang="ja">');
   });
 
-  test('fails fast for invalid origin overrides', () => {
+  test('fails fast for invalid origin overrides and preserves URL parse cause', () => {
     const credentialOrigin = `https://${['test_user', 'placeholder'].join(':')}@example.com`;
     expect(() => renderLoungeOgpMeta(BASE_LOUNGE, 'javascript:alert(1)')).toThrow(
       'must use http or https protocol',
     );
-    expect(() => renderLoungeOgpMeta(BASE_LOUNGE, 'not a url')).toThrow(
-      'Invalid Lounge OGP publicOrigin',
-    );
+    try {
+      renderLoungeOgpMeta(BASE_LOUNGE, 'not a url');
+      throw new Error('Expected renderLoungeOgpMeta to throw for invalid URL');
+    } catch (err) {
+      expect(err).toBeInstanceOf(Error);
+      expect((err as Error).message).toContain('Invalid Lounge OGP publicOrigin');
+      expect((err as Error).cause).toMatchObject({ name: 'TypeError' });
+    }
     expect(() => renderLoungeOgpMeta(BASE_LOUNGE, credentialOrigin)).toThrow(
       'must not include credentials',
     );
     expect(() => renderLoungeOgpMeta(BASE_LOUNGE, 'https://example.com?foo=bar')).toThrow(
       'must not include query or hash',
     );
+    expect(() => renderLoungeOgpMeta(BASE_LOUNGE, 'https://example.com?')).toThrow(
+      'must not include query or hash',
+    );
     expect(() => renderLoungeOgpMeta(BASE_LOUNGE, 'https://example.com#section')).toThrow(
       'must not include query or hash',
+    );
+    expect(() => renderLoungeOgpMeta(BASE_LOUNGE, 'https://example.com#')).toThrow(
+      'must not include query or hash',
+    );
+    expect(() => renderLoungeOgpMeta(BASE_LOUNGE, 'https://exam\nple.com')).toThrow(
+      'must not contain control characters',
     );
     expect(() => renderLoungeOgpMeta(BASE_LOUNGE, 'https://example.com/subpath')).toThrow(
       'must not include a subpath',
     );
   });
 
-  test('fails fast for invalid imagePath, twitterHandle, or blank fields', () => {
+  test('fails fast for invalid imagePath, twitterHandle, blank fields, or control characters', () => {
     expect(() => normalizeLoungeOgpImagePath('../secret.png')).toThrow('invalid path segment');
     expect(() => normalizeLoungeOgpImagePath('assets/../a.png')).toThrow('invalid path segment');
     expect(() => normalizeLoungeOgpImagePath('assets/./a.png')).toThrow('invalid path segment');
@@ -149,6 +168,18 @@ describe('loungeOgp.helpers', () => {
       'encoded traversal sequences',
     );
     expect(() => normalizeLoungeOgpImagePath('assets/a\nb.jpg')).toThrow('control characters');
+    expect(() => normalizeLoungeOgpImagePath('assets/ogp.jpg?x=.jpg')).toThrow(
+      'must not contain query, hash, or whitespace',
+    );
+    expect(() => normalizeLoungeOgpImagePath('assets/ogp.jpg#.jpg')).toThrow(
+      'must not contain query, hash, or whitespace',
+    );
+    expect(() => normalizeLoungeOgpImagePath('assets/my banner.jpg')).toThrow(
+      'must not contain query, hash, or whitespace',
+    );
+    expect(() => normalizeLoungeOgpImagePath('assets/.jpg')).toThrow(
+      'must include a filename before extension',
+    );
     expect(() => normalizeLoungeOgpImagePath('assets\\ogp.jpg')).toThrow(
       'must not contain backslashes',
     );
@@ -180,23 +211,45 @@ describe('loungeOgp.helpers', () => {
         ogp: { ...BASE_LOUNGE.ogp, twitterHandle: '@abcdefghijklmnop' },
       }),
     ).toThrow('twitterHandle is invalid');
+    expect(() => renderLoungeOgpMeta({ ...BASE_LOUNGE, brandName: '   ' })).toThrow('brandName');
     expect(() =>
-      renderLoungeOgpMeta({
-        ...BASE_LOUNGE,
-        brandName: '   ',
-      }),
-    ).toThrow('brandName');
+      renderLoungeOgpMeta({ ...BASE_LOUNGE, ogp: { ...BASE_LOUNGE.ogp, title: '  ' } }),
+    ).toThrow('title');
+    expect(() =>
+      renderLoungeOgpMeta({ ...BASE_LOUNGE, ogp: { ...BASE_LOUNGE.ogp, title: 'Bad\nTitle' } }),
+    ).toThrow('control characters');
+    expect(() =>
+      renderLoungeOgpMeta({ ...BASE_LOUNGE, ogp: { ...BASE_LOUNGE.ogp, description: '  ' } }),
+    ).toThrow('description');
+    expect(() =>
+      renderLoungeOgpMeta({ ...BASE_LOUNGE, ogp: { ...BASE_LOUNGE.ogp, imageAlt: '  ' } }),
+    ).toThrow('imageAlt');
+    expect(() =>
+      renderLoungeOgpMeta({ ...BASE_LOUNGE, ogp: { ...BASE_LOUNGE.ogp, publicOrigin: '  ' } }),
+    ).toThrow('publicOrigin');
+    expect(() =>
+      renderLoungeOgpMeta({ ...BASE_LOUNGE, ogp: { ...BASE_LOUNGE.ogp, imagePath: '  ' } }),
+    ).toThrow('imagePath');
+    expect(() =>
+      renderLoungeOgpMeta({ ...BASE_LOUNGE, ogp: { ...BASE_LOUNGE.ogp, twitterHandle: '  ' } }),
+    ).toThrow('twitterHandle');
   });
 
-  test('fails fast when HTML shell is missing marker or title', () => {
+  test('fails fast when HTML shell is missing marker, title, or places marker inside title', () => {
     expect(() => injectLoungeOgpHtml('<html><head><title>x</title></head></html>', BASE_LOUNGE)).toThrow(
       LOUNGE_OGP_META_MARKER,
     );
+    expect(() =>
+      injectLoungeOgpHtml(`<html><head><title>${LOUNGE_OGP_META_MARKER}</title></head></html>`, BASE_LOUNGE),
+    ).toThrow(LOUNGE_OGP_META_MARKER);
     expect(() => injectLoungeOgpHtml(`<html><head>${LOUNGE_OGP_META_MARKER}</head></html>`, BASE_LOUNGE)).toThrow(
       '<title>',
     );
     expect(() =>
       injectLoungeOgpHtml(`<html><head><title-custom>x</title-custom>${LOUNGE_OGP_META_MARKER}</head></html>`, BASE_LOUNGE),
+    ).toThrow('<title>');
+    expect(() =>
+      injectLoungeOgpHtml(`<html><head><title/x>Old</title>${LOUNGE_OGP_META_MARKER}</head></html>`, BASE_LOUNGE),
     ).toThrow('<title>');
     expect(() =>
       injectLoungeOgpHtml(`<html><head><title lang="ja"${LOUNGE_OGP_META_MARKER}</head></html>`, BASE_LOUNGE),
