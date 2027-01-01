@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.61.0](https://github.com/gemitec-ai/rebecca-ai/compare/v1.60.1...v1.61.0) (2027-01-01)
+
+
+### Features
+
+* **lounge:** add Big-Tech official OGP banner and static meta injection ([#686](https://github.com/gemitec-ai/rebecca-ai/issues/686)) ([df4cf3b](https://github.com/gemitec-ai/rebecca-ai/commit/df4cf3b32344a0971e9a9102a16bb682902c2300))
+
 ## [1.60.1](https://github.com/gemitec-ai/rebecca-ai/compare/v1.60.0...v1.60.1) (2026-12-31)
 
 
