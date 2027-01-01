@@ -347,6 +347,15 @@ export const REBECCA_METADATA: PersonaMetadata = {
       THOUGHTFUL: 'assets/avatars/persona_thoughtful.png',
       SURPRISED: 'assets/avatars/persona_surprised.png',
     },
+    ogp: {
+      publicOrigin: 'https://lounge.rebecca-ai.net',
+      title: 'Rebecca Private Lounge | GEMITEC',
+      description:
+        'タイムラインを離れて、ふたりだけの時間を。人目や文字数を気にせず、自律型パーソナルAI「レベッカ」と1対1で語り合えるプライベート空間。公開Xからの記憶引き継ぎ・限定ギャラリー対応。',
+      imagePath: 'assets/ogp_lounge.jpg',
+      imageAlt: 'Rebecca Private Lounge — タイムラインを離れて、ふたりだけの時間を。',
+      twitterHandle: '@rebecca_ai_gal',
+    },
   },
 };
 

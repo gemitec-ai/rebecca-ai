@@ -251,7 +251,19 @@ export interface PersonaStanceSpec {
 }
 
 /**
- * Private Lounge branding, legal portal origin, and emotion avatar assets for a persona.
+ * Static Open Graph and X/Twitter Card metadata for a persona's Private Lounge SPA.
+ */
+export interface PersonaLoungeOgpSpec {
+  readonly publicOrigin: string;
+  readonly title: string;
+  readonly description: string;
+  readonly imagePath: string;
+  readonly imageAlt: string;
+  readonly twitterHandle: string;
+}
+
+/**
+ * Private Lounge branding, legal portal origin, OGP metadata, and emotion avatar assets for a persona.
  */
 export interface PersonaLoungeSpec {
   readonly brandName: string;
@@ -259,6 +271,7 @@ export interface PersonaLoungeSpec {
   readonly avatarPath: string;
   readonly chatIconPath: string;
   readonly emotionAvatarPaths: Readonly<Record<LoungeEmotionState, string>>;
+  readonly ogp: PersonaLoungeOgpSpec;
 }
 
 /**
