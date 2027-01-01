@@ -200,9 +200,12 @@ async function seedFirestore() {
   // Create 120 posts spanning across 365 days
   for (let i = 1; i <= 120; i++) {
     const topic = topics[(i - 1) % topics.length];
-    // Spread timestamps across 365 days (approx 3 days per post)
-    const daysOffset = Math.floor((i / 120) * 365);
-    const postDate = new Date(Date.now() - daysOffset * 24 * 3600000 - (i % 12) * 3600000);
+    // Spread timestamps across 365 days, anchoring post #1 to `now` so the current year always has data on Jan 1.
+    const daysOffset = Math.floor(((i - 1) / 120) * 365);
+    const postDate =
+      i === 1
+        ? new Date(now.getTime())
+        : new Date(now.getTime() - daysOffset * 24 * 3600000 - (i % 12) * 3600000);
     const authorIndex = (i - 1) % mockUsers.length;
     const author = mockUsers[authorIndex];
     const isPoll = i === 1 || i === 3;
