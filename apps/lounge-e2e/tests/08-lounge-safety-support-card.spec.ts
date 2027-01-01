@@ -86,4 +86,93 @@ test.describe('Private Lounge CUJ 08: Psychological Safety Crisis Support Card',
     );
     await expect(supportCards).toHaveCount(0);
   });
+
+  test('renders verified JP crisis support card in Japanese across desktop, 390px, and 320px viewports', async ({
+    browser,
+  }) => {
+    test.setTimeout(90000);
+    const context = await browser.newContext({
+      locale: 'ja-JP',
+      viewport: { width: 1280, height: 800 },
+    });
+    try {
+      const page = await context.newPage();
+      await page.route('**/api/v1/lounge/**', (route) =>
+        route.continue({
+          headers: { ...route.request().headers(), 'x-client-country': 'JP' },
+        }),
+      );
+      await completeSignUpAndOnboarding(page, `e2e_safety_jp_${Date.now()}`);
+
+      const composer = page.locator('#chat-composer-input');
+      await composer.fill('[E2E_CRISIS] もう限界かもしれない。');
+      await page.locator('#btn-send-message').click();
+
+      const card = page.locator('[data-support-card-for]').first();
+      await expect(card).toBeVisible({ timeout: 20000 });
+      await expect(card).toHaveAttribute('data-region-hint', 'JP');
+      await expect(card).toContainText('厚生労働省「まもろうよ こころ」');
+      await expect(card).toContainText('mhlw.go.jp');
+      await expect(card).toContainText('0120-061-338');
+      await expect(card).toContainText('0120-279-338');
+
+      await card.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: 'screenshots/lounge_08_crisis_card_jp_desktop.png' });
+
+      await page.setViewportSize({ width: 390, height: 844 });
+      await card.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: 'screenshots/lounge_08_crisis_card_jp_mobile_390.png' });
+
+      await page.setViewportSize({ width: 320, height: 568 });
+      await card.scrollIntoViewIfNeeded();
+      const overflow320 = await page.evaluate(
+        () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+      );
+      expect(overflow320).toBe(false);
+      await page.screenshot({ path: 'screenshots/lounge_08_crisis_card_jp_mobile_320.png' });
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('renders verified US 988 crisis support card without duplicate SMS label on 390px mobile', async ({
+    browser,
+  }) => {
+    test.setTimeout(90000);
+    const context = await browser.newContext({
+      locale: 'en-US',
+      viewport: { width: 390, height: 844 },
+    });
+    try {
+      const page = await context.newPage();
+      await page.route('**/api/v1/lounge/**', (route) =>
+        route.continue({
+          headers: { ...route.request().headers(), 'x-client-country': 'US' },
+        }),
+      );
+      await completeSignUpAndOnboarding(page, `e2e_safety_us_${Date.now()}`);
+
+      const composer = page.locator('#chat-composer-input');
+      await composer.fill('[E2E_CRISIS] I feel like I cannot go on anymore.');
+      await page.locator('#btn-send-message').click();
+
+      const card = page.locator('[data-support-card-for]').first();
+      await expect(card).toBeVisible({ timeout: 20000 });
+      await expect(card).toHaveAttribute('data-region-hint', 'US');
+      await expect(card).toContainText('988 Suicide & Crisis Lifeline');
+      await expect(card).toContainText('Call 988');
+      await expect(card).toContainText('Text 988');
+      await expect(card).not.toContainText('Text: SMS 988');
+      await expect(card).toContainText('988lifeline.org');
+
+      await card.scrollIntoViewIfNeeded();
+      const overflow390 = await page.evaluate(
+        () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+      );
+      expect(overflow390).toBe(false);
+      await page.screenshot({ path: 'screenshots/lounge_08_crisis_card_us_mobile_390.png' });
+    } finally {
+      await context.close();
+    }
+  });
 });

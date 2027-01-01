@@ -345,6 +345,17 @@ export class ChatViewComponent {
     return this.facade.t('deleteMessageAriaTemplate').replace('{context}', context);
   }
 
+  /** Dismisses a transient crisis support card and restores focus to the composer when enabled. */
+  public onDismissSupportResource(messageId: string): void {
+    this.facade.dismissSupportResource(messageId);
+    const composerEl = this.composerInputRef()?.nativeElement;
+    if (composerEl && !composerEl.disabled) {
+      queueMicrotask(() => {
+        composerEl.focus();
+      });
+    }
+  }
+
   /** Restores keyboard focus cleanly after the delete-message confirmation modal closes. */
   public restoreFocusAfterDeleteModal(event: DeleteMessageModalCloseEvent): void {
     const streamEl = this.chatStreamRef()?.nativeElement;

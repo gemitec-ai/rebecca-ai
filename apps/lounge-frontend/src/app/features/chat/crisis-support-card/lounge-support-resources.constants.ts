@@ -1,5 +1,11 @@
 import type { LoungeSupportRegionHint } from '@rebecca/types';
 
+/** i18n key subset for localized helpline availability notes. */
+export type LoungeSupportAvailabilityKey =
+  | 'crisisSupportAvail247Free'
+  | 'crisisSupportAvail247FreeMulti'
+  | 'crisisSupportAvailGlobal';
+
 /** Verified helpline contact action rendered inside the crisis support card. */
 export interface LoungeSupportContactLink {
   readonly kind: 'tel' | 'sms' | 'website';
@@ -10,7 +16,7 @@ export interface LoungeSupportContactLink {
 /** Static, verified support organization entry for a regional bucket. */
 export interface LoungeSupportResourceEntry {
   readonly name: string;
-  readonly availabilityNote?: string;
+  readonly availabilityKey?: LoungeSupportAvailabilityKey;
   readonly links: readonly LoungeSupportContactLink[];
 }
 
@@ -28,13 +34,13 @@ export const LOUNGE_SUPPORT_RESOURCES_BY_REGION: Readonly<
         {
           kind: 'website',
           href: 'https://www.mhlw.go.jp/mamorouyokokoro/',
-          displayLabel: 'www.mhlw.go.jp/mamorouyokokoro',
+          displayLabel: 'mhlw.go.jp',
         },
       ],
     },
     {
       name: '#いのちSOS',
-      availabilityNote: '24時間・無料',
+      availabilityKey: 'crisisSupportAvail247Free',
       links: [
         {
           kind: 'tel',
@@ -45,7 +51,7 @@ export const LOUNGE_SUPPORT_RESOURCES_BY_REGION: Readonly<
     },
     {
       name: 'よりそいホットライン',
-      availabilityNote: '24時間・無料・多言語',
+      availabilityKey: 'crisisSupportAvail247FreeMulti',
       links: [
         {
           kind: 'tel',
@@ -58,10 +64,10 @@ export const LOUNGE_SUPPORT_RESOURCES_BY_REGION: Readonly<
   US: [
     {
       name: '988 Suicide & Crisis Lifeline',
-      availabilityNote: '24/7, Free',
+      availabilityKey: 'crisisSupportAvail247Free',
       links: [
         { kind: 'tel', href: 'tel:988', displayLabel: '988' },
-        { kind: 'sms', href: 'sms:988', displayLabel: 'SMS 988' },
+        { kind: 'sms', href: 'sms:988', displayLabel: '988' },
         { kind: 'website', href: 'https://988lifeline.org/', displayLabel: '988lifeline.org' },
       ],
     },
@@ -69,7 +75,7 @@ export const LOUNGE_SUPPORT_RESOURCES_BY_REGION: Readonly<
   GLOBAL: [
     {
       name: 'Find A Helpline',
-      availabilityNote: '175+ countries / Free & confidential',
+      availabilityKey: 'crisisSupportAvailGlobal',
       links: [
         {
           kind: 'website',

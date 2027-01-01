@@ -33,7 +33,7 @@ export class CrisisSupportCardComponent {
     this.dismissed.emit(this.messageId());
   }
 
-  /** Returns the localized action prefix label for each helpline contact link kind. */
+  /** Returns the localized action label for each helpline contact link kind. */
   public getLinkActionLabel(kind: LoungeSupportContactLink['kind']): string {
     if (kind === 'tel') {
       return this.facade.t('crisisSupportCallAction');
@@ -42,5 +42,10 @@ export class CrisisSupportCardComponent {
       return this.facade.t('crisisSupportTextAction');
     }
     return this.facade.t('crisisSupportWebsiteAction');
+  }
+
+  /** Builds a concise accessible name pairing the localized action label and destination text. */
+  public getLinkAriaLabel(link: LoungeSupportContactLink): string {
+    return `${this.getLinkActionLabel(link.kind)} ${link.displayLabel}`;
   }
 }

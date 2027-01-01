@@ -343,4 +343,7 @@ export interface LoungeLocaleCopy {
   readonly crisisSupportCallAction: string;
   readonly crisisSupportTextAction: string;
   readonly crisisSupportWebsiteAction: string;
+  readonly crisisSupportAvail247Free: string;
+  readonly crisisSupportAvail247FreeMulti: string;
+  readonly crisisSupportAvailGlobal: string;
 }

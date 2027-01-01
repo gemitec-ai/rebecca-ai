@@ -7,7 +7,7 @@
 >
   <div class="crisis-card-header">
     <div class="crisis-card-heading">
-      <span class="material-icons crisis-card-icon" aria-hidden="true">support_agent</span>
+      <span class="material-icons crisis-card-icon" aria-hidden="true">volunteer_activism</span>
       <h3 class="crisis-card-title">{{ facade.t('crisisSupportCardTitle') }}</h3>
     </div>
     <button
@@ -27,8 +27,8 @@
       <li class="crisis-resource-item">
         <div class="crisis-resource-meta">
           <span class="crisis-resource-name">{{ entry.name }}</span>
-          @if (entry.availabilityNote) {
-            <span class="crisis-resource-note">{{ entry.availabilityNote }}</span>
+          @if (entry.availabilityKey; as availKey) {
+            <span class="crisis-resource-note">{{ facade.t(availKey) }}</span>
           }
         </div>
         <div class="crisis-resource-links">
@@ -39,19 +39,20 @@
                 [href]="link.href"
                 target="_blank"
                 rel="noopener noreferrer"
+                [attr.aria-label]="getLinkAriaLabel(link)"
               >
                 <span class="material-icons link-icon" aria-hidden="true">open_in_new</span>
-                <span>{{ getLinkActionLabel(link.kind) }}: {{ link.displayLabel }}</span>
+                <span>{{ link.displayLabel }}</span>
               </a>
             } @else if (link.kind === 'tel') {
               <a class="crisis-resource-link" [href]="link.href">
                 <span class="material-icons link-icon" aria-hidden="true">call</span>
-                <span>{{ getLinkActionLabel(link.kind) }}: {{ link.displayLabel }}</span>
+                <span>{{ getLinkActionLabel(link.kind) }} {{ link.displayLabel }}</span>
               </a>
             } @else {
               <a class="crisis-resource-link" [href]="link.href">
                 <span class="material-icons link-icon" aria-hidden="true">sms</span>
-                <span>{{ getLinkActionLabel(link.kind) }}: {{ link.displayLabel }}</span>
+                <span>{{ getLinkActionLabel(link.kind) }} {{ link.displayLabel }}</span>
               </a>
             }
           }
