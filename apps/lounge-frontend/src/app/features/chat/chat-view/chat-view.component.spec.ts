@@ -492,4 +492,52 @@ describe('ChatViewComponent', () => {
     fixture.detectChanges();
     expect((fixture.nativeElement as HTMLElement).querySelector('#chat-retry-banner')).toBeNull();
   });
+
+  it('renders inline crisis support card as sibling below target assistant reply, defaults omitted regionHint to GLOBAL, dismisses cleanly, and restores focus to composer', async () => {
+    facade.supportResourcesByMessageId.set({
+      msg_init_a: { show: true, tier: 'crisis' },
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const card = queryRequired<HTMLElement>(fixture, '[data-support-card-for="msg_init_a"]');
+    expect(card.getAttribute('data-region-hint')).toBe('GLOBAL');
+    expect(card.textContent).toContain('Find A Helpline');
+    expect(card.closest('article.message-row')).toBeNull();
+
+    const dismissBtn = queryRequired<HTMLButtonElement>(fixture, '.crisis-card-dismiss-btn');
+    dismissBtn.click();
+    await flushMicrotasks();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect((fixture.nativeElement as HTMLElement).querySelector('[data-support-card-for="msg_init_a"]')).toBeNull();
+    expect(facade.supportResourcesByMessageId()).toEqual({});
+    expect(document.activeElement?.id).toBe('chat-composer-input');
+  });
+
+  it('restores focus to chat stream fallback when dismissing crisis support card while composer is disabled', async () => {
+    facade.accountSummary.update((prev) =>
+      prev
+        ? {
+            ...prev,
+            subscription: { ...prev.subscription, remainingChatTurns: 0, dailyRemainingTurns: 0 },
+          }
+        : prev,
+    );
+    facade.supportResourcesByMessageId.set({
+      msg_init_a: { show: true, tier: 'crisis' },
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(queryRequired<HTMLTextAreaElement>(fixture, '#chat-composer-input').disabled).toBe(true);
+    queryRequired<HTMLButtonElement>(fixture, '.crisis-card-dismiss-btn').click();
+    await flushMicrotasks();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect((fixture.nativeElement as HTMLElement).querySelector('[data-support-card-for="msg_init_a"]')).toBeNull();
+    expect(document.activeElement?.id).toBe('chat-message-stream');
+  });
 });

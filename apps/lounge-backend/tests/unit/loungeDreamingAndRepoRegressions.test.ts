@@ -115,6 +115,7 @@ describe('Private Lounge Dreaming Batch & Repository Regressions', () => {
         assistantContent: 'Here is my text reply anyway',
         assistantEmotion: 'HAPPY',
         assistantTokenUsage: { promptTokens: 10, candidatesTokens: 5, totalTokens: 15 },
+        safetySignal: 'NONE',
         imageAssetId: 'img_deleted',
         imageUrl: 'assets/del.webp',
       });
@@ -130,6 +131,7 @@ describe('Private Lounge Dreaming Batch & Repository Regressions', () => {
         assistantContent: 'Here you go!',
         assistantEmotion: 'HAPPY',
         assistantTokenUsage: { promptTokens: 10, candidatesTokens: 5, totalTokens: 15 },
+        safetySignal: 'NONE',
         imageAssetId: 'img_1',
         imageUrl: 'assets/1.webp',
       });

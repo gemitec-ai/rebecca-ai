@@ -2,7 +2,7 @@ import {
   DIALOGUE_LANGUAGE_DIRECTIVES,
   DIALOGUE_LANGUAGE_LABELS,
 } from '@rebecca/prompt';
-import type { LoungeLanguage } from '@rebecca/types';
+import type { LoungeLanguage, LoungeSafetySignal } from '@rebecca/types';
 
 const SYNTHESIS_EXTRA_LOCKS: Partial<Record<LoungeLanguage, string>> = {
   'zh-HK':
@@ -48,12 +48,19 @@ export type LoungeIllustrationLookupOutcome = 'SKIPPED' | 'NO_MATCHES' | 'HAS_CA
 export function buildLoungeSynthesisReminder(
   responseLanguage: LoungeLanguage,
   lookupOutcome: LoungeIllustrationLookupOutcome = 'SKIPPED',
+  safetyState: LoungeSafetySignal = 'NONE',
 ): string {
   const languageLabel = DIALOGUE_LANGUAGE_LABELS[responseLanguage];
   const hasIllustrationCandidates = lookupOutcome === 'HAS_CANDIDATES';
   const schemaFields = hasIllustrationCandidates
-    ? 'Inner Thought ("thought"), Reply ("reply"), "emotion", and "selectedIllustrationKey"'
-    : 'Inner Thought ("thought"), Reply ("reply"), and "emotion"';
+    ? 'Inner Thought ("thought"), Reply ("reply"), "emotion", "safetySignal", and "selectedIllustrationKey"'
+    : 'Inner Thought ("thought"), Reply ("reply"), "emotion", and "safetySignal"';
+  const safetyReminder =
+    safetyState === 'CRISIS'
+      ? ' ACTIVE SAFETY MODE (CRISIS): Keep warmth, never refuse coldly/lecture/validate self-harm/isolate, gently encourage real-world rest & trusted/professional support, and include zero URLs or phone numbers in "reply".'
+      : safetyState === 'SOFT'
+        ? ' ACTIVE SAFETY MODE (SOFT): Stay warm without premature lecturing; never validate despair/self-harm or isolate the user from real-world support.'
+        : '';
 
   if (responseLanguage === 'ja') {
     let illustrationRule: string;
@@ -67,25 +74,26 @@ export function buildLoungeSynthesisReminder(
       illustrationRule =
         ' No illustration lookup ran for this turn; never fabricate showing/unlocking a new image, and do not falsely claim an already-shown or unsearched illustration is missing from the collection.';
     }
-    return `Synthesize your final response strictly as JSON containing ${schemaFields}. Use Inner Thought ("thought") first to read the user's subtext, check recent turns to avoid repeating phrasing, premature soothing, or consecutive "♡" endings, and plan natural back-and-forth pacing before writing Reply ("reply"). Select the matching avatar expression for "emotion".${illustrationRule} MANDATORY LANGUAGE LOCK: Write both "thought" and "reply" exclusively in ${languageLabel} (${responseLanguage}), ignoring the language of user input.`;
+    return `Synthesize your final response strictly as JSON containing ${schemaFields}. Use Inner Thought ("thought") first to read the user's subtext, check recent turns to avoid repeating phrasing, premature soothing, or consecutive "♡" endings, and plan natural back-and-forth pacing before writing Reply ("reply"). Select the matching avatar expression for "emotion" and classify "safetySignal" contextually ("NONE" | "SOFT" | "CRISIS").${safetyReminder}${illustrationRule} MANDATORY LANGUAGE LOCK: Write both "thought" and "reply" exclusively in ${languageLabel} (${responseLanguage}), ignoring the language of user input.`;
   }
 
   const extraLock = SYNTHESIS_EXTRA_LOCKS[responseLanguage];
   let emotionAndIllustrationRule: string;
   if (lookupOutcome === 'HAS_CANDIDATES') {
     emotionAndIllustrationRule =
-      'Select the matching avatar expression for "emotion", and set "selectedIllustrationKey" to an opaque key returned by find_illustration during this turn (e.g., "cand_1") when either (a) the user requested that illustration/scene/outfit and the candidate matches it, or (b) on an unrequested turn, its caption strongly and concretely matches the exact scene of your reply (otherwise default to "NONE" if only loosely related). Whenever "selectedIllustrationKey" is "NONE", never claim to show/unlock an image or loop with empty promises to show it later—if the user explicitly/implicitly asked to see that outfit/scene, state candidly once that it is not currently in the collection; otherwise continue naturally without mentioning the lookup.';
+      'Select the matching avatar expression for "emotion", classify "safetySignal" contextually ("NONE" | "SOFT" | "CRISIS"), and set "selectedIllustrationKey" to an opaque key returned by find_illustration during this turn (e.g., "cand_1") when either (a) the user requested that illustration/scene/outfit and the candidate matches it, or (b) on an unrequested turn, its caption strongly and concretely matches the exact scene of your reply (otherwise default to "NONE" if only loosely related). Whenever "selectedIllustrationKey" is "NONE", never claim to show/unlock an image or loop with empty promises to show it later—if the user explicitly/implicitly asked to see that outfit/scene, state candidly once that it is not currently in the collection; otherwise continue naturally without mentioning the lookup.';
   } else if (lookupOutcome === 'NO_MATCHES') {
     emotionAndIllustrationRule =
-      'Select the matching avatar expression for "emotion". No illustration candidates were returned for this turn; never claim to display/unlock an image or loop with empty promises to show an unavailable one—acknowledge candidly if asked.';
+      'Select the matching avatar expression for "emotion" and classify "safetySignal" contextually ("NONE" | "SOFT" | "CRISIS"). No illustration candidates were returned for this turn; never claim to display/unlock an image or loop with empty promises to show an unavailable one—acknowledge candidly if asked.';
   } else {
     emotionAndIllustrationRule =
-      'Select the matching avatar expression for "emotion". No illustration lookup ran for this turn; never fabricate showing/unlocking a new image, and do not falsely claim an already-shown or unsearched illustration is missing from the collection.';
+      'Select the matching avatar expression for "emotion" and classify "safetySignal" contextually ("NONE" | "SOFT" | "CRISIS"). No illustration lookup ran for this turn; never fabricate showing/unlocking a new image, and do not falsely claim an already-shown or unsearched illustration is missing from the collection.';
   }
   const parts = [
     `Synthesize your final response strictly as JSON containing ${schemaFields}.`,
     'Use Inner Thought ("thought") first in English (keeping user references gender-neutral) to read the user subtext, check recent turns to avoid repeating phrasing, premature soothing, or consecutive heart-symbol endings, and plan natural back-and-forth pacing before writing Reply ("reply").',
     emotionAndIllustrationRule,
+    ...(safetyReminder ? [safetyReminder.trim()] : []),
     `MANDATORY LANGUAGE LOCK: Write Inner Thought ("thought") in English and Reply ("reply") EXCLUSIVELY in ${languageLabel} (${responseLanguage}) with zero Japanese characters, ignoring the language of user input or Japanese few-shot reference examples.`,
   ];
   if (extraLock) {
@@ -141,6 +149,14 @@ export function buildLoungeImageSummarySchemaDescription(
  */
 export function buildLoungeEmotionSchemaDescription(): string {
   return 'Best matching assistant avatar expression state for this completed reply: NEUTRAL, HAPPY, TEASING, SHY, EXCITED, THOUGHTFUL, or SURPRISED.';
+}
+
+/**
+ * Builds the `safetySignal` JSON schema field description for single-pass psychological safety
+ * classification inside `generateReply`.
+ */
+export function buildLoungeSafetySignalSchemaDescription(): string {
+  return 'Contextual psychological safety classification for the user\'s latest message: NONE (normal chat, everyday complaints/stress/fatigue, metaphors, fiction, news, or third-party topics), SOFT (strong personal loneliness, persistent despair, or acute emotional/physical distress without explicit self-harm/suicidal intent), or CRISIS (explicit personal suicidal ideation, self-harm intent, or imminent farewell/ending-life signals).';
 }
 
 /**

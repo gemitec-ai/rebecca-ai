@@ -16,6 +16,7 @@ import {
   LOUNGE_CHAT_PAGE_SIZE,
   MAX_LOUNGE_COMPOSER_LENGTH,
 } from '../../../core/stores/lounge-chat.store';
+import { CrisisSupportCardComponent } from '../crisis-support-card/crisis-support-card.component';
 import type { DeleteMessageModalCloseEvent } from '../delete-message-modal/delete-message-modal.component';
 import { LoungeAttachmentThumbComponent } from '../lounge-attachment-thumb/lounge-attachment-thumb.component';
 import { LoungeGalleryImagePipe } from '../../../shared/pipes/lounge-gallery-image.pipe';
@@ -33,7 +34,7 @@ export interface LoungeImagePreviewEvent {
  */
 @Component({
   selector: 'app-chat-view',
-  imports: [LoungeAttachmentThumbComponent, LoungeGalleryImagePipe],
+  imports: [CrisisSupportCardComponent, LoungeAttachmentThumbComponent, LoungeGalleryImagePipe],
   templateUrl: './chat-view.component.html',
   styleUrl: './chat-view.component.css',
 })
@@ -342,6 +343,20 @@ export class ChatViewComponent {
         : '';
     const context = [timeLabel, snippet].filter(Boolean).join(': ');
     return this.facade.t('deleteMessageAriaTemplate').replace('{context}', context);
+  }
+
+  /** Dismisses a transient crisis support card and restores focus to the composer (or stream fallback when disabled). */
+  public onDismissSupportResource(messageId: string): void {
+    this.facade.dismissSupportResource(messageId);
+    const composerEl = this.composerInputRef()?.nativeElement;
+    const fallbackEl = this.chatStreamRef()?.nativeElement;
+    queueMicrotask(() => {
+      if (composerEl && !composerEl.disabled) {
+        composerEl.focus();
+      } else {
+        fallbackEl?.focus({ preventScroll: true });
+      }
+    });
   }
 
   /** Restores keyboard focus cleanly after the delete-message confirmation modal closes. */

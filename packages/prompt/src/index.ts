@@ -11,4 +11,5 @@ export * from './time';
 export * from './personaAnchoring';
 export * from './sections';
 export * from './multilingual';
+export * from './safety';
 export * from './composer';

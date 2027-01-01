@@ -4,6 +4,7 @@ import type {
   LoungeMessage,
   LoungeMessageListResponseDto,
   LoungeSession,
+  LoungeSupportResourceDirective,
 } from '@rebecca/types';
 import { LoungeClientApiError } from '../errors/lounge-client.errors';
 import { LoungeSessionPort } from '../ports/lounge-session.port';
@@ -166,6 +167,10 @@ export class LoungeChatStore {
   public readonly composerDraft = signal<string>('');
   public readonly pendingAttachment = signal<LoungePendingAttachment | null>(null);
   public readonly optimisticAttachmentUrls = signal<Readonly<Record<string, string>>>({});
+  /** Ephemeral per-turn crisis support directives keyed by assistant message ID (never persisted). */
+  public readonly supportResourcesByMessageId = signal<
+    Readonly<Record<string, LoungeSupportResourceDirective>>
+  >({});
 
   public readonly composerCharCount = computed(() => this.composerDraft().length);
 
@@ -202,6 +207,7 @@ export class LoungeChatStore {
     this.oldestMessageCursor.set(messagesPage.meta.nextCursor);
     this.messagesTotalItems.set(messagesPage.meta.totalItems);
     this.latestMessageAnchorSeq.update((seq) => seq + 1);
+    this.supportResourcesByMessageId.set({});
     this.lastMessagesSyncAtMs = Date.now();
   }
 
@@ -315,6 +321,13 @@ export class LoungeChatStore {
         res.userMessage,
         res.assistantMessage,
       ]);
+      if (res.supportResource?.show) {
+        const supportResource = res.supportResource;
+        this.supportResourcesByMessageId.update((prev) => ({
+          ...prev,
+          [res.assistantMessage.id]: supportResource,
+        }));
+      }
       this.messagesTotalItems.update((count) => Math.max(count + 2, this.messages().length));
       this.latestMessageAnchorSeq.update((seq) => seq + 1);
       this.lastMessagesSyncAtMs = Date.now();
@@ -407,6 +420,16 @@ export class LoungeChatStore {
   /** Clears the inline retry recovery banner shown above the composer after 503/network send errors. */
   public dismissRetryableSendError(): void {
     this.retryableSendError.set(null);
+  }
+
+  /** Dismisses the transient inline crisis support card attached to an assistant message. */
+  public dismissSupportResource(messageId: string): void {
+    this.supportResourcesByMessageId.update((prev) => {
+      if (!(messageId in prev)) {
+        return prev;
+      }
+      return Object.fromEntries(Object.entries(prev).filter(([entryKey]) => entryKey !== messageId));
+    });
   }
 
   /**
@@ -541,6 +564,7 @@ export class LoungeChatStore {
       URL.revokeObjectURL(url);
     }
     this.optimisticAttachmentUrls.set({});
+    this.supportResourcesByMessageId.set({});
     this.activeSession.set(null);
     this.messages.set([]);
     this.isLoadingOlderMessages.set(false);

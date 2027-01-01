@@ -336,4 +336,14 @@ export interface LoungeLocaleCopy {
   readonly errorDailySignupCapReached: string;
   readonly signUpCapReachedBanner: string;
   readonly signUpPausedBtn: string;
+  readonly crisisSupportCardTitle: string;
+  readonly crisisSupportCardSubtitle: string;
+  readonly crisisSupportReassuranceNote: string;
+  readonly crisisSupportDismissAria: string;
+  readonly crisisSupportCallAction: string;
+  readonly crisisSupportTextAction: string;
+  readonly crisisSupportWebsiteAction: string;
+  readonly crisisSupportAvail247Free: string;
+  readonly crisisSupportAvail247FreeMulti: string;
+  readonly crisisSupportAvailGlobal: string;
 }

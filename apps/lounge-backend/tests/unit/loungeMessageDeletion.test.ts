@@ -438,6 +438,7 @@ describe('Private Lounge Message Deletion, Cache Invalidation & Prompt Continuit
               thought: 'done',
               replyText: 'Completed reply',
               emotion: 'NEUTRAL',
+              safetySignal: 'NONE',
               tokenUsage: { promptTokens: 5, candidatesTokens: 5, totalTokens: 10 },
               usedWebSearch: false,
             };

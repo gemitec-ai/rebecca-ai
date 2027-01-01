@@ -363,5 +363,79 @@ describe('Private Lounge Session Routes & 2-Layer Cognitive Memory', () => {
 
       expect(sliced).toEqual([{ content: 'newer', imageCaption: 'y'.repeat(20) }]);
     });
+
+    it('emits supportResource strictly on CRISIS outside cooldown, strips safetyState publicly, and keeps safety telemetry anonymous', async () => {
+      const infoSpy = jest.spyOn(loungeLogger, 'info').mockImplementation(() => undefined);
+      try {
+        const fake = buildFakeLoungeAppDeps();
+        const app = createLoungeApp(fake.deps);
+
+        const sessionRes = await request(app)
+          .get('/api/v1/lounge/session')
+          .set('Authorization', 'Bearer valid-token');
+        expect(sessionRes.status).toBe(200);
+        expect('safetyState' in sessionRes.body).toBe(false);
+
+        const softRes = await request(app)
+          .post('/api/v1/lounge/session/messages')
+          .set('Authorization', 'Bearer valid-token')
+          .set('x-client-country', 'US')
+          .set('x-cloud-trace-context', 'trace_should_never_leak/1;o=1')
+          .send({ content: '[TEST_SOFT] feeling lonely tonight' });
+        expect(softRes.status).toBe(201);
+        expect(softRes.body.supportResource).toBeUndefined();
+        expect('safetyState' in softRes.body.session).toBe(false);
+
+        const crisisRes1 = await request(app)
+          .post('/api/v1/lounge/session/messages')
+          .set('Authorization', 'Bearer valid-token')
+          .set('x-client-country', 'US')
+          .set('x-cloud-trace-context', 'trace_should_never_leak/2;o=1')
+          .send({ content: '[TEST_CRISIS] private distress phrase' });
+        expect(crisisRes1.status).toBe(201);
+        expect(crisisRes1.body.supportResource).toEqual({
+          show: true,
+          tier: 'crisis',
+          regionHint: 'US',
+        });
+        expect('safetyState' in crisisRes1.body.session).toBe(false);
+
+        const crisisRes2 = await request(app)
+          .post('/api/v1/lounge/session/messages')
+          .set('Authorization', 'Bearer valid-token')
+          .set('x-client-country', 'US')
+          .set('x-cloud-trace-context', 'trace_should_never_leak/3;o=1')
+          .send({ content: '[TEST_CRISIS] second distress phrase inside cooldown' });
+        expect(crisisRes2.status).toBe(201);
+        expect(crisisRes2.body.supportResource).toBeUndefined();
+
+        const safetyCalls = infoSpy.mock.calls.filter(([, meta]) => {
+          if (!meta || typeof meta !== 'object' || !('event' in meta)) {
+            return false;
+          }
+          const eventName = (meta as { event?: unknown }).event;
+          return (
+            typeof eventName === 'string' &&
+            (eventName.startsWith('safety_') || eventName === 'support_card_shown')
+          );
+        });
+        expect(safetyCalls.length).toBeGreaterThanOrEqual(4);
+        for (const call of safetyCalls) {
+          expect(call[2]).toBeUndefined();
+        }
+        const serialized = JSON.stringify(safetyCalls);
+        expect(serialized).toContain('safety_signal');
+        expect(serialized).toContain('safety_state_transition');
+        expect(serialized).toContain('support_card_shown');
+        expect(serialized).not.toContain('uid_test_001');
+        expect(serialized).not.toContain('100001');
+        expect(serialized).not.toContain('msg_user_new');
+        expect(serialized).not.toContain('msg_assistant_new');
+        expect(serialized).not.toContain('trace_should_never_leak');
+        expect(serialized).not.toContain('private distress phrase');
+      } finally {
+        infoSpy.mockRestore();
+      }
+    });
   });
 });
