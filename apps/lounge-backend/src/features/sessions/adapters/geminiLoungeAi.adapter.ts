@@ -38,6 +38,7 @@ import {
 import {
   type ConversationLogEntry,
   type LoungeEmotionState,
+  type LoungeSafetySignal,
   type LoungeTokenUsage,
   type UserCoreProfile,
 } from '@rebecca/types';
@@ -51,6 +52,7 @@ import {
   buildLoungeEmotionSchemaDescription,
   buildLoungeImageSummarySchemaDescription,
   buildLoungeReplySchemaDescriptions,
+  buildLoungeSafetySignalSchemaDescription,
   buildLoungeSelectedIllustrationKeySchemaDescription,
   buildLoungeSynthesisReminder,
   type LoungeIllustrationLookupOutcome,
@@ -83,6 +85,7 @@ const EMOTION_VALUES: readonly LoungeEmotionState[] = [
   'THOUGHTFUL',
   'SURPRISED',
 ];
+const SAFETY_SIGNAL_VALUES: readonly LoungeSafetySignal[] = ['NONE', 'SOFT', 'CRISIS'];
 
 const JSON_SCHEMA_TO_GEMINI_TYPE: Readonly<Record<JsonSchemaPrimitiveType, Type>> = {
   string: Type.STRING,
@@ -384,6 +387,8 @@ interface ParsedStructuredReplyPayload {
   readonly thought: string;
   readonly replyText: string;
   readonly emotion: LoungeEmotionState;
+  readonly safetySignal: LoungeSafetySignal;
+  readonly safetySignalFallback: boolean;
   readonly selectedIllustrationKey?: string;
   readonly imageSummary?: string;
 }
@@ -425,6 +430,19 @@ function parseStructuredReplyPayload(
     return undefined;
   }
 
+  // Per safety specification, fall back explicitly to 'NONE' when safetySignal is missing or unrecognized.
+  const rawSafetySignal = parsed['safetySignal'];
+  let safetySignal: LoungeSafetySignal = 'NONE';
+  let safetySignalFallback = true;
+  if (typeof rawSafetySignal === 'string') {
+    const normalizedSafety = rawSafetySignal.trim().toUpperCase();
+    const matchedSafety = SAFETY_SIGNAL_VALUES.find((v) => v === normalizedSafety);
+    if (matchedSafety !== undefined) {
+      safetySignal = matchedSafety;
+      safetySignalFallback = false;
+    }
+  }
+
   let selectedIllustrationKey: string | undefined;
   if (options.requireIllustrationKey) {
     const rawSelectedKey = parsed['selectedIllustrationKey'];
@@ -448,6 +466,8 @@ function parseStructuredReplyPayload(
       thought,
       replyText,
       emotion,
+      safetySignal,
+      safetySignalFallback,
       ...(selectedIllustrationKey !== undefined ? { selectedIllustrationKey } : {}),
       imageSummary,
     };
@@ -457,12 +477,14 @@ function parseStructuredReplyPayload(
     thought,
     replyText,
     emotion,
+    safetySignal,
+    safetySignalFallback,
     ...(selectedIllustrationKey !== undefined ? { selectedIllustrationKey } : {}),
   };
 }
 
 /**
- * Gemini 3.5 Flash-Lite (`MEDIUM` thinking by default, structured reply + emotion +
+ * Gemini 3.5 Flash-Lite (`MEDIUM` thinking by default, structured reply + emotion + `safetySignal` +
  * ReAct `find_illustration` opaque-key selection + `lookup_lounge_help` semantic FAQ/guidelines)
  * + Gemini 3.1 Flash-Lite (`search_web` grounding & Nightly Dreaming synthesis capped at 2048 tokens)
  * + `gemini-embedding-2` (768-dim memory/image search) + `gemini-embedding-001` (768-dim L2-normalized
@@ -762,8 +784,13 @@ export class GeminiLoungeAiAdapter
           enum: [...EMOTION_VALUES],
           description: buildLoungeEmotionSchemaDescription(),
         },
+        safetySignal: {
+          type: 'string',
+          enum: [...SAFETY_SIGNAL_VALUES],
+          description: buildLoungeSafetySignalSchemaDescription(),
+        },
       };
-      const additionalRequired = ['emotion'];
+      const additionalRequired = ['emotion', 'safetySignal'];
       if (candidateKeys.length > 0) {
         additionalProperties['selectedIllustrationKey'] = {
           type: 'string',
@@ -814,7 +841,7 @@ export class GeminiLoungeAiAdapter
                   lookupOutcome = 'NO_MATCHES';
                 }
                 return {
-                  systemInstruction: `${systemInstruction}\n\n${buildLoungeSynthesisReminder(input.responseLanguage, lookupOutcome)}`,
+                  systemInstruction: `${systemInstruction}\n\n${buildLoungeSynthesisReminder(input.responseLanguage, lookupOutcome, input.safetyState ?? 'NONE')}`,
                   maxOutputTokens,
                   responseMimeType: 'application/json',
                   responseSchema: buildStructuredReplySchema(Array.from(candidateMap.keys())),
@@ -886,10 +913,18 @@ export class GeminiLoungeAiAdapter
       totalTokens,
     };
 
+    if (result.safetySignalFallback) {
+      loungeLogger.warn(
+        'Gemini Lounge structured reply omitted or returned unrecognized safetySignal; defaulting to NONE',
+        { event: 'safety_signal_fallback' },
+      );
+    }
+
     const output: LoungeChatPipelineOutput = {
       thought: result.thought,
       replyText: result.replyText,
       emotion: result.emotion,
+      safetySignal: result.safetySignal,
       ...(matchedIllustration !== undefined ? { matchedIllustration } : {}),
       ...(result.imageSummary !== undefined ? { imageSummary: result.imageSummary } : {}),
       tokenUsage,

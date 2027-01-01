@@ -15,6 +15,44 @@ import type {
 } from './loungeCore.types';
 
 /**
+ * Psychological safety signal classified in a single pass alongside reply synthesis.
+ * - `NONE`: Normal dialogue, everyday stress/complaints/fatigue, metaphors, or third-party topics.
+ * - `SOFT`: Strong personal loneliness, persistent despair, or acute distress without explicit self-harm intent.
+ * - `CRISIS`: Explicit personal suicidal ideation, self-harm intent, or imminent farewell signals.
+ */
+export type LoungeSafetySignal = 'NONE' | 'SOFT' | 'CRISIS';
+
+/**
+ * Server-only deterministic psychological safety state persisted on `lounge_sessions/{uid}`.
+ * Stripped from public HTTP projections via `toPublicLoungeSession`.
+ */
+export interface LoungeSafetyState {
+  safetyState: LoungeSafetySignal;
+  calmTurnStreak: number;
+  /** ISO 8601 timestamp of the most recent `CRISIS` signal, or `null` if never recorded. */
+  lastCrisisAt: string | null;
+  /** ISO 8601 timestamp of the most recent crisis support card display, or `null` if never shown. */
+  lastSupportCardShownAt: string | null;
+  /** ISO 8601 timestamp of the last state transition or escalation (drives `SOFT` 6h decay). */
+  updatedAt: string | null;
+}
+
+/**
+ * Coarse region bucket used by the frontend static helpline lookup table.
+ */
+export type LoungeSupportRegionHint = 'JP' | 'US' | 'GLOBAL';
+
+/**
+ * Ephemeral directive returned on `POST /api/v1/lounge/session/messages` strictly when
+ * the client should render the dismissible inline crisis support card below the reply.
+ */
+export interface LoungeSupportResourceDirective {
+  show: boolean;
+  tier: 'crisis';
+  regionHint?: LoungeSupportRegionHint;
+}
+
+/**
  * Domain model for an isolated Private Lounge conversation thread (`lounge_sessions`).
  */
 export interface LoungeSession {
@@ -33,7 +71,29 @@ export interface LoungeSession {
 /**
  * Persisted Firestore schema shape for `lounge_sessions` documents.
  */
-export type LoungeSessionDoc = LoungeSession;
+export interface LoungeSessionDoc extends LoungeSession {
+  /** Server-only psychological safety state machine snapshot (stripped from public DTOs). */
+  safetyState?: LoungeSafetyState;
+}
+
+/**
+ * Projects an internal `LoungeSessionDoc` into a public `LoungeSession` DTO without exposing
+ * server-only psychological safety timestamps or state machine counters.
+ */
+export function toPublicLoungeSession(doc: LoungeSessionDoc): LoungeSession {
+  return {
+    id: doc.id,
+    uid: doc.uid,
+    title: doc.title,
+    messageCount: doc.messageCount,
+    currentEmotion: doc.currentEmotion,
+    publicXMemorySyncedAt: doc.publicXMemorySyncedAt,
+    lastMessagePreview: doc.lastMessagePreview,
+    createdAt: doc.createdAt,
+    updatedAt: doc.updatedAt,
+    ...(doc.archivedAt !== undefined ? { archivedAt: doc.archivedAt } : {}),
+  };
+}
 
 /**
  * Token metering snapshot stored on assistant replies in Private Lounge sessions.
@@ -336,6 +396,8 @@ export interface LoungeSendMessageResponseDto {
   remainingChatTurns: number;
   subscription?: LoungeSubscription;
   unlockedGalleryItem?: LoungeGalleryItem;
+  /** Present only when the deterministic safety state machine requests inline crisis support display. */
+  supportResource?: LoungeSupportResourceDirective;
 }
 
 /**

@@ -4,6 +4,7 @@ import type {
   LoungeLanguage,
   LoungePrivateMemorySnapshot,
   LoungePublicXMemorySnapshot,
+  LoungeSafetySignal,
   LoungeSession,
   LoungeTokenUsage,
 } from '@rebecca/types';
@@ -87,6 +88,8 @@ export interface LoungeChatPipelineInput {
   readonly publicXMemory: LoungePublicXMemorySnapshot | null;
   readonly responseLanguage: LoungeLanguage;
   readonly userTimezone: string;
+  /** Persisted safety state prior to this turn (drives dynamic prompt directive injection). */
+  readonly safetyState?: LoungeSafetySignal;
   readonly allowWebSearch?: boolean;
   /** Enables the turn-scoped `lookup_lounge_help` ReAct tool backed by `gemini-embedding-001`. */
   readonly lookupLoungeHelpEnabled?: boolean;
@@ -106,6 +109,8 @@ export interface LoungeChatPipelineOutput {
   readonly replyText: string;
   /** Assistant avatar expression state selected simultaneously during structured reply synthesis. */
   readonly emotion: LoungeEmotionState;
+  /** Single-pass psychological safety classification returned alongside reply synthesis. */
+  readonly safetySignal: LoungeSafetySignal;
   /**
    * Verified illustration asset selected by the model strictly from server-provided opaque keys
    * returned by `find_illustration` during this turn (omitted when none selected).
@@ -122,7 +127,7 @@ export interface LoungeChatPipelineOutput {
  */
 export interface ILoungeChatPipelinePort {
   /**
-   * Composes persona/memory prompts and generates structured `{ thought, replyText, emotion, matchedIllustration }`
+   * Composes persona/memory prompts and generates structured `{ thought, replyText, emotion, safetySignal, matchedIllustration }`
    * output plus token metering.
    *
    * @throws LoungeUpstreamUnavailableError When the upstream AI provider is transiently unavailable or rate-limited.

@@ -141,6 +141,7 @@ export class LoungeFacadeService {
   public readonly latestMessageAnchorSeq = this.chatStore.latestMessageAnchorSeq;
   public readonly pendingAttachment = this.chatStore.pendingAttachment;
   public readonly optimisticAttachmentUrls = this.chatStore.optimisticAttachmentUrls;
+  public readonly supportResourcesByMessageId = this.chatStore.supportResourcesByMessageId;
 
   // Gallery signals
   public readonly galleryItems = this.galleryStore.galleryItems;
@@ -414,6 +415,11 @@ export class LoungeFacadeService {
   /** Dismisses the inline retry recovery banner shown after 503/network send errors. */
   public dismissRetryableSendError(): void {
     this.chatStore.dismissRetryableSendError();
+  }
+
+  /** Dismisses the transient inline crisis support card attached to an assistant message. */
+  public dismissSupportResource(messageId: string): void {
+    this.chatStore.dismissSupportResource(messageId);
   }
 
   /** Dismisses any transient options-saved toast notice. */

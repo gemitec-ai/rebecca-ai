@@ -8,6 +8,7 @@ import {
   LOUNGE_ERROR_CODE_TURN_IN_PROGRESS,
   projectEffectiveLoungeQuota,
   toPublicLoungeMessage,
+  toPublicLoungeSession,
   type LoungeMessage,
   type LoungeMessageListResponseDto,
   type LoungePaginationQueryDto,
@@ -15,6 +16,7 @@ import {
   type LoungeSendMessageRequestDto,
   type LoungeSendMessageResponseDto,
   type LoungeSession,
+  type LoungeSupportResourceDirective,
   type LoungeTokenUsage,
 } from '@rebecca/types';
 import {
@@ -60,6 +62,7 @@ import type {
 } from '../ports/loungeAi.port';
 import type { ILoungeSessionRepository } from '../repositories/loungeSession.repository';
 import { DELETED_USER_MESSAGE_PLACEHOLDER } from '../domain/loungePrompt.composer';
+import { resolveLoungeSupportRegionHint } from '../domain/loungeSafetyState.engine';
 import { parseAndValidateSendMessageRequest } from '../validators/loungeSession.validator';
 
 /** Maximum total character budget of raw conversation history (including attachment summaries and displayed illustration captions) injected into Gemini Flash-Lite. */
@@ -263,7 +266,7 @@ export class LoungeSessionUseCase implements ILoungeSessionUseCase {
     }
     const existing = await this.sessionRepository.findSessionByUid(uid);
     if (existing) {
-      return existing;
+      return toPublicLoungeSession(existing);
     }
     if (user.status === 'SUSPENDED') {
       return {
@@ -286,7 +289,7 @@ export class LoungeSessionUseCase implements ILoungeSessionUseCase {
     const syncedAt = snapshot?.syncedAt ?? new Date().toISOString();
     const session = await this.sessionRepository.getOrCreateSingletonSession(uid, syncedAt);
     loungeLogger.info('Initialized Private Lounge singleton session', { uid }, traceHeader);
-    return session;
+    return toPublicLoungeSession(session);
   }
 
   /**
@@ -512,7 +515,7 @@ export class LoungeSessionUseCase implements ILoungeSessionUseCase {
 
       const pipelineResult = await this.chatPipeline.generateReply({
         uid,
-        session,
+        session: toPublicLoungeSession(session),
         userPrompt: content,
         ...(processedAttachment
           ? {
@@ -529,6 +532,7 @@ export class LoungeSessionUseCase implements ILoungeSessionUseCase {
         publicXMemory,
         responseLanguage: user.language,
         userTimezone: safeTimezone,
+        safetyState: session.safetyState?.safetyState ?? 'NONE',
         allowWebSearch,
         lookupLoungeHelpEnabled: true,
         helpUserSnapshot,
@@ -564,6 +568,7 @@ export class LoungeSessionUseCase implements ILoungeSessionUseCase {
         assistantThought: pipelineResult.thought,
         assistantEmotion,
         assistantTokenUsage: totalTokenUsage,
+        safetySignal: pipelineResult.safetySignal,
         imageAssetId: matchedImage?.assetId,
         imageUrl: matchedImage?.imageUrl,
         publicXMemorySyncedAt: publicXMemory?.syncedAt,
@@ -572,6 +577,34 @@ export class LoungeSessionUseCase implements ILoungeSessionUseCase {
       // Turn is permanently committed in Firestore; post-commit enrichments run in parallel and never fail the request.
       turnCommitted = true;
       reservationReceipt = null;
+
+      // Emit strictly anonymous safety telemetry (zero UID, xUserId, sessionId, messageId, traceHeader, or text).
+      if (pipelineResult.safetySignal === 'SOFT' || pipelineResult.safetySignal === 'CRISIS') {
+        loungeLogger.info('Lounge safety signal detected', {
+          event: 'safety_signal',
+          signal: pipelineResult.safetySignal,
+        });
+      }
+      if (persisted.safetyTransition.transitioned) {
+        loungeLogger.info('Lounge safety state transitioned', {
+          event: 'safety_state_transition',
+          from: persisted.safetyTransition.previousState,
+          to: persisted.safetyTransition.nextState.safetyState,
+        });
+      }
+      let supportResource: LoungeSupportResourceDirective | undefined;
+      if (persisted.safetyTransition.showSupportCard) {
+        const regionHint = resolveLoungeSupportRegionHint(clientGeo, user.language);
+        supportResource = {
+          show: true,
+          tier: 'crisis',
+          regionHint,
+        };
+        loungeLogger.info('Lounge crisis support card shown', {
+          event: 'support_card_shown',
+          regionHint,
+        });
+      }
 
       const persistedImageAssetId = persisted.assistantMessage.imageAssetId;
       const persistedImageUrl = persisted.assistantMessage.imageUrl;
@@ -675,6 +708,7 @@ export class LoungeSessionUseCase implements ILoungeSessionUseCase {
         remainingChatTurns: latestSubscription.remainingChatTurns,
         subscription: latestSubscription,
         ...(responseUnlockedGalleryItem ? { unlockedGalleryItem: responseUnlockedGalleryItem } : {}),
+        ...(supportResource ? { supportResource } : {}),
       };
     } catch (err) {
       if (!turnCommitted) {

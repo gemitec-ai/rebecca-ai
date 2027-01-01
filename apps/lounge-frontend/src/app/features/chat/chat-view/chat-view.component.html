@@ -36,6 +36,7 @@
         #chatStream
         id="chat-message-stream"
         class="chat-stream"
+        tabindex="-1"
         aria-live="polite"
         (scroll)="onChatScroll($event)"
       >
@@ -130,6 +131,15 @@
                 }
               </div>
             </article>
+            @if (facade.supportResourcesByMessageId()[msg.id]; as supportDirective) {
+              @if (supportDirective.show) {
+                <app-crisis-support-card
+                  [messageId]="msg.id"
+                  [regionHint]="supportDirective.regionHint ?? 'GLOBAL'"
+                  (dismissed)="onDismissSupportResource($event)"
+                />
+              }
+            }
           } @else if (msg.role === 'USER') {
             <article
               class="message-row from-user"

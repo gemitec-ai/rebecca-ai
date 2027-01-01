@@ -342,12 +342,16 @@ export type {
   LoungeQuotaLedgerDoc,
   LoungeRagMemoryDoc,
   LoungeRuntimeSettingsDoc,
+  LoungeSafetySignal,
+  LoungeSafetyState,
   LoungeSenderRole,
   LoungeSessionDoc,
   LoungeSubscription,
   LoungeSubscriptionDoc,
   LoungeSubscriptionStatus,
   LoungeSubscriptionTier,
+  LoungeSupportRegionHint,
+  LoungeSupportResourceDirective,
   LoungeSuspensionCategory,
   LoungeSuspensionSource,
   LoungeSuspensionSubscriptionAction,
@@ -364,6 +368,7 @@ export type {
 export {
   toPublicLoungeAnnouncement,
   toPublicLoungeCreditLot,
+  toPublicLoungeSession,
   toPublicLoungeSubscription,
 } from '@rebecca/types';
 

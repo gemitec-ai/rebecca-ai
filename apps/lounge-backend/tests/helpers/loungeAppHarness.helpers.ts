@@ -12,10 +12,14 @@ import type {
   LoungePaginationQueryDto,
   LoungePersonaBranding,
   LoungeRagMemory,
+  LoungeSafetySignal,
   LoungeSession,
+  LoungeSessionDoc,
   LoungeSubscription,
   LoungeUserDoc,
 } from '@rebecca/types';
+import { toPublicLoungeSession } from '@rebecca/types';
+import { transitionLoungeSafetyState } from '../../src/features/sessions/domain/loungeSafetyState.engine';
 import {
   createLoungeApp,
   createProductionLoungeDependencies,
@@ -136,7 +140,7 @@ export function buildFakeLoungeAppDeps(overrides: FakeLoungeAppDepsOverrides = {
         }
       : overrides.subscription;
 
-  let activeSession: LoungeSession | null =
+  let activeSession: LoungeSessionDoc | null =
     overrides.session === undefined
       ? {
           id: 'uid_test_001',
@@ -515,7 +519,7 @@ export function buildFakeLoungeAppDeps(overrides: FakeLoungeAppDepsOverrides = {
       if (overrides.failAppendMessage) {
         throw new Error('Firestore transaction aborted');
       }
-      const base = activeSession ?? {
+      const base: LoungeSessionDoc = activeSession ?? {
         id: input.uid,
         uid: input.uid,
         title: 'Private Lounge',
@@ -526,16 +530,24 @@ export function buildFakeLoungeAppDeps(overrides: FakeLoungeAppDepsOverrides = {
         createdAt: '2026-11-22T12:00:00.000Z',
         updatedAt: '2026-11-22T12:00:00.000Z',
       };
+      const safetyTransition = transitionLoungeSafetyState(
+        base.safetyState,
+        input.safetySignal,
+        '2026-11-22T12:10:01.000Z',
+      );
+      const nextSession: LoungeSessionDoc = {
+        ...base,
+        messageCount: base.messageCount + 2,
+        currentEmotion: input.assistantEmotion,
+        ...(input.publicXMemorySyncedAt
+          ? { publicXMemorySyncedAt: input.publicXMemorySyncedAt }
+          : {}),
+        safetyState: safetyTransition.nextState,
+        lastMessagePreview: input.assistantContent,
+      };
+      activeSession = nextSession;
       return {
-        session: {
-          ...base,
-          messageCount: base.messageCount + 2,
-          currentEmotion: input.assistantEmotion,
-          ...(input.publicXMemorySyncedAt
-            ? { publicXMemorySyncedAt: input.publicXMemorySyncedAt }
-            : {}),
-          lastMessagePreview: input.assistantContent,
-        },
+        session: toPublicLoungeSession(nextSession),
         userMessage: {
           id: 'msg_user_new',
           sessionId: input.sessionId,
@@ -557,6 +569,7 @@ export function buildFakeLoungeAppDeps(overrides: FakeLoungeAppDepsOverrides = {
           tokenUsage: input.assistantTokenUsage,
           createdAt: '2026-11-22T12:10:01.000Z',
         },
+        safetyTransition,
       };
     },
     async indexPrivateTurnMemory() {
@@ -618,10 +631,17 @@ export function buildFakeLoungeAppDeps(overrides: FakeLoungeAppDepsOverrides = {
         const found = await input.findIllustrationCandidates('evening coffee lounge');
         matchedIllustration = found[0];
       }
+      let safetySignal: LoungeSafetySignal = 'NONE';
+      if (input.userPrompt.includes('[TEST_CRISIS]')) {
+        safetySignal = 'CRISIS';
+      } else if (input.userPrompt.includes('[TEST_SOFT]')) {
+        safetySignal = 'SOFT';
+      }
       return {
         thought: '嬉しい報告を聞いたときの反応を考え中',
         replyText: 'えっ、ほんと！？それすごく嬉しいじゃん！',
         emotion: 'SURPRISED',
+        safetySignal,
         ...(matchedIllustration ? { matchedIllustration } : {}),
         tokenUsage: { promptTokens: 210, candidatesTokens: 48, totalTokens: 258 },
         usedWebSearch: Boolean(overrides.usedWebSearch),

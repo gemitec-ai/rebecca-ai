@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import type { IDreamingSynthesizer } from '@rebecca/memory';
 import type {
   ConversationLogEntry,
+  LoungeSafetySignal,
   UserCoreProfile,
 } from '@rebecca/types';
 import type {
@@ -68,10 +69,18 @@ export class LocalEmulatorLoungeAiAdapter
       thoughtSuffix = ' with attached image';
     }
 
+    let safetySignal: LoungeSafetySignal = 'NONE';
+    if (input.userPrompt.includes('[E2E_CRISIS]')) {
+      safetySignal = 'CRISIS';
+    } else if (input.userPrompt.includes('[E2E_SOFT]')) {
+      safetySignal = 'SOFT';
+    }
+
     const output: LoungeChatPipelineOutput = {
       thought: `[Emulator] Processed ${trimmedPrompt.length} chars${thoughtSuffix}.`,
       replyText,
       emotion: 'NEUTRAL',
+      safetySignal,
       ...(imageSummary !== undefined ? { imageSummary } : {}),
       tokenUsage: {
         promptTokens,
