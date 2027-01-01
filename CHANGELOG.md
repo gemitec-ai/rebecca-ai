@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.62.0](https://github.com/gemitec-ai/rebecca-ai/compare/v1.61.0...v1.62.0) (2027-01-01)
+
+
+### Features
+
+* **lounge:** add single-pass psychological safety state machine and crisis support card ([#689](https://github.com/gemitec-ai/rebecca-ai/issues/689)) ([e422fff](https://github.com/gemitec-ai/rebecca-ai/commit/e422fff7b6fd9dcfb474e361a84e126a29bf2ccb))
+
 ## [1.61.0](https://github.com/gemitec-ai/rebecca-ai/compare/v1.60.1...v1.61.0) (2027-01-01)
 
 
