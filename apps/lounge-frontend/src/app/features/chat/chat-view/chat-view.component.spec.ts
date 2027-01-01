@@ -515,4 +515,29 @@ describe('ChatViewComponent', () => {
     expect(facade.supportResourcesByMessageId()).toEqual({});
     expect(document.activeElement?.id).toBe('chat-composer-input');
   });
+
+  it('restores focus to chat stream fallback when dismissing crisis support card while composer is disabled', async () => {
+    facade.accountSummary.update((prev) =>
+      prev
+        ? {
+            ...prev,
+            subscription: { ...prev.subscription, remainingChatTurns: 0, dailyRemainingTurns: 0 },
+          }
+        : prev,
+    );
+    facade.supportResourcesByMessageId.set({
+      msg_init_a: { show: true, tier: 'crisis' },
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(queryRequired<HTMLTextAreaElement>(fixture, '#chat-composer-input').disabled).toBe(true);
+    queryRequired<HTMLButtonElement>(fixture, '.crisis-card-dismiss-btn').click();
+    await flushMicrotasks();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect((fixture.nativeElement as HTMLElement).querySelector('[data-support-card-for="msg_init_a"]')).toBeNull();
+    expect(document.activeElement?.id).toBe('chat-message-stream');
+  });
 });

@@ -50,6 +50,8 @@
   line-height: 1.35;
   color: var(--text-primary);
   overflow-wrap: break-word;
+  word-break: auto-phrase;
+  text-wrap: balance;
 }
 
 .crisis-card-dismiss-btn {
@@ -85,6 +87,7 @@
   font-size: 0.8rem;
   line-height: 1.48;
   color: var(--text-secondary);
+  word-break: auto-phrase;
 }
 
 .crisis-resource-list {
@@ -129,6 +132,7 @@
 }
 
 .crisis-resource-link {
+  min-width: 44px;
   min-height: 44px;
   padding: 0.45rem 0.75rem;
   border-radius: 0.55rem;
@@ -167,6 +171,7 @@
   font-size: 0.75rem;
   line-height: 1.45;
   color: var(--text-muted);
+  word-break: auto-phrase;
 }
 
 @media (max-width: 960px) {
@@ -183,18 +188,22 @@
 
   .crisis-support-card {
     max-width: 100%;
-    padding: 0.65rem 0.75rem 0.6rem;
-    gap: 0.4rem;
+    padding: 0.55rem 0.7rem;
+    gap: 0.35rem;
+  }
+
+  .crisis-card-title {
+    font-size: 0.8125rem;
   }
 
   .crisis-resource-item {
-    padding: 0.45rem 0 0.4rem;
-    gap: 0.3rem;
+    padding: 0.38rem 0 0.35rem;
+    gap: 0.25rem;
   }
 
   .crisis-resource-link {
     flex: 1 1 auto;
-    min-width: 0;
+    min-width: 44px;
     padding: 0.4rem 0.65rem;
   }
 }

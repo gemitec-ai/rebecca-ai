@@ -53,7 +53,7 @@ describe('CrisisSupportCardComponent', () => {
     const mhlwLink = el.querySelector('a[href="https://www.mhlw.go.jp/mamorouyokokoro/"]');
     expect(mhlwLink?.getAttribute('target')).toBe('_blank');
     expect(mhlwLink?.getAttribute('rel')).toBe('noopener noreferrer');
-    expect(mhlwLink?.getAttribute('aria-label')).toContain('mhlw.go.jp');
+    expect(mhlwLink?.getAttribute('aria-label')).toBe('Webサイト mhlw.go.jp');
     expect(el.querySelector('a[href="tel:0120061338"]')).not.toBeNull();
     expect(el.querySelector('a[href="tel:0120279338"]')).not.toBeNull();
   });
@@ -92,7 +92,7 @@ describe('CrisisSupportCardComponent', () => {
     expect(globalLink?.getAttribute('rel')).toBe('noopener noreferrer');
 
     const dismissBtn = el.querySelector<HTMLButtonElement>('.crisis-card-dismiss-btn');
-    expect(dismissBtn?.getAttribute('aria-label')).toBeTruthy();
+    expect(dismissBtn?.getAttribute('aria-label')).toBe('Dismiss support resources card');
     dismissBtn?.click();
     expect(emittedIds).toEqual(['msg_crisis_01']);
   });

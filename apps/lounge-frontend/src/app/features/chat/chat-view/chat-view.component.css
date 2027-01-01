@@ -682,7 +682,7 @@
   }
 
   .from-assistant .message-bubble {
-    max-width: calc(100% - 54px);
+    max-width: calc(100% - 52px);
   }
 
   .composer-bar {

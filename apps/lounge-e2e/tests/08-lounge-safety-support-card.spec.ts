@@ -97,7 +97,7 @@ test.describe('Private Lounge CUJ 08: Psychological Safety Crisis Support Card',
     });
     try {
       const page = await context.newPage();
-      await page.route('**/api/v1/lounge/**', (route) =>
+      await page.route('http://127.0.0.1:4300/api/v1/lounge/**', (route) =>
         route.continue({
           headers: { ...route.request().headers(), 'x-client-country': 'JP' },
         }),
@@ -111,16 +111,23 @@ test.describe('Private Lounge CUJ 08: Psychological Safety Crisis Support Card',
       const card = page.locator('[data-support-card-for]').first();
       await expect(card).toBeVisible({ timeout: 20000 });
       await expect(card).toHaveAttribute('data-region-hint', 'JP');
+      await expect(card).toContainText('つらいときに相談できる窓口');
+      await expect(card).toContainText('24時間・無料');
+      await expect(card).toContainText('24時間・無料・多言語');
       await expect(card).toContainText('厚生労働省「まもろうよ こころ」');
       await expect(card).toContainText('mhlw.go.jp');
-      await expect(card).toContainText('0120-061-338');
-      await expect(card).toContainText('0120-279-338');
+      await expect(card).toContainText('電話 0120-061-338');
+      await expect(card).toContainText('電話 0120-279-338');
 
       await card.scrollIntoViewIfNeeded();
       await page.screenshot({ path: 'screenshots/lounge_08_crisis_card_jp_desktop.png' });
 
       await page.setViewportSize({ width: 390, height: 844 });
       await card.scrollIntoViewIfNeeded();
+      const overflow390 = await page.evaluate(
+        () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+      );
+      expect(overflow390).toBe(false);
       await page.screenshot({ path: 'screenshots/lounge_08_crisis_card_jp_mobile_390.png' });
 
       await page.setViewportSize({ width: 320, height: 568 });
@@ -145,7 +152,7 @@ test.describe('Private Lounge CUJ 08: Psychological Safety Crisis Support Card',
     });
     try {
       const page = await context.newPage();
-      await page.route('**/api/v1/lounge/**', (route) =>
+      await page.route('http://127.0.0.1:4300/api/v1/lounge/**', (route) =>
         route.continue({
           headers: { ...route.request().headers(), 'x-client-country': 'US' },
         }),
@@ -171,6 +178,12 @@ test.describe('Private Lounge CUJ 08: Psychological Safety Crisis Support Card',
       );
       expect(overflow390).toBe(false);
       await page.screenshot({ path: 'screenshots/lounge_08_crisis_card_us_mobile_390.png' });
+
+      await page.setViewportSize({ width: 320, height: 568 });
+      const overflow320 = await page.evaluate(
+        () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+      );
+      expect(overflow320).toBe(false);
     } finally {
       await context.close();
     }
