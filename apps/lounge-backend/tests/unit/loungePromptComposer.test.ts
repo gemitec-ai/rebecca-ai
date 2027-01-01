@@ -567,5 +567,63 @@ describe('Private Lounge Prompt Composer & Language Policies', () => {
         'do not claim to show an image or tease an unavailable one',
       );
     });
+
+    it('includes safety base instruction always and dynamic directive strictly for SOFT/CRISIS', async () => {
+      const baseInput = {
+        uid: 'uid_prompt_safety',
+        session: {
+          id: 'uid_prompt_safety',
+          uid: 'uid_prompt_safety',
+          title: 'Private Lounge',
+          messageCount: 2,
+          currentEmotion: 'NEUTRAL' as const,
+          publicXMemorySyncedAt: '2027-01-01T00:00:00.000Z',
+          lastMessagePreview: '',
+          createdAt: '2027-01-01T00:00:00.000Z',
+          updatedAt: '2027-01-01T00:00:00.000Z',
+        },
+        userPrompt: 'hello',
+        responseLanguage: 'en' as const,
+        userTimezone: 'UTC',
+        privateMemory: { coreProfile: {}, recentRawMessages: [], vectorMemories: [] },
+        publicXMemory: null,
+      };
+      const embedQuery = jest.fn().mockResolvedValue([0.1, 0.2, 0.3]);
+
+      const nonePrompt = await composeLoungeDialoguePrompt({
+        input: { ...baseInput, safetyState: 'NONE' },
+        activePersonaId: 'rebecca',
+        embedQuery,
+      });
+      expect(nonePrompt.systemInstruction).toContain(
+        '[Psychological Safety Classification & First-Turn Crisis Protocol]',
+      );
+      expect(nonePrompt.systemInstruction).not.toContain('[Active Safety Context:');
+
+      const softPrompt = await composeLoungeDialoguePrompt({
+        input: { ...baseInput, safetyState: 'SOFT' },
+        activePersonaId: 'rebecca',
+        embedQuery,
+      });
+      expect(softPrompt.systemInstruction).toContain(
+        '[Active Safety Context: Elevated Distress (SOFT)]',
+      );
+
+      const crisisPrompt = await composeLoungeDialoguePrompt({
+        input: { ...baseInput, safetyState: 'CRISIS' },
+        activePersonaId: 'rebecca',
+        embedQuery,
+      });
+      expect(crisisPrompt.systemInstruction).toContain(
+        '[Active Safety Context: Crisis Support Mode (CRISIS)]',
+      );
+
+      expect(buildLoungeSynthesisReminder('en', 'SKIPPED', 'CRISIS')).toContain(
+        'ACTIVE SAFETY MODE (CRISIS)',
+      );
+      expect(buildLoungeSynthesisReminder('ja', 'SKIPPED', 'SOFT')).toContain(
+        'ACTIVE SAFETY MODE (SOFT)',
+      );
+    });
   });
 });

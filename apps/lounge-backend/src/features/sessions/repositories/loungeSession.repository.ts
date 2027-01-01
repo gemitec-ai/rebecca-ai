@@ -13,6 +13,7 @@ import {
   LOUNGE_ERROR_CODE_MESSAGE_DELETE_FORBIDDEN,
   LOUNGE_ERROR_CODE_MESSAGE_NOT_FOUND,
   toPublicLoungeMessage,
+  toPublicLoungeSession,
   type ConversationLogEntry,
   type LoungeEmotionState,
   type LoungeMemoryCategory,
@@ -22,10 +23,15 @@ import {
   type LoungePaginationQueryDto,
   type LoungeRagMemory,
   type LoungeRagMemoryDoc,
+  type LoungeSafetySignal,
   type LoungeSession,
   type LoungeSessionDoc,
   type LoungeTokenUsage,
 } from '@rebecca/types';
+import {
+  transitionLoungeSafetyState,
+  type LoungeSafetyTransitionResult,
+} from '../domain/loungeSafetyState.engine';
 import {
   LoungeAuthError,
   LoungeForbiddenError,
@@ -162,6 +168,8 @@ export interface AppendLoungeMessagePairInput {
   readonly assistantThought?: string;
   readonly assistantEmotion: LoungeEmotionState;
   readonly assistantTokenUsage: LoungeTokenUsage;
+  /** Single-pass psychological safety signal emitted alongside the assistant reply. */
+  readonly safetySignal: LoungeSafetySignal;
   readonly imageAssetId?: string;
   readonly imageUrl?: string;
   readonly publicXMemorySyncedAt?: string;
@@ -174,6 +182,7 @@ export interface AppendLoungeMessagePairResult {
   readonly session: LoungeSession;
   readonly userMessage: LoungeMessage;
   readonly assistantMessage: LoungeMessage;
+  readonly safetyTransition: LoungeSafetyTransitionResult;
 }
 
 /**
@@ -181,10 +190,10 @@ export interface AppendLoungeMessagePairResult {
  * (`lounge_sessions`, `lounge_messages`, and vectorized `lounge_rag_memories`).
  */
 export interface ILoungeSessionRepository {
-  /** Retrieves the caller's existing singleton session, or `null` if none exists yet. */
-  findSessionByUid(uid: string): Promise<LoungeSession | null>;
-  /** Retrieves or atomically creates the single persistent session owned 1:1 by `uid`. */
-  getOrCreateSingletonSession(uid: string, publicXMemorySyncedAt: string): Promise<LoungeSession>;
+  /** Retrieves the caller's existing singleton session document (including server-only `safetyState`), or `null` if none exists yet. */
+  findSessionByUid(uid: string): Promise<LoungeSessionDoc | null>;
+  /** Retrieves or atomically creates the single persistent session document owned 1:1 by `uid`. */
+  getOrCreateSingletonSession(uid: string, publicXMemorySyncedAt: string): Promise<LoungeSessionDoc>;
   /**
    * Lists paginated public messages ordered chronologically (`[oldest..newest]`) per page.
    *
@@ -260,7 +269,7 @@ export class LoungeSessionRepository implements ILoungeSessionRepository {
   ) {}
 
   /** Retrieves the caller's existing singleton session document, or `null` when not yet initialized. */
-  public async findSessionByUid(uid: string): Promise<LoungeSession | null> {
+  public async findSessionByUid(uid: string): Promise<LoungeSessionDoc | null> {
     assertLoungeRecordOwnedByUid({ uid }, uid, COLLECTIONS.LOUNGE_SESSIONS);
     const scoped = createUserScopedLoungeSessionDb(this.collections, uid);
     const snap = await scoped.sessionDoc().get();
@@ -272,7 +281,7 @@ export class LoungeSessionRepository implements ILoungeSessionRepository {
   public async getOrCreateSingletonSession(
     uid: string,
     publicXMemorySyncedAt: string,
-  ): Promise<LoungeSession> {
+  ): Promise<LoungeSessionDoc> {
     assertLoungeRecordOwnedByUid({ uid }, uid, COLLECTIONS.LOUNGE_SESSIONS);
     const scoped = createUserScopedLoungeSessionDb(this.collections, uid);
     const sessionRef = scoped.sessionDoc();
@@ -489,7 +498,7 @@ export class LoungeSessionRepository implements ILoungeSessionRepository {
     const trimmedThought = input.assistantThought?.trim();
     const assistantMessageId = `msg_${nowMs + 1}_a_${crypto.randomUUID().slice(0, 8)}`;
 
-    const { session, assistantMessage } = await this.firestore.runTransaction(
+    const { session, assistantMessage, safetyTransition } = await this.firestore.runTransaction(
       async (tx: Transaction) => {
         const [userSnap, snap, imageSnap] = await Promise.all([
           tx.get(scoped.userDoc()),
@@ -543,6 +552,12 @@ export class LoungeSessionRepository implements ILoungeSessionRepository {
                 updatedAt: userCreatedAt,
               };
 
+        const transition = transitionLoungeSafetyState(
+          baseSession.safetyState,
+          input.safetySignal,
+          assistantCreatedAt,
+        );
+
         const nextSession: LoungeSessionDoc = {
           ...baseSession,
           messageCount: baseSession.messageCount + 2,
@@ -551,6 +566,7 @@ export class LoungeSessionRepository implements ILoungeSessionRepository {
           ...(input.publicXMemorySyncedAt
             ? { publicXMemorySyncedAt: input.publicXMemorySyncedAt }
             : {}),
+          safetyState: transition.nextState,
           updatedAt: assistantCreatedAt,
         };
 
@@ -560,14 +576,19 @@ export class LoungeSessionRepository implements ILoungeSessionRepository {
           this.collections.loungeMessages.doc(committedAssistantMessage.id),
           committedAssistantMessage,
         );
-        return { session: nextSession, assistantMessage: committedAssistantMessage };
+        return {
+          session: nextSession,
+          assistantMessage: committedAssistantMessage,
+          safetyTransition: transition,
+        };
       },
     );
 
     return {
-      session,
+      session: toPublicLoungeSession(session),
       userMessage: toPublicLoungeMessage(userMessage),
       assistantMessage: toPublicLoungeMessage(assistantMessage),
+      safetyTransition,
     };
   }
 

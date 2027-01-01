@@ -76,56 +76,67 @@
                 [src]="getEmotionAvatarPath(msg.emotion)"
                 [alt]="facade.personaDisplayName()"
               />
-              <div class="message-bubble assistant-bubble">
-                <div class="message-meta">
-                  <span class="sender-name">{{ facade.personaDisplayName() }}</span>
-                  <time class="message-time" [attr.datetime]="msg.createdAt">
-                    {{ formatMessageTime(msg.createdAt) }}
-                  </time>
-                </div>
-                <p class="message-text">{{ msg.content }}</p>
+              <div class="assistant-message-column">
+                <div class="message-bubble assistant-bubble">
+                  <div class="message-meta">
+                    <span class="sender-name">{{ facade.personaDisplayName() }}</span>
+                    <time class="message-time" [attr.datetime]="msg.createdAt">
+                      {{ formatMessageTime(msg.createdAt) }}
+                    </time>
+                  </div>
+                  <p class="message-text">{{ msg.content }}</p>
 
-                @if (msg.imageUrl && !isImageBroken(msg.imageUrl)) {
-                  @let inlineImg = msg.imageUrl | loungeGalleryImage:'thumbnail';
-                  @if (inlineImg.status !== 'error' && inlineImg.status !== 'empty') {
-                    <button
-                      type="button"
-                      class="chat-inline-image-btn"
-                      [class.is-loading]="inlineImg.status === 'loading'"
-                      [class.is-newly-unlocked]="facade.isNewlyUnlockedAsset(msg.imageAssetId)"
-                      [attr.aria-busy]="inlineImg.status === 'loading' ? 'true' : null"
-                      [attr.aria-label]="
-                        inlineImg.status === 'loading'
-                          ? facade.t('attachmentLoadingLabel')
-                          : facade.t('viewFullImageAria')
-                      "
-                      (click)="imagePreviewRequested.emit({ imageUrl: msg.imageUrl, event: $event })"
-                    >
-                      @if (inlineImg.status === 'ready') {
-                        <img
-                          class="chat-inline-image"
-                          [src]="inlineImg.src"
-                          [alt]="facade.personaDisplayName()"
-                          (load)="onInlineImageLoad()"
-                          (error)="onInlineImageError(msg.imageUrl)"
-                        />
-                        <span class="inline-image-zoom-hint" aria-hidden="true">
-                          <span class="material-icons">zoom_in</span>
-                        </span>
-                      } @else {
-                        <span class="chat-inline-image-loading lounge-media-skeleton">
-                          <progress class="lounge-image-spinner" aria-hidden="true"></progress>
-                        </span>
-                      }
-                      @if (facade.isNewlyUnlockedAsset(msg.imageAssetId)) {
-                        <span class="inline-new-gallery-badge">
-                          <span class="material-icons inline-new-gallery-badge-icon" aria-hidden="true"
-                            >auto_awesome</span
-                          >
-                          <span>{{ facade.t('newGalleryBadge') }}</span>
-                        </span>
-                      }
-                    </button>
+                  @if (msg.imageUrl && !isImageBroken(msg.imageUrl)) {
+                    @let inlineImg = msg.imageUrl | loungeGalleryImage:'thumbnail';
+                    @if (inlineImg.status !== 'error' && inlineImg.status !== 'empty') {
+                      <button
+                        type="button"
+                        class="chat-inline-image-btn"
+                        [class.is-loading]="inlineImg.status === 'loading'"
+                        [class.is-newly-unlocked]="facade.isNewlyUnlockedAsset(msg.imageAssetId)"
+                        [attr.aria-busy]="inlineImg.status === 'loading' ? 'true' : null"
+                        [attr.aria-label]="
+                          inlineImg.status === 'loading'
+                            ? facade.t('attachmentLoadingLabel')
+                            : facade.t('viewFullImageAria')
+                        "
+                        (click)="imagePreviewRequested.emit({ imageUrl: msg.imageUrl, event: $event })"
+                      >
+                        @if (inlineImg.status === 'ready') {
+                          <img
+                            class="chat-inline-image"
+                            [src]="inlineImg.src"
+                            [alt]="facade.personaDisplayName()"
+                            (load)="onInlineImageLoad()"
+                            (error)="onInlineImageError(msg.imageUrl)"
+                          />
+                          <span class="inline-image-zoom-hint" aria-hidden="true">
+                            <span class="material-icons">zoom_in</span>
+                          </span>
+                        } @else {
+                          <span class="chat-inline-image-loading lounge-media-skeleton">
+                            <progress class="lounge-image-spinner" aria-hidden="true"></progress>
+                          </span>
+                        }
+                        @if (facade.isNewlyUnlockedAsset(msg.imageAssetId)) {
+                          <span class="inline-new-gallery-badge">
+                            <span class="material-icons inline-new-gallery-badge-icon" aria-hidden="true"
+                              >auto_awesome</span
+                            >
+                            <span>{{ facade.t('newGalleryBadge') }}</span>
+                          </span>
+                        }
+                      </button>
+                    }
+                  }
+                </div>
+                @if (facade.supportResourcesByMessageId()[msg.id]; as supportDirective) {
+                  @if (supportDirective.show) {
+                    <app-crisis-support-card
+                      [messageId]="msg.id"
+                      [regionHint]="supportDirective.regionHint ?? 'GLOBAL'"
+                      (dismissed)="facade.dismissSupportResource($event)"
+                    />
                   }
                 }
               </div>

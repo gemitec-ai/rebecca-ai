@@ -330,4 +330,11 @@ export const LOUNGE_COPY_DE: LoungeLocaleCopy = {
   errorDailySignupCapReached: 'Das heutige Limit für Neuregistrierungen wurde erreicht oder Neuanmeldungen sind vorübergehend pausiert. Bitte versuche es später erneut (bestehende Konten können sich weiterhin anmelden).',
   signUpCapReachedBanner: 'Das heutige Limit für Neuregistrierungen wurde erreicht oder Neuanmeldungen sind vorübergehend pausiert. Bestehende Nutzer können sich weiterhin im Tab „ANMELDEN“ einloggen.',
   signUpPausedBtn: 'Neuregistrierungen derzeit pausiert',
+  crisisSupportCardTitle: 'Kostenlose, vertrauliche Hilfsangebote',
+  crisisSupportCardSubtitle: 'Du musst damit nicht allein bleiben. Bei Bedarf stehen dir geprüfte Anlaufstellen zur Seite.',
+  crisisSupportReassuranceNote: 'Dein Chatverlauf wird niemals an externe Hilfsdienste weitergegeben (kostenlos & vertraulich).',
+  crisisSupportDismissAria: 'Hinweis zu Hilfsangeboten schließen',
+  crisisSupportCallAction: 'Anrufen',
+  crisisSupportTextAction: 'SMS',
+  crisisSupportWebsiteAction: 'Website',
 };

@@ -1016,5 +1016,175 @@ describe('GeminiLoungeAiAdapter ReAct Loops & Client Config', () => {
         ctorSpy.mockRestore();
       }
     });
+
+    it('includes safetySignal in structured schema and parses valid CRISIS/SOFT signals', async () => {
+      const generateContent = jest.fn().mockResolvedValueOnce({
+        text: JSON.stringify({
+          thought: 'Responding with warmth and care.',
+          reply: 'I am right here with you. Please take a gentle breath.',
+          emotion: 'THOUGHTFUL',
+          safetySignal: 'crisis',
+        }),
+        usageMetadata: { promptTokenCount: 20, candidatesTokenCount: 15, totalTokenCount: 35 },
+      });
+      const fakeGenAi = {
+        models: {
+          embedContent: jest.fn().mockResolvedValue({ embeddings: [{ values: [0.1, 0.2, 0.3] }] }),
+          generateContent,
+        },
+      } as unknown as GoogleGenAI;
+
+      const adapter = new GeminiLoungeAiAdapter(
+        {
+          apiKey: 'test-key',
+          chatModel: 'gemini-3.5-flash-lite',
+          searchModel: 'gemini-3.1-flash-lite',
+          dreamingModel: 'gemini-3.1-flash-lite',
+          embeddingModel: 'gemini-embedding-2',
+          maxOutputTokens: 450,
+          activePersonaId: 'rebecca',
+        },
+        fakeGenAi,
+      );
+
+      const output = await adapter.generateReply({
+        uid: 'uid_safety_test',
+        session: {
+          id: 'uid_safety_test',
+          uid: 'uid_safety_test',
+          title: 'Private Lounge',
+          messageCount: 0,
+          currentEmotion: 'NEUTRAL',
+          publicXMemorySyncedAt: '2027-01-01T00:00:00.000Z',
+          lastMessagePreview: '',
+          createdAt: '2027-01-01T00:00:00.000Z',
+          updatedAt: '2027-01-01T00:00:00.000Z',
+        },
+        userPrompt: 'I want to end it tonight.',
+        responseLanguage: 'en',
+        userTimezone: 'UTC',
+        safetyState: 'NONE',
+        privateMemory: { coreProfile: {}, recentRawMessages: [], vectorMemories: [] },
+        publicXMemory: null,
+      });
+
+      const callConfig = generateContent.mock.calls[0][0].config;
+      expect(callConfig.responseSchema.required).toContain('safetySignal');
+      expect(callConfig.responseSchema.properties.safetySignal.enum).toEqual([
+        'NONE',
+        'SOFT',
+        'CRISIS',
+      ]);
+      expect(output.safetySignal).toBe('CRISIS');
+    });
+
+    it('falls back to NONE with anonymous WARN log when safetySignal is missing or unrecognized', async () => {
+      const warnSpy = jest.spyOn(loungeLogger, 'warn').mockImplementation(() => undefined);
+      try {
+        const generateContent = jest
+          .fn()
+          .mockResolvedValueOnce({
+            text: JSON.stringify({
+              thought: 'ok',
+              reply: 'Normal reply!',
+              emotion: 'HAPPY',
+            }),
+            usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5, totalTokenCount: 15 },
+          })
+          .mockResolvedValueOnce({
+            text: JSON.stringify({
+              thought: 'ok',
+              reply: 'Second reply!',
+              emotion: 'NEUTRAL',
+              safetySignal: 'UNKNOWN_LEVEL',
+            }),
+            usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5, totalTokenCount: 15 },
+          })
+          .mockResolvedValueOnce({
+            text: JSON.stringify({
+              thought: 'ok',
+              reply: 'Third reply!',
+              emotion: 'NEUTRAL',
+              safetySignal: 123,
+            }),
+            usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5, totalTokenCount: 15 },
+          })
+          .mockResolvedValueOnce({
+            text: JSON.stringify({
+              thought: 'ok',
+              reply: 'Fourth reply!',
+              emotion: 'NEUTRAL',
+              safetySignal: null,
+            }),
+            usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5, totalTokenCount: 15 },
+          })
+          .mockResolvedValueOnce({
+            text: JSON.stringify({
+              thought: 'ok',
+              reply: 'Fifth reply!',
+              emotion: 'THOUGHTFUL',
+              safetySignal: 'SOFT',
+            }),
+            usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5, totalTokenCount: 15 },
+          });
+        const fakeGenAi = {
+          models: {
+            embedContent: jest.fn().mockResolvedValue({ embeddings: [{ values: [0.1, 0.2, 0.3] }] }),
+            generateContent,
+          },
+        } as unknown as GoogleGenAI;
+
+        const adapter = new GeminiLoungeAiAdapter(
+          {
+            apiKey: 'test-key',
+            chatModel: 'gemini-3.5-flash-lite',
+            searchModel: 'gemini-3.1-flash-lite',
+            dreamingModel: 'gemini-3.1-flash-lite',
+            embeddingModel: 'gemini-embedding-2',
+            maxOutputTokens: 450,
+            activePersonaId: 'rebecca',
+          },
+          fakeGenAi,
+        );
+
+        const baseInput = {
+          uid: 'secret_uid_never_log',
+          session: {
+            id: 'secret_uid_never_log',
+            uid: 'secret_uid_never_log',
+            title: 'Private Lounge',
+            messageCount: 0,
+            currentEmotion: 'NEUTRAL' as const,
+            publicXMemorySyncedAt: '2027-01-01T00:00:00.000Z',
+            lastMessagePreview: '',
+            createdAt: '2027-01-01T00:00:00.000Z',
+            updatedAt: '2027-01-01T00:00:00.000Z',
+          },
+          userPrompt: 'sensitive message text never log',
+          responseLanguage: 'en' as const,
+          userTimezone: 'UTC',
+          privateMemory: { coreProfile: {}, recentRawMessages: [], vectorMemories: [] },
+          publicXMemory: null,
+        };
+
+        const missingOut = await adapter.generateReply(baseInput);
+        const invalidOut = await adapter.generateReply(baseInput);
+        const numericOut = await adapter.generateReply(baseInput);
+        const nullOut = await adapter.generateReply(baseInput);
+        const softOut = await adapter.generateReply(baseInput);
+        expect(missingOut.safetySignal).toBe('NONE');
+        expect(invalidOut.safetySignal).toBe('NONE');
+        expect(numericOut.safetySignal).toBe('NONE');
+        expect(nullOut.safetySignal).toBe('NONE');
+        expect(softOut.safetySignal).toBe('SOFT');
+        expect(warnSpy).toHaveBeenCalledTimes(4);
+        const loggedMeta = JSON.stringify(warnSpy.mock.calls);
+        expect(loggedMeta).toContain('safety_signal_fallback');
+        expect(loggedMeta).not.toContain('secret_uid_never_log');
+        expect(loggedMeta).not.toContain('sensitive message text never log');
+      } finally {
+        warnSpy.mockRestore();
+      }
+    });
   });
 });

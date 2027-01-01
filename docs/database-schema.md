@@ -701,6 +701,7 @@ Document ID = Firebase Auth `uid` (each user owns one continuous conversation se
 | `createdAt` | `Timestamp` (ISO 8601) | Session creation timestamp. |
 | `updatedAt` | `Timestamp` (ISO 8601) | Last turn timestamp. |
 | `archivedAt` | `Timestamp \| undefined` | Optional soft-archive timestamp. |
+| `safetyState` | `LoungeSafetyState \| undefined` | Server-only psychological safety state machine snapshot (`safetyState`: `'NONE' \| 'SOFT' \| 'CRISIS'`, `calmTurnStreak`: non-negative integer, `lastCrisisAt` / `lastSupportCardShownAt` / `updatedAt`: nullable `Timestamp` ↔ ISO 8601). Stripped from public HTTP `LoungeSession` DTOs and wiped on account withdrawal (`deleteAllUserSessionData`). |
 
 #### `lounge_messages` (`COLLECTIONS.LOUNGE_MESSAGES`)
 Document ID = Message UUID. Composite index: `uid ASC, createdAt DESC`.

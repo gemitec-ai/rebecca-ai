@@ -1333,6 +1333,21 @@ components:
       properties:
         content:
           type: string
+    LoungeSupportRegionHint:
+      type: string
+      enum: [JP, US, GLOBAL]
+      description: Coarse region hint derived from trusted Geo-IP header (falling back to JP when unavailable and user language is ja, else GLOBAL).
+    LoungeSupportResourceDirective:
+      type: object
+      required: [show, tier]
+      properties:
+        show:
+          type: boolean
+        tier:
+          type: string
+          enum: [crisis]
+        regionHint:
+          $ref: '#/components/schemas/LoungeSupportRegionHint'
     LoungeSendMessageResponseDto:
       type: object
       required: [session, userMessage, assistantMessage, remainingChatTurns]
@@ -1349,6 +1364,8 @@ components:
           $ref: '#/components/schemas/LoungeSubscription'
         unlockedGalleryItem:
           $ref: '#/components/schemas/LoungeGalleryItem'
+        supportResource:
+          $ref: '#/components/schemas/LoungeSupportResourceDirective'
     LoungePaginationMeta:
       type: object
       required: [totalItems, totalPages, currentPage, limit, nextCursor, hasMore]

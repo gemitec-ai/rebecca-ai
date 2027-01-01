@@ -330,4 +330,11 @@ export const LOUNGE_COPY_TH: LoungeLocaleCopy = {
   errorDailySignupCapReached: 'ถึงขีดจำกัดการสมัครสมาชิกใหม่ของวันนี้แล้ว หรือปิดรับสมัครชั่วคราว กรุณาลองใหม่อีกครั้งภายหลัง (ผู้ที่ลงทะเบียนแล้วยังเข้าสู่ระบบได้)',
   signUpCapReachedBanner: 'ถึงขีดจำกัดการสมัครสมาชิกใหม่ของวันนี้แล้ว หรือปิดรับสมัครชั่วคราว ผู้ที่ลงทะเบียนแล้วสามารถเข้าสู่ระบบได้ตามปกติจากแท็บ "เข้าสู่ระบบ"',
   signUpPausedBtn: 'งดรับสมัครสมาชิกใหม่ชั่วคราว',
+  crisisSupportCardTitle: 'ช่องทางช่วยเหลือฟรีและเป็นความลับ',
+  crisisSupportCardSubtitle: 'คุณไม่จำเป็นต้องรับมือกับเรื่องนี้เพียงลำพัง สามารถติดต่อบริการช่วยเหลือที่เชื่อถือได้ทุกเมื่อหากต้องการพูดคุย',
+  crisisSupportReassuranceNote: 'ประวัติการสนทนาของคุณจะไม่ถูกแชร์ไปยังสายด่วนภายนอก (ฟรีและเป็นความลับ)',
+  crisisSupportDismissAria: 'ปิดการ์ดช่องทางช่วยเหลือ',
+  crisisSupportCallAction: 'โทร',
+  crisisSupportTextAction: 'SMS',
+  crisisSupportWebsiteAction: 'เว็บไซต์',
 };

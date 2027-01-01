@@ -16,6 +16,7 @@ import {
   LOUNGE_CHAT_PAGE_SIZE,
   MAX_LOUNGE_COMPOSER_LENGTH,
 } from '../../../core/stores/lounge-chat.store';
+import { CrisisSupportCardComponent } from '../crisis-support-card/crisis-support-card.component';
 import type { DeleteMessageModalCloseEvent } from '../delete-message-modal/delete-message-modal.component';
 import { LoungeAttachmentThumbComponent } from '../lounge-attachment-thumb/lounge-attachment-thumb.component';
 import { LoungeGalleryImagePipe } from '../../../shared/pipes/lounge-gallery-image.pipe';
@@ -33,7 +34,7 @@ export interface LoungeImagePreviewEvent {
  */
 @Component({
   selector: 'app-chat-view',
-  imports: [LoungeAttachmentThumbComponent, LoungeGalleryImagePipe],
+  imports: [CrisisSupportCardComponent, LoungeAttachmentThumbComponent, LoungeGalleryImagePipe],
   templateUrl: './chat-view.component.html',
   styleUrl: './chat-view.component.css',
 })

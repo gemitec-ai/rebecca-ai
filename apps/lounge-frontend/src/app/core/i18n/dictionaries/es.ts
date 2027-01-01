@@ -330,4 +330,11 @@ export const LOUNGE_COPY_ES: LoungeLocaleCopy = {
   errorDailySignupCapReached: 'Se alcanzó el límite diario de nuevos registros o el registro está temporalmente pausado. Inténtalo más tarde (los usuarios existentes pueden seguir iniciando sesión).',
   signUpCapReachedBanner: 'Se alcanzó el límite diario de nuevos registros o el registro está temporalmente pausado. Los usuarios existentes pueden seguir accediendo desde la pestaña «INICIAR SESIÓN».',
   signUpPausedBtn: 'Nuevos registros pausados temporalmente',
+  crisisSupportCardTitle: 'Recursos de apoyo gratuitos y confidenciales',
+  crisisSupportCardSubtitle: 'No tienes que cargar con esto a solas. Hay servicios verificados disponibles si deseas hablar con alguien.',
+  crisisSupportReassuranceNote: 'Tu historial de chat nunca se comparte con líneas de ayuda externas (gratis y confidencial).',
+  crisisSupportDismissAria: 'Cerrar tarjeta de recursos de apoyo',
+  crisisSupportCallAction: 'Llamar',
+  crisisSupportTextAction: 'SMS',
+  crisisSupportWebsiteAction: 'Sitio web',
 };

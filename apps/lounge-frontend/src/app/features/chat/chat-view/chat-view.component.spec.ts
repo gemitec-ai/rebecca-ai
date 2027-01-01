@@ -492,4 +492,24 @@ describe('ChatViewComponent', () => {
     fixture.detectChanges();
     expect((fixture.nativeElement as HTMLElement).querySelector('#chat-retry-banner')).toBeNull();
   });
+
+  it('renders inline crisis support card beneath target assistant reply, defaults omitted regionHint to GLOBAL, and dismisses cleanly', async () => {
+    facade.supportResourcesByMessageId.set({
+      msg_init_a: { show: true, tier: 'crisis' },
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const card = queryRequired<HTMLElement>(fixture, '[data-support-card-for="msg_init_a"]');
+    expect(card.getAttribute('data-region-hint')).toBe('GLOBAL');
+    expect(card.textContent).toContain('Find A Helpline');
+
+    const dismissBtn = queryRequired<HTMLButtonElement>(fixture, '.crisis-card-dismiss-btn');
+    dismissBtn.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect((fixture.nativeElement as HTMLElement).querySelector('[data-support-card-for="msg_init_a"]')).toBeNull();
+    expect(facade.supportResourcesByMessageId()).toEqual({});
+  });
 });

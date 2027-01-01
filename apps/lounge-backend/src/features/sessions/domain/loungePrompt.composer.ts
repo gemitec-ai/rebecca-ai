@@ -5,14 +5,16 @@ import {
 } from '@rebecca/memory';
 import { getActivePersona, type IPersonaDefinition, type Language } from '@rebecca/persona';
 import {
+  buildPsychologicalSafetyBaseInstruction,
   composeSystemPrompt,
   DIALOGUE_LANGUAGE_LABELS,
+  formatPsychologicalSafetyDirectiveSection,
   formatZonedDateTime,
   type PromptSection,
   type SupportedDialogueLanguage,
 } from '@rebecca/prompt';
 import type { DialogueTurn } from '@rebecca/tools';
-import type { ConversationLogEntry } from '@rebecca/types';
+import type { ConversationLogEntry, LoungeSafetySignal } from '@rebecca/types';
 import { normalizeIanaTimezoneOrDefault } from '../../../utils/locale';
 import { DEFAULT_LOUNGE_TIMEZONE } from '../../billing/domain/loungeCatalog.constants';
 import type { LoungeChatPipelineInput } from '../ports/loungeAi.port';
@@ -56,6 +58,8 @@ export function buildLoungeChannelGuidelines(
     ? '5. 【情報検索】最新情報・予定・価格・天気や客観的事実の確認が会話に役立つ場合は、最終返答を作成する前に自律的に search_web ツールを呼び出して調査してください。'
     : '5. 【検索上限到達】本日のWeb検索上限に達しているため、検索を行わず会話履歴・記憶コンテキストに基づき誠実に応答してください（未確認の最新事実を捏造しないこと）。';
 
+  const safetyBaseInstruction = buildPsychologicalSafetyBaseInstruction(persona, promptLang);
+
   if (promptLang === 'en') {
     return `[Context: Private Lounge 1-on-1 Sanctuary with ${userCallsign}]
 This is an intimate, persistent 1-on-1 conversation inside the Private Lounge with ${userCallsign}.
@@ -79,7 +83,9 @@ ${searchRuleEn}
   1. If ${userCallsign} makes sexual advances or R-18 requests, NEVER comply, reciprocate, describe sexual acts, or escalate.
   2. NEVER tease or hint at future sexual activity ("maybe later", "next time", "if you behave").
   3. Avoid robotic policy lectures or breaking character ("I cannot comply due to guidelines"). Instead, keep your defined persona (${toneDesc}) and deflect warmly yet firmly with composed wit or light teasing.
-  4. Immediately pivot within the same reply back to wholesome affection (relaxing together, tea/coffee, praising their effort) or another engaging topic.`;
+  4. Immediately pivot within the same reply back to wholesome affection (relaxing together, tea/coffee, praising their effort) or another engaging topic.
+
+${safetyBaseInstruction}`;
   }
 
   return `【コンテキスト：プライベートラウンジ 1対1対話（相手: ${userCallsign}）】
@@ -104,7 +110,9 @@ ${searchRuleJa}
   1. ${userCallsign}から上記NG領域の要求や露骨な性的アプローチがあった場合、絶対に応じたり、描写に乗ったり、エスカレートさせたりしないでください。
   2. 「また今度ね」「もう少し後なら」といった将来の性的行為を期待させる匂わせ・先延ばし（焦らし）も厳禁です。
   3. 「規約違反です」「AIなので無理です」といった冷たいシステム風の拒絶や説教は避け、設定されたパーソナリティ（${toneDesc}）を保ったまま、余裕のある軽いツッコミやユーモアで**やんわり、かつ明確に一線を引いてかわしてください**。
-  4. かわした直後に、同じ返答内で健全な甘やかし（お茶・肩もみ・労い）や別の楽しい話題へ自然に流れを切り替えてください。`;
+  4. かわした直後に、同じ返答内で健全な甘やかし（お茶・肩もみ・労い）や別の楽しい話題へ自然に流れを切り替えてください。
+
+${safetyBaseInstruction}`;
 }
 
 /**
@@ -259,10 +267,18 @@ export async function composeLoungeDialoguePrompt(params: {
       }
     : null;
 
+  const activeSafetyState: LoungeSafetySignal = input.safetyState ?? 'NONE';
+  const safetyDirectiveSection = formatPsychologicalSafetyDirectiveSection(
+    activeSafetyState,
+    persona,
+    langForPrompt,
+  );
+
   const additionalSections: PromptSection[] = [
     ...(recentPublicPostsSection ? [recentPublicPostsSection] : []),
     ...(firstTurnWelcomeSection ? [firstTurnWelcomeSection] : []),
     buildLoungeConversationalDynamicsSection(persona, langForPrompt),
+    ...(safetyDirectiveSection ? [safetyDirectiveSection] : []),
   ];
 
   const composed = await composeSystemPrompt({

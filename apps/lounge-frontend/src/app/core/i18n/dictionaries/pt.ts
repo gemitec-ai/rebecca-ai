@@ -330,4 +330,11 @@ export const LOUNGE_COPY_PT: LoungeLocaleCopy = {
   errorDailySignupCapReached: 'O limite diário de novos cadastros foi atingido ou os cadastros estão temporariamente pausados. Tente novamente mais tarde (usuários existentes ainda podem entrar).',
   signUpCapReachedBanner: 'O limite diário de novos cadastros foi atingido ou os cadastros estão temporariamente pausados. Usuários existentes podem continuar entrando pela aba "ENTRAR".',
   signUpPausedBtn: 'Novos cadastros pausados no momento',
+  crisisSupportCardTitle: 'Canais de apoio gratuitos e confidenciais',
+  crisisSupportCardSubtitle: 'Você não precisa enfrentar isso sozinho. Serviços verificados estão disponíveis se quiser conversar com alguém.',
+  crisisSupportReassuranceNote: 'Seu histórico de conversa nunca é compartilhado com linhas de apoio externas (gratuito e confidencial).',
+  crisisSupportDismissAria: 'Fechar aviso de canais de apoio',
+  crisisSupportCallAction: 'Ligar',
+  crisisSupportTextAction: 'SMS',
+  crisisSupportWebsiteAction: 'Site',
 };

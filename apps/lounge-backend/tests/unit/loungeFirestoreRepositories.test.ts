@@ -437,6 +437,7 @@ describe('Private Lounge Firestore Repositories & Chunked Batch Deletion', () =>
         assistantContent: 'First answer',
         assistantEmotion: 'HAPPY',
         assistantTokenUsage: { promptTokens: 10, candidatesTokens: 12, totalTokens: 22 },
+        safetySignal: 'NONE',
       });
       await sessionRepo.appendMessagePair({
         uid: 'uid_sess_1',
@@ -446,6 +447,7 @@ describe('Private Lounge Firestore Repositories & Chunked Batch Deletion', () =>
         assistantContent: 'Second answer',
         assistantEmotion: 'EXCITED',
         assistantTokenUsage: { promptTokens: 15, candidatesTokens: 14, totalTokens: 29 },
+        safetySignal: 'NONE',
         imageAssetId: 'img_2',
         imageUrl: 'assets/img2.webp',
       });
@@ -498,6 +500,7 @@ describe('Private Lounge Firestore Repositories & Chunked Batch Deletion', () =>
           assistantContent: 'Should not persist',
           assistantEmotion: 'NEUTRAL',
           assistantTokenUsage: { promptTokens: 1, candidatesTokens: 1, totalTokens: 2 },
+          safetySignal: 'NONE',
         }),
       ).rejects.toMatchObject({ statusCode: 403 });
 
@@ -542,6 +545,46 @@ describe('Private Lounge Firestore Repositories & Chunked Batch Deletion', () =>
       await expect(
         nonEmuBroken.searchPrivateRagMemoriesByVector('uid_emu_rag', [0, 1, 0], 3),
       ).rejects.toThrow(/Private RAG vector query failed/);
+    });
+
+    it('persists safetyState atomically on appendMessagePair, strips it publicly, and wipes it on deletion', async () => {
+      const { cols, sessionRepo } = createAuthAndRepos();
+      await cols.loungeUsers.doc('uid_safe_repo').set({
+        uid: 'uid_safe_repo',
+        xUserId: 'x_safe_repo',
+        xHandle: '@safe_repo',
+        displayName: 'Safe Repo',
+        avatarUrl: 'assets/gemitec_icon.svg',
+        status: 'ACTIVE',
+        language: 'ja',
+        timezone: 'Asia/Tokyo',
+        onboardingCompleted: true,
+        disclaimerConsent: createConsent(1),
+        createdAt: '2027-01-01T00:00:00.000Z',
+        updatedAt: '2027-01-01T00:00:00.000Z',
+        lastLoginAt: '2027-01-01T00:00:00.000Z',
+      });
+
+      const result = await sessionRepo.appendMessagePair({
+        uid: 'uid_safe_repo',
+        sessionId: 'uid_safe_repo',
+        userContent: 'I feel hopeless',
+        userEmotion: 'NEUTRAL',
+        assistantContent: 'I am here with you.',
+        assistantEmotion: 'THOUGHTFUL',
+        assistantTokenUsage: { promptTokens: 5, candidatesTokens: 5, totalTokens: 10 },
+        safetySignal: 'CRISIS',
+      });
+
+      expect('safetyState' in result.session).toBe(false);
+      expect(result.safetyTransition.showSupportCard).toBe(true);
+      expect(result.safetyTransition.nextState.safetyState).toBe('CRISIS');
+
+      const stored = await sessionRepo.findSessionByUid('uid_safe_repo');
+      expect(stored?.safetyState?.safetyState).toBe('CRISIS');
+
+      await sessionRepo.deleteAllUserSessionData('uid_safe_repo');
+      expect(await sessionRepo.findSessionByUid('uid_safe_repo')).toBeNull();
     });
   });
 });

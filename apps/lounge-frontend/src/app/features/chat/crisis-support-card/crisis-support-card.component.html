@@ -1,0 +1,64 @@
+<section
+  class="crisis-support-card"
+  role="region"
+  [attr.data-support-card-for]="messageId()"
+  [attr.data-region-hint]="regionHint()"
+  [attr.aria-label]="facade.t('crisisSupportCardTitle')"
+>
+  <div class="crisis-card-header">
+    <div class="crisis-card-heading">
+      <span class="material-icons crisis-card-icon" aria-hidden="true">support_agent</span>
+      <h3 class="crisis-card-title">{{ facade.t('crisisSupportCardTitle') }}</h3>
+    </div>
+    <button
+      type="button"
+      class="crisis-card-dismiss-btn"
+      [attr.aria-label]="facade.t('crisisSupportDismissAria')"
+      (click)="onDismiss()"
+    >
+      <span class="material-icons" aria-hidden="true">close</span>
+    </button>
+  </div>
+
+  <p class="crisis-card-subtitle">{{ facade.t('crisisSupportCardSubtitle') }}</p>
+
+  <ul class="crisis-resource-list">
+    @for (entry of resources(); track entry.name) {
+      <li class="crisis-resource-item">
+        <div class="crisis-resource-meta">
+          <span class="crisis-resource-name">{{ entry.name }}</span>
+          @if (entry.availabilityNote) {
+            <span class="crisis-resource-note">{{ entry.availabilityNote }}</span>
+          }
+        </div>
+        <div class="crisis-resource-links">
+          @for (link of entry.links; track link.href) {
+            @if (link.kind === 'website') {
+              <a
+                class="crisis-resource-link"
+                [href]="link.href"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <span class="material-icons link-icon" aria-hidden="true">open_in_new</span>
+                <span>{{ getLinkActionLabel(link.kind) }}: {{ link.displayLabel }}</span>
+              </a>
+            } @else if (link.kind === 'tel') {
+              <a class="crisis-resource-link" [href]="link.href">
+                <span class="material-icons link-icon" aria-hidden="true">call</span>
+                <span>{{ getLinkActionLabel(link.kind) }}: {{ link.displayLabel }}</span>
+              </a>
+            } @else {
+              <a class="crisis-resource-link" [href]="link.href">
+                <span class="material-icons link-icon" aria-hidden="true">sms</span>
+                <span>{{ getLinkActionLabel(link.kind) }}: {{ link.displayLabel }}</span>
+              </a>
+            }
+          }
+        </div>
+      </li>
+    }
+  </ul>
+
+  <p class="crisis-card-reassurance">{{ facade.t('crisisSupportReassuranceNote') }}</p>
+</section>

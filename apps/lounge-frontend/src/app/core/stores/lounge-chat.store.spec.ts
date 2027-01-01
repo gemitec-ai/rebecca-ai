@@ -474,4 +474,55 @@ describe('LoungeChatStore', () => {
       URL.revokeObjectURL = origRevoke;
     }
   });
+
+  it('tracks transient crisis support directives by assistant message ID and clears on dismiss/hydrate/reset', async () => {
+    store.hydrateInitialChat(createSyntheticSession({ messageCount: 1 }), {
+      data: [],
+      meta: { totalItems: 0, totalPages: 1, currentPage: 1, limit: 20, nextCursor: null, hasMore: false },
+    });
+
+    jest.spyOn(fakeBff, 'sendMessage').mockResolvedValueOnce({
+      session: createSyntheticSession({ messageCount: 3 }),
+      userMessage: createSyntheticMessage({ id: 'u_crisis', role: 'USER', content: 'crisis msg' }),
+      assistantMessage: createSyntheticMessage({ id: 'a_crisis', role: 'ASSISTANT', content: 'care reply' }),
+      remainingChatTurns: 38,
+      supportResource: { show: true, tier: 'crisis', regionHint: 'JP' },
+    });
+    await store.sendMessage('crisis msg', jest.fn());
+    expect(store.supportResourcesByMessageId()['a_crisis']).toEqual({
+      show: true,
+      tier: 'crisis',
+      regionHint: 'JP',
+    });
+
+    store.dismissSupportResource('a_crisis');
+    expect(store.supportResourcesByMessageId()['a_crisis']).toBeUndefined();
+
+    jest.spyOn(fakeBff, 'sendMessage').mockResolvedValueOnce({
+      session: createSyntheticSession({ messageCount: 5 }),
+      userMessage: createSyntheticMessage({ id: 'u_crisis_2', role: 'USER', content: 'crisis msg 2' }),
+      assistantMessage: createSyntheticMessage({ id: 'a_crisis_2', role: 'ASSISTANT', content: 'care reply 2' }),
+      remainingChatTurns: 37,
+      supportResource: { show: true, tier: 'crisis', regionHint: 'US' },
+    });
+    await store.sendMessage('crisis msg 2', jest.fn());
+    expect(store.supportResourcesByMessageId()['a_crisis_2']?.regionHint).toBe('US');
+
+    store.hydrateInitialChat(createSyntheticSession({ messageCount: 5 }), {
+      data: [],
+      meta: { totalItems: 0, totalPages: 1, currentPage: 1, limit: 20, nextCursor: null, hasMore: false },
+    });
+    expect(store.supportResourcesByMessageId()).toEqual({});
+
+    jest.spyOn(fakeBff, 'sendMessage').mockResolvedValueOnce({
+      session: createSyntheticSession({ messageCount: 7 }),
+      userMessage: createSyntheticMessage({ id: 'u_crisis_3', role: 'USER', content: 'crisis msg 3' }),
+      assistantMessage: createSyntheticMessage({ id: 'a_crisis_3', role: 'ASSISTANT', content: 'care reply 3' }),
+      remainingChatTurns: 36,
+      supportResource: { show: true, tier: 'crisis', regionHint: 'GLOBAL' },
+    });
+    await store.sendMessage('crisis msg 3', jest.fn());
+    store.reset();
+    expect(store.supportResourcesByMessageId()).toEqual({});
+  });
 });

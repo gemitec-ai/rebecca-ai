@@ -2,7 +2,13 @@
  * @fileoverview Validated Firestore data converters for `lounge_sessions`, `lounge_messages`, `lounge_rag_memories`, `lounge_gallery`, and `lounge_attachments`.
  */
 
-import { FieldValue, type DocumentData, type FirestoreDataConverter, type QueryDocumentSnapshot } from '@google-cloud/firestore';
+import {
+  FieldValue,
+  Timestamp,
+  type DocumentData,
+  type FirestoreDataConverter,
+  type QueryDocumentSnapshot,
+} from '@google-cloud/firestore';
 import {
   COLLECTIONS,
   type LoungeAttachmentDoc,
@@ -11,12 +17,16 @@ import {
   type LoungeMemoryCategory,
   type LoungeMessageDoc,
   type LoungeRagMemoryDoc,
+  type LoungeSafetySignal,
+  type LoungeSafetyState,
   type LoungeSenderRole,
   type LoungeSessionDoc,
   type LoungeTokenUsage,
 } from '../../schema';
 import {
   parseEmbeddingVector,
+  toNonNegativeInteger,
+  toNullableLoungeIso,
   toOptionalLoungeIso,
   toOptionalString,
   toPositiveInteger,
@@ -45,6 +55,27 @@ const LOUNGE_MEMORY_CATEGORIES: readonly LoungeMemoryCategory[] = [
   'PROMISE',
   'NICKNAME',
 ];
+const LOUNGE_SAFETY_SIGNALS: readonly LoungeSafetySignal[] = ['NONE', 'SOFT', 'CRISIS'];
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function parseNullableSafetyTimestamp(
+  value: unknown,
+  docId: string,
+  fieldName: string,
+): string | null {
+  if (value === undefined || value === null) {
+    return null;
+  }
+  if (!(value instanceof Timestamp) && !(value instanceof Date) && typeof value !== 'string') {
+    throw new Error(
+      `Invalid datetime field "${fieldName}" in ${COLLECTIONS.LOUNGE_SESSIONS} doc "${docId}"`,
+    );
+  }
+  return toNullableLoungeIso(value, COLLECTIONS.LOUNGE_SESSIONS, docId, fieldName);
+}
 
 /**
  * Converter for isolated `lounge_sessions` conversation threads.
@@ -67,11 +98,74 @@ export const loungeSessionConverter: FirestoreDataConverter<LoungeSessionDoc> = 
     if (session.archivedAt !== undefined) {
       data['archivedAt'] = toRequiredFirestoreTimestamp(session.archivedAt, 'archivedAt');
     }
+    if (session.safetyState !== undefined) {
+      data['safetyState'] = {
+        safetyState: session.safetyState.safetyState,
+        calmTurnStreak: session.safetyState.calmTurnStreak,
+        lastCrisisAt:
+          session.safetyState.lastCrisisAt !== null
+            ? toRequiredFirestoreTimestamp(
+                session.safetyState.lastCrisisAt,
+                'safetyState.lastCrisisAt',
+              )
+            : null,
+        lastSupportCardShownAt:
+          session.safetyState.lastSupportCardShownAt !== null
+            ? toRequiredFirestoreTimestamp(
+                session.safetyState.lastSupportCardShownAt,
+                'safetyState.lastSupportCardShownAt',
+              )
+            : null,
+        updatedAt:
+          session.safetyState.updatedAt !== null
+            ? toRequiredFirestoreTimestamp(session.safetyState.updatedAt, 'safetyState.updatedAt')
+            : null,
+      };
+    }
     return data;
   },
   fromFirestore(snapshot: QueryDocumentSnapshot): LoungeSessionDoc {
     const data = snapshot.data();
     const id = snapshot.id;
+    const rawSafety = data['safetyState'];
+    let safetyState: LoungeSafetyState | undefined;
+    if (rawSafety !== undefined && rawSafety !== null) {
+      if (!isPlainRecord(rawSafety)) {
+        throw new Error(
+          `Invalid non-object field "safetyState" in ${COLLECTIONS.LOUNGE_SESSIONS} doc "${id}"`,
+        );
+      }
+      safetyState = {
+        safetyState: toRequiredEnum(
+          rawSafety['safetyState'],
+          LOUNGE_SAFETY_SIGNALS,
+          COLLECTIONS.LOUNGE_SESSIONS,
+          id,
+          'safetyState.safetyState',
+        ),
+        calmTurnStreak: toNonNegativeInteger(
+          rawSafety['calmTurnStreak'],
+          COLLECTIONS.LOUNGE_SESSIONS,
+          id,
+          'safetyState.calmTurnStreak',
+        ),
+        lastCrisisAt: parseNullableSafetyTimestamp(
+          rawSafety['lastCrisisAt'],
+          id,
+          'safetyState.lastCrisisAt',
+        ),
+        lastSupportCardShownAt: parseNullableSafetyTimestamp(
+          rawSafety['lastSupportCardShownAt'],
+          id,
+          'safetyState.lastSupportCardShownAt',
+        ),
+        updatedAt: parseNullableSafetyTimestamp(
+          rawSafety['updatedAt'],
+          id,
+          'safetyState.updatedAt',
+        ),
+      };
+    }
     return {
       id,
       uid: toRequiredString(data['uid'], COLLECTIONS.LOUNGE_SESSIONS, id, 'uid'),
@@ -88,6 +182,7 @@ export const loungeSessionConverter: FirestoreDataConverter<LoungeSessionDoc> = 
       createdAt: toRequiredLoungeIso(data['createdAt'], COLLECTIONS.LOUNGE_SESSIONS, id, 'createdAt'),
       updatedAt: toRequiredLoungeIso(data['updatedAt'], COLLECTIONS.LOUNGE_SESSIONS, id, 'updatedAt'),
       archivedAt: toOptionalLoungeIso(data['archivedAt'], COLLECTIONS.LOUNGE_SESSIONS, id, 'archivedAt'),
+      ...(safetyState !== undefined ? { safetyState } : {}),
     };
   },
 };

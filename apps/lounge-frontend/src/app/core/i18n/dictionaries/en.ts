@@ -330,4 +330,11 @@ export const LOUNGE_COPY_EN: LoungeLocaleCopy = {
   errorDailySignupCapReached: "Today's new registration limit has been reached or sign-ups are temporarily paused. Please try again later (existing users can still log in).",
   signUpCapReachedBanner: "Today's new registration limit has been reached or sign-ups are temporarily paused. Existing users can continue to sign in from the Login tab.",
   signUpPausedBtn: 'New sign-ups are currently paused',
+  crisisSupportCardTitle: 'Free, Confidential Support Resources',
+  crisisSupportCardSubtitle: "You don't have to carry this alone. Verified support services are available if you want to talk to someone.",
+  crisisSupportReassuranceNote: 'Your chat history is never shared with external helplines (free & confidential).',
+  crisisSupportDismissAria: 'Dismiss support resources card',
+  crisisSupportCallAction: 'Call',
+  crisisSupportTextAction: 'Text',
+  crisisSupportWebsiteAction: 'Website',
 };

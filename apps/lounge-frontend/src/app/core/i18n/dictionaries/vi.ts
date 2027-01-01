@@ -330,4 +330,11 @@ export const LOUNGE_COPY_VI: LoungeLocaleCopy = {
   errorDailySignupCapReached: 'Đã đạt giới hạn đăng ký mới hôm nay hoặc đăng ký đang tạm dừng. Vui lòng thử lại sau (người dùng đã có tài khoản vẫn có thể đăng nhập).',
   signUpCapReachedBanner: 'Đã đạt giới hạn đăng ký mới hôm nay hoặc đăng ký đang tạm dừng. Người dùng đã có tài khoản có thể tiếp tục đăng nhập từ tab "ĐĂNG NHẬP".',
   signUpPausedBtn: 'Hiện đang tạm dừng đăng ký mới',
+  crisisSupportCardTitle: 'Nguồn hỗ trợ miễn phí và bảo mật',
+  crisisSupportCardSubtitle: 'Bạn không cần phải đối mặt một mình. Các dịch vụ hỗ trợ đã xác minh luôn sẵn sàng nếu bạn muốn trò chuyện.',
+  crisisSupportReassuranceNote: 'Lịch sử trò chuyện của bạn không bao giờ được chia sẻ với đường dây hỗ trợ bên ngoài (miễn phí và bảo mật).',
+  crisisSupportDismissAria: 'Đóng thẻ nguồn hỗ trợ',
+  crisisSupportCallAction: 'Gọi',
+  crisisSupportTextAction: 'SMS',
+  crisisSupportWebsiteAction: 'Trang web',
 };
