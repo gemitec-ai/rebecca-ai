@@ -22,6 +22,19 @@
         "SUPPORT_CONTACT_EMAIL"
       ]
     },
+    "lounge-frontend#build": {
+      "dependsOn": [
+        "^build"
+      ],
+      "outputs": [
+        "dist/**",
+        ".angular/**"
+      ],
+      "env": [
+        "ACTIVE_PERSONA_ID",
+        "LOUNGE_PUBLIC_ORIGIN"
+      ]
+    },
     "lint": {
       "dependsOn": [
         "^lint"

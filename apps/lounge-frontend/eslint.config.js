@@ -18,6 +18,18 @@ module.exports = defineConfig([
     ],
     processor: angular.processInlineTemplates,
     rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: '@rebecca/persona',
+              message:
+                'Runtime Angular code must consume persona branding from /api/v1/lounge/config instead of importing @rebecca/persona directly.',
+            },
+          ],
+        },
+      ],
       '@typescript-eslint/no-explicit-any': 'error',
       '@typescript-eslint/no-unused-vars': [
         'warn',

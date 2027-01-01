@@ -169,6 +169,9 @@ describe('persona package exports verification', () => {
       expect(REBECCA_METADATA.lounge.emotionAvatarPaths.NEUTRAL).toBe(
         'assets/avatars/persona_neutral.png',
       );
+      expect(REBECCA_METADATA.lounge.ogp.publicOrigin).toBe('https://lounge.rebecca-ai.net');
+      expect(REBECCA_METADATA.lounge.ogp.imagePath).toBe('assets/ogp_lounge.jpg');
+      expect(REBECCA_METADATA.lounge.ogp.twitterHandle).toBe('@rebecca_ai_gal');
       expect(enCore).not.toContain('MIT License');
       expect(enCore).not.toContain('[Context:');
     });

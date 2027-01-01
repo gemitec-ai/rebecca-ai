@@ -4,7 +4,7 @@
   "description": "Rebecca Private Lounge Angular 22 Zoneless SPA",
   "license": "MIT",
   "scripts": {
-    "build": "ng build",
+    "build": "ng build && node scripts/inject-lounge-ogp.mjs",
     "dev": "ng serve --port 4300",
     "lint": "ng lint",
     "test": "jest --runInBand --coverage",
@@ -34,6 +34,7 @@
     "@angular/cli": "^22.3.2",
     "@angular/compiler-cli": "^22.3.4",
     "@eslint/js": "^10.0.1",
+    "@rebecca/persona": "*",
     "@types/jest": "^30.0.0",
     "angular-eslint": "^22.8.0",
     "eslint": "^10.17.0",
