@@ -14,14 +14,17 @@ const {
 const browserDir = path.resolve(import.meta.dirname, '..', 'dist', 'lounge-frontend', 'browser');
 const indexHtmlPath = path.join(browserDir, 'index.html');
 
-if (!fs.existsSync(indexHtmlPath) || !fs.statSync(indexHtmlPath).isFile()) {
-  throw new Error(`Expected built Lounge HTML at "${indexHtmlPath}"`);
+// Read directly without a separate existsSync/statSync pre-check to avoid TOCTOU races.
+let rawHtml;
+try {
+  rawHtml = fs.readFileSync(indexHtmlPath, 'utf8');
+} catch (err) {
+  throw new Error(`Failed to read built Lounge HTML at "${indexHtmlPath}"`, { cause: err });
 }
 
 const persona = getActivePersona(process.env.ACTIVE_PERSONA_ID);
 const loungeSpec = persona.metadata.lounge;
 
-const rawHtml = fs.readFileSync(indexHtmlPath, 'utf8');
 // Validate metadata and render HTML before touching image paths on disk.
 const injectedHtml = injectLoungeOgpHtml(rawHtml, loungeSpec, process.env.LOUNGE_PUBLIC_ORIGIN);
 const validatedImage = normalizeLoungeOgpImagePath(loungeSpec.ogp.imagePath);
@@ -31,8 +34,19 @@ const relPath = path.relative(browserDir, imageAssetPath);
 if (!relPath || relPath.startsWith('..') || path.isAbsolute(relPath)) {
   throw new Error(`Resolved OGP image path escapes build output directory: "${imageAssetPath}"`);
 }
-if (!fs.existsSync(imageAssetPath) || !fs.statSync(imageAssetPath).isFile()) {
-  throw new Error(`Expected Lounge OGP image asset at "${imageAssetPath}"`);
+
+let imageFd;
+try {
+  imageFd = fs.openSync(imageAssetPath, 'r');
+  if (!fs.fstatSync(imageFd).isFile()) {
+    throw new Error(`Lounge OGP image path is not a regular file: "${imageAssetPath}"`);
+  }
+} catch (err) {
+  throw new Error(`Expected Lounge OGP image asset at "${imageAssetPath}"`, { cause: err });
+} finally {
+  if (imageFd !== undefined) {
+    fs.closeSync(imageFd);
+  }
 }
 
 fs.writeFileSync(indexHtmlPath, injectedHtml, 'utf8');

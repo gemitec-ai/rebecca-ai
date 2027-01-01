@@ -64,9 +64,10 @@ describe('DashboardPageComponent', () => {
   });
 
   it('should switch mode for top posts and top users', () => {
+    const currentYear = String(new Date().getFullYear());
     component.setMode('posts', 'monthly');
     expect(component.topPostsMode).toBe('monthly');
-    expect(component.topPostsDate).toContain('2026');
+    expect(component.topPostsDate).toContain(currentYear);
 
     component.setMode('posts', 'all-time');
     expect(component.topPostsMode).toBe('all-time');
@@ -74,7 +75,7 @@ describe('DashboardPageComponent', () => {
 
     component.setMode('users', 'monthly');
     expect(component.topUsersMode).toBe('monthly');
-    expect(component.topUsersDate).toContain('2026');
+    expect(component.topUsersDate).toContain(currentYear);
 
     component.setMode('users', 'all-time');
     expect(component.topUsersMode).toBe('all-time');

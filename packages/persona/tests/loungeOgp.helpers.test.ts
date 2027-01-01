@@ -195,5 +195,14 @@ describe('loungeOgp.helpers', () => {
     expect(() => injectLoungeOgpHtml(`<html><head>${LOUNGE_OGP_META_MARKER}</head></html>`, BASE_LOUNGE)).toThrow(
       '<title>',
     );
+    expect(() =>
+      injectLoungeOgpHtml(`<html><head><title-custom>x</title-custom>${LOUNGE_OGP_META_MARKER}</head></html>`, BASE_LOUNGE),
+    ).toThrow('<title>');
+    expect(() =>
+      injectLoungeOgpHtml(`<html><head><title lang="ja"${LOUNGE_OGP_META_MARKER}</head></html>`, BASE_LOUNGE),
+    ).toThrow('<title>');
+    expect(() =>
+      injectLoungeOgpHtml(`<html><head><title>unclosed${LOUNGE_OGP_META_MARKER}</head></html>`, BASE_LOUNGE),
+    ).toThrow('<title>');
   });
 });

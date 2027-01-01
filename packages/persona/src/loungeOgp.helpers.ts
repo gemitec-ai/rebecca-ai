@@ -179,9 +179,36 @@ export function renderLoungeOgpMeta(lounge: PersonaLoungeSpec, originOverride?: 
   ].join('\n  ');
 }
 
+function findTitleElementSpan(html: string): { readonly start: number; readonly end: number } | null {
+  const lower = html.toLowerCase();
+  let searchFrom = 0;
+  while (searchFrom < lower.length) {
+    const openStart = lower.indexOf('<title', searchFrom);
+    if (openStart === -1) {
+      return null;
+    }
+    const nextChar = lower[openStart + 6];
+    if (nextChar !== '>' && nextChar !== ' ' && nextChar !== '\t' && nextChar !== '\n' && nextChar !== '\r' && nextChar !== '/') {
+      searchFrom = openStart + 6;
+      continue;
+    }
+    const openEnd = lower.indexOf('>', openStart + 6);
+    if (openEnd === -1) {
+      return null;
+    }
+    const closeStart = lower.indexOf('</title>', openEnd + 1);
+    if (closeStart === -1) {
+      return null;
+    }
+    return { start: openStart, end: closeStart + 8 };
+  }
+  return null;
+}
+
 /**
  * Injects persona-scoped `<title>` and static Open Graph / Twitter Card tags into the Lounge SPA HTML shell.
- * Uses function replacers so special replacement sequences (e.g. `$&`) in localized copy are preserved literally.
+ * Scans `<title>` with linear string indexing (zero backtracking regex) and uses a function replacer
+ * so special replacement sequences (e.g. `$&`) in localized copy are preserved literally.
  *
  * @param html - Raw `index.html` content containing `<title>...</title>` and `LOUNGE_OGP_META_MARKER`.
  * @param lounge - Active persona's Private Lounge specification.
@@ -197,14 +224,14 @@ export function injectLoungeOgpHtml(
   if (!html.includes(LOUNGE_OGP_META_MARKER)) {
     throw new Error(`Missing required OGP marker "${LOUNGE_OGP_META_MARKER}" in Lounge HTML`);
   }
-  const titlePattern = /<title(?:\s[^>]*)?>[\s\S]*?<\/title>/i;
-  if (!titlePattern.test(html)) {
+  const titleSpan = findTitleElementSpan(html);
+  if (!titleSpan) {
     throw new Error('Missing required <title> element in Lounge HTML');
   }
   const metaBlock = renderLoungeOgpMeta(lounge, originOverride);
   const escapedTitle = escapeHtml(assertNonBlank(lounge.ogp.title, 'title'));
 
-  return html
-    .replace(titlePattern, () => `<title>${escapedTitle}</title>`)
-    .replace(LOUNGE_OGP_META_MARKER, () => metaBlock);
+  const withTitle =
+    `${html.slice(0, titleSpan.start)}<title>${escapedTitle}</title>${html.slice(titleSpan.end)}`;
+  return withTitle.replace(LOUNGE_OGP_META_MARKER, () => metaBlock);
 }
