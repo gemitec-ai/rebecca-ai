@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.62.1](https://github.com/gemitec-ai/rebecca-ai/compare/v1.62.0...v1.62.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **lounge:** persist pending X OAuth intent across tabs for Android Chrome ([#695](https://github.com/gemitec-ai/rebecca-ai/issues/695)) ([3392a00](https://github.com/gemitec-ai/rebecca-ai/commit/3392a0012a5e61796c961b74f433a9274d43aac6))
+
 ## [1.62.0](https://github.com/gemitec-ai/rebecca-ai/compare/v1.61.0...v1.62.0) (2027-01-01)
 
 
