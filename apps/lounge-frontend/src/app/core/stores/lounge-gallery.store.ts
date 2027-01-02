@@ -8,7 +8,8 @@ import { LoungeShellStore } from './lounge-shell.store';
 export const LOUNGE_GALLERY_PAGE_SIZE = 12;
 
 /**
- * Feature store managing unlocked artwork Gallery pagination, counts, and live unlock notifications.
+ * Feature store managing unlocked artwork Gallery pagination, authoritative server counts,
+ * and message-scoped live unlock badges/notifications.
  */
 @Injectable({ providedIn: 'root' })
 export class LoungeGalleryStore {
@@ -16,7 +17,6 @@ export class LoungeGalleryStore {
   private readonly shell = inject(LoungeShellStore);
   private readonly accountStore = inject(LoungeAccountOptionsStore);
 
-  private readonly unlockedGalleryItemIds = new Set<string>();
   private galleryNeedsRefresh = false;
 
   public readonly galleryItems = signal<readonly LoungeGalleryItem[]>([]);
@@ -27,20 +27,13 @@ export class LoungeGalleryStore {
   public readonly galleryCatalogTotalCount = signal<number>(0);
   public readonly galleryUnlockedCount = signal<number>(0);
   public readonly newlyUnlockedGalleryItem = signal<LoungeGalleryItem | null>(null);
-  public readonly newlyUnlockedAssetIds = signal<readonly string[]>([]);
+  public readonly newlyUnlockedMessageIds = signal<readonly string[]>([]);
 
   /** Applies initial Gallery page metadata loaded during Lounge session hydration. */
   public hydrateInitialGallery(
     galleryPage: LoungeGalleryListResponseDto,
     catalogTotal: number,
   ): void {
-    this.unlockedGalleryItemIds.clear();
-    for (const item of galleryPage.data) {
-      if (item.unlocked) {
-        this.unlockedGalleryItemIds.add(item.id);
-        this.unlockedGalleryItemIds.add(item.assetId);
-      }
-    }
     this.galleryItems.set(galleryPage.data);
     this.galleryCurrentPage.set(galleryPage.meta.currentPage);
     this.galleryTotalPages.set(galleryPage.meta.totalPages);
@@ -74,15 +67,6 @@ export class LoungeGalleryStore {
         page: targetPage,
         limit: LOUNGE_GALLERY_PAGE_SIZE,
       });
-      if (res.summary.unlockedCount === 0) {
-        this.unlockedGalleryItemIds.clear();
-      }
-      for (const item of res.data) {
-        if (item.unlocked) {
-          this.unlockedGalleryItemIds.add(item.id);
-          this.unlockedGalleryItemIds.add(item.assetId);
-        }
-      }
       this.galleryItems.set(res.data);
       this.galleryCurrentPage.set(res.meta.currentPage);
       this.galleryTotalPages.set(res.meta.totalPages);
@@ -98,8 +82,17 @@ export class LoungeGalleryStore {
     }
   }
 
-  /** Reconciles an artwork unlocked during a Chat turn into the Gallery collection state. */
-  public applyUnlockedItem(unlocked: LoungeGalleryItem | undefined): {
+  /**
+   * Reconciles a server-confirmed first-time Gallery unlock returned from `POST /session/messages`.
+   * Presence of `unlocked` is authoritative (already-unlocked re-displays omit the field on the
+   * backend); counts are overwritten strictly with `serverUnlockedCount` (never client `+1` math),
+   * and the "New Gallery" badge is bound solely to `assistantMessageId`.
+   */
+  public applyUnlockedItem(
+    unlocked: LoungeGalleryItem | undefined,
+    serverUnlockedCount?: number,
+    assistantMessageId?: string,
+  ): {
     readonly nextUnlockedCount: number;
     readonly nextCatalogTotal: number;
   } {
@@ -111,13 +104,6 @@ export class LoungeGalleryStore {
       return { nextUnlockedCount, nextCatalogTotal };
     }
 
-    const alreadyUnlocked =
-      this.unlockedGalleryItemIds.has(unlocked.assetId) ||
-      this.unlockedGalleryItemIds.has(unlocked.id) ||
-      this.newlyUnlockedAssetIds().includes(unlocked.assetId) ||
-      this.galleryItems().some(
-        (item) => (item.id === unlocked.id || item.assetId === unlocked.assetId) && item.unlocked,
-      );
     let updatedInPlace = false;
     let replacedLockedSlot = false;
     let insertedOnPage1 = false;
@@ -157,18 +143,25 @@ export class LoungeGalleryStore {
       this.galleryNeedsRefresh = true;
     }
 
-    if (unlocked.unlocked) {
-      this.unlockedGalleryItemIds.add(unlocked.id);
-      this.unlockedGalleryItemIds.add(unlocked.assetId);
-    }
-    if (!alreadyUnlocked && unlocked.unlocked) {
-      nextUnlockedCount += 1;
+    if (
+      typeof serverUnlockedCount === 'number' &&
+      Number.isInteger(serverUnlockedCount) &&
+      serverUnlockedCount >= 0
+    ) {
+      nextUnlockedCount = serverUnlockedCount;
       this.galleryUnlockedCount.set(nextUnlockedCount);
       nextCatalogTotal = Math.max(nextCatalogTotal, nextUnlockedCount);
       this.galleryCatalogTotalCount.set(nextCatalogTotal);
-      this.newlyUnlockedGalleryItem.set(unlocked);
-      this.newlyUnlockedAssetIds.update((ids) =>
-        ids.includes(unlocked.assetId) ? ids : [...ids, unlocked.assetId],
+      this.accountStore.syncGalleryTotals(nextUnlockedCount, nextCatalogTotal);
+    } else {
+      this.galleryNeedsRefresh = true;
+    }
+
+    this.newlyUnlockedGalleryItem.set(unlocked);
+    const trimmedMessageId = assistantMessageId?.trim();
+    if (trimmedMessageId) {
+      this.newlyUnlockedMessageIds.update((ids) =>
+        ids.includes(trimmedMessageId) ? ids : [...ids, trimmedMessageId],
       );
     }
 
@@ -180,9 +173,9 @@ export class LoungeGalleryStore {
     this.newlyUnlockedGalleryItem.set(null);
   }
 
-  /** Returns whether the given Bot asset ID was unlocked during the active session turn. */
-  public isNewlyUnlockedAsset(assetId?: string): boolean {
-    return Boolean(assetId && this.newlyUnlockedAssetIds().includes(assetId));
+  /** Returns whether the given assistant message ID triggered a first-time gallery unlock. */
+  public isNewlyUnlockedMessage(messageId?: string): boolean {
+    return Boolean(messageId && this.newlyUnlockedMessageIds().includes(messageId));
   }
 
   /** Clears all Gallery pagination and newly-unlocked state on logout or deletion. */
@@ -195,8 +188,7 @@ export class LoungeGalleryStore {
     this.galleryCatalogTotalCount.set(0);
     this.galleryUnlockedCount.set(0);
     this.newlyUnlockedGalleryItem.set(null);
-    this.newlyUnlockedAssetIds.set([]);
-    this.unlockedGalleryItemIds.clear();
+    this.newlyUnlockedMessageIds.set([]);
     this.galleryNeedsRefresh = false;
   }
 }

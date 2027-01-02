@@ -1363,7 +1363,13 @@ components:
         subscription:
           $ref: '#/components/schemas/LoungeSubscription'
         unlockedGalleryItem:
-          $ref: '#/components/schemas/LoungeGalleryItem'
+          description: Present only when this turn performed a server-confirmed first-time gallery unlock.
+          allOf:
+            - $ref: '#/components/schemas/LoungeGalleryItem'
+        galleryUnlockedCount:
+          type: integer
+          minimum: 0
+          description: Authoritative Firestore total unlocked gallery count for the user; present only alongside unlockedGalleryItem on a first-time unlock.
         supportResource:
           $ref: '#/components/schemas/LoungeSupportResourceDirective'
     LoungePaginationMeta:

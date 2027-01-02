@@ -152,7 +152,7 @@ export class LoungeFacadeService {
   public readonly galleryCatalogTotalCount = this.galleryStore.galleryCatalogTotalCount;
   public readonly galleryUnlockedCount = this.galleryStore.galleryUnlockedCount;
   public readonly newlyUnlockedGalleryItem = this.galleryStore.newlyUnlockedGalleryItem;
-  public readonly newlyUnlockedAssetIds = this.galleryStore.newlyUnlockedAssetIds;
+  public readonly newlyUnlockedMessageIds = this.galleryStore.newlyUnlockedMessageIds;
 
   // Billing signals
   public readonly billingTab = this.billingStore.billingTab;
@@ -554,9 +554,9 @@ export class LoungeFacadeService {
     return this.chatStore.syncLatestMessagesOnResume(nowMs);
   }
 
-  /** Returns whether the given Bot asset ID was unlocked during the active session turn. */
-  public isNewlyUnlockedAsset(assetId?: string): boolean {
-    return this.galleryStore.isNewlyUnlockedAsset(assetId);
+  /** Returns whether the given assistant message ID triggered a first-time gallery unlock. */
+  public isNewlyUnlockedMessage(messageId?: string): boolean {
+    return this.galleryStore.isNewlyUnlockedMessage(messageId);
   }
 
   /** Validates and stages user-selected attachment files, surfacing errors into `#lounge-error-toast`. */

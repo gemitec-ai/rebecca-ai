@@ -82,7 +82,7 @@ describe('LoungeGalleryStore', () => {
     expect(store.isLoadingGalleryPage()).toBe(false);
   });
 
-  it('inserts newly unlocked item into empty gallery and increments totals 0 -> 1', () => {
+  it('inserts newly unlocked item into empty gallery using authoritative serverUnlockedCount and messageId', () => {
     store.hydrateInitialGallery(
       {
         data: [],
@@ -93,12 +93,13 @@ describe('LoungeGalleryStore', () => {
     );
 
     const unlocked = createSyntheticGalleryItem({ id: 'u1_bot_img_02', assetId: 'bot_img_02' });
-    const result = store.applyUnlockedItem(unlocked);
+    const result = store.applyUnlockedItem(unlocked, 1, 'msg_unlock_01');
 
     expect(result).toEqual({ nextUnlockedCount: 1, nextCatalogTotal: 1 });
     expect(store.galleryItems().map((item) => item.assetId)).toEqual(['bot_img_02']);
     expect(store.galleryTotalItems()).toBe(1);
-    expect(store.isNewlyUnlockedAsset('bot_img_02')).toBe(true);
+    expect(store.isNewlyUnlockedMessage('msg_unlock_01')).toBe(true);
+    expect(store.isNewlyUnlockedMessage('msg_repeat_02')).toBe(false);
     expect(store.newlyUnlockedGalleryItem()).toEqual(unlocked);
   });
 
@@ -113,7 +114,11 @@ describe('LoungeGalleryStore', () => {
       1,
     );
 
-    store.applyUnlockedItem(createSyntheticGalleryItem({ id: 'u1_bot_img_02', assetId: 'bot_img_02' }));
+    store.applyUnlockedItem(
+      createSyntheticGalleryItem({ id: 'u1_bot_img_02', assetId: 'bot_img_02' }),
+      2,
+      'msg_append_01',
+    );
     expect(store.galleryItems().map((item) => item.assetId)).toEqual(['bot_img_01', 'bot_img_02']);
     expect(store.galleryTotalItems()).toBe(2);
     expect(store.galleryUnlockedCount()).toBe(2);
@@ -133,7 +138,11 @@ describe('LoungeGalleryStore', () => {
       3,
     );
 
-    store.applyUnlockedItem(createSyntheticGalleryItem({ id: 'u1_bot_img_02', assetId: 'bot_img_02' }));
+    store.applyUnlockedItem(
+      createSyntheticGalleryItem({ id: 'u1_bot_img_02', assetId: 'bot_img_02' }),
+      2,
+      'msg_slot_01',
+    );
     expect(store.galleryItems().map((item) => item.assetId)).toEqual([
       'bot_img_01',
       'bot_img_02',
@@ -143,44 +152,135 @@ describe('LoungeGalleryStore', () => {
     expect(store.galleryUnlockedCount()).toBe(2);
   });
 
-  it('does not double-count an already unlocked item encountered off-page and refreshes on enter', async () => {
-    const alreadyUnlocked = createSyntheticGalleryItem({ id: 'u1_bot_img_01', assetId: 'bot_img_01' });
+  it('does not show badge, toast, or increment count when already-unlocked item on page 2+ omits unlockedGalleryItem', () => {
     store.hydrateInitialGallery(
       {
-        data: [alreadyUnlocked],
-        meta: { currentPage: 1, limit: 12, totalItems: 18, totalPages: 2, nextCursor: null, hasMore: true },
-        summary: { unlockedCount: 5, totalCount: 18 },
+        data: Array.from({ length: 12 }, (_, idx) =>
+          createSyntheticGalleryItem({
+            id: `u1_img_${idx + 1}`,
+            assetId: `img_${idx + 1}`,
+            unlocked: true,
+          }),
+        ),
+        meta: { currentPage: 1, limit: 12, totalItems: 20, totalPages: 2, nextCursor: null, hasMore: true },
+        summary: { unlockedCount: 15, totalCount: 20 },
       },
-      18,
+      20,
     );
 
-    fakeBff.galleryItems = [
-      ...Array.from({ length: 5 }, (_, idx) =>
-        createSyntheticGalleryItem({
-          id: `u1_unlocked_${idx + 1}`,
-          assetId: `unlocked_${idx + 1}`,
-          unlocked: true,
-        }),
-      ),
-      createSyntheticGalleryItem({ id: 'u1_locked_p2', assetId: 'locked_p2', imageUrl: '', unlocked: false }),
-    ];
-    await store.loadGalleryPage(2, true);
-    const result = store.applyUnlockedItem(alreadyUnlocked);
-    expect(result.nextUnlockedCount).toBe(5);
+    // Server omits unlockedGalleryItem on already-unlocked Page 2+ re-display
+    const result = store.applyUnlockedItem(undefined, undefined, 'msg_repeat_page2');
+    expect(result).toEqual({ nextUnlockedCount: 15, nextCatalogTotal: 20 });
+    expect(store.galleryUnlockedCount()).toBe(15);
+    expect(store.newlyUnlockedGalleryItem()).toBeNull();
+    expect(store.isNewlyUnlockedMessage('msg_repeat_page2')).toBe(false);
+  });
+
+  it('auto-heals stale client unlockedCount using authoritative serverUnlockedCount and schedules refresh', async () => {
+    store.hydrateInitialGallery(
+      {
+        data: Array.from({ length: 12 }, (_, idx) =>
+          createSyntheticGalleryItem({
+            id: `u1_img_${idx + 1}`,
+            assetId: `img_${idx + 1}`,
+            unlocked: true,
+          }),
+        ),
+        meta: { currentPage: 1, limit: 12, totalItems: 20, totalPages: 2, nextCursor: null, hasMore: true },
+        summary: { unlockedCount: 12, totalCount: 20 },
+      },
+      20,
+    );
+
+    // Stale client had 12, server reports authoritative 15 after a genuine new unlock from another device + this turn
+    const unlocked = createSyntheticGalleryItem({ id: 'u1_img_15', assetId: 'img_15' });
+    const result = store.applyUnlockedItem(unlocked, 15, 'msg_heal_01');
+    expect(result).toEqual({ nextUnlockedCount: 15, nextCatalogTotal: 20 });
+    expect(store.galleryUnlockedCount()).toBe(15);
+    expect(accountStore.accountSummary()?.unlockedGalleryCount).toBe(15);
+    expect(store.isNewlyUnlockedMessage('msg_heal_01')).toBe(true);
+
+    const listSpy = jest.spyOn(fakeBff, 'listGallery').mockResolvedValueOnce({
+      data: [createSyntheticGalleryItem({ id: 'u1_img_15', assetId: 'img_15' })],
+      meta: { currentPage: 1, limit: 12, totalItems: 20, totalPages: 2, nextCursor: null, hasMore: true },
+      summary: { unlockedCount: 15, totalCount: 20 },
+    });
+    store.onEnterGallery(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(store.newlyUnlockedGalleryItem()).toBeNull();
+    expect(listSpy).toHaveBeenCalledWith({ page: 1, limit: 12 });
+    expect(store.galleryItems()[0]?.assetId).toBe('img_15');
+    expect(store.galleryUnlockedCount()).toBe(15);
+    expect(store.isLoadingGalleryPage()).toBe(false);
+  });
+
+  it('ignores invalid serverUnlockedCount values (-1, 1.5, NaN) without corrupting count and flags refresh', async () => {
+    for (const invalidCount of [-1, 1.5, Number.NaN]) {
+      store.hydrateInitialGallery(
+        {
+          data: [createSyntheticGalleryItem({ assetId: 'bot_img_01' })],
+          meta: { currentPage: 1, limit: 12, totalItems: 1, totalPages: 1, nextCursor: null, hasMore: false },
+          summary: { unlockedCount: 3, totalCount: 10 },
+        },
+        10,
+      );
+      accountStore.syncGalleryTotals(3, 10);
+
+      const res = store.applyUnlockedItem(
+        createSyntheticGalleryItem({ id: `u1_bad_${String(invalidCount)}`, assetId: `bad_${String(invalidCount)}` }),
+        invalidCount,
+        `msg_invalid_${String(invalidCount)}`,
+      );
+      expect(res).toEqual({ nextUnlockedCount: 3, nextCatalogTotal: 10 });
+      expect(store.galleryUnlockedCount()).toBe(3);
+      expect(accountStore.accountSummary()?.unlockedGalleryCount).toBe(3);
+      expect(store.isNewlyUnlockedMessage(`msg_invalid_${String(invalidCount)}`)).toBe(true);
+
+      const listSpy = jest.spyOn(fakeBff, 'listGallery').mockResolvedValueOnce({
+        data: [createSyntheticGalleryItem({ assetId: 'bot_img_01' })],
+        meta: { currentPage: 1, limit: 12, totalItems: 1, totalPages: 1, nextCursor: null, hasMore: false },
+        summary: { unlockedCount: 4, totalCount: 10 },
+      });
+      store.onEnterGallery(true);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(listSpy).toHaveBeenCalledWith({ page: 1, limit: 12 });
+      expect(store.galleryUnlockedCount()).toBe(4);
+      listSpy.mockRestore();
+    }
+  });
+
+  it('scopes badge strictly to the unlocking messageId and flags refresh without guessing +1 when serverUnlockedCount is omitted', async () => {
+    store.hydrateInitialGallery(
+      {
+        data: [createSyntheticGalleryItem({ assetId: 'bot_img_01' })],
+        meta: { currentPage: 1, limit: 12, totalItems: 1, totalPages: 1, nextCursor: null, hasMore: false },
+        summary: { unlockedCount: 1, totalCount: 10 },
+      },
+      10,
+    );
+
+    const unlocked = createSyntheticGalleryItem({ id: 'u1_bot_img_02', assetId: 'bot_img_02' });
+    const res = store.applyUnlockedItem(unlocked, undefined, 'msg_first');
+    expect(res).toEqual({ nextUnlockedCount: 1, nextCatalogTotal: 10 });
+    expect(store.galleryUnlockedCount()).toBe(1);
+    expect(store.isNewlyUnlockedMessage('msg_first')).toBe(true);
+    expect(store.isNewlyUnlockedMessage('msg_second_same_asset')).toBe(false);
+
+    // Re-displaying same assetId later omits unlockedGalleryItem -> zero extra badges or count changes
+    expect(store.applyUnlockedItem(undefined, undefined, 'msg_second_same_asset')).toEqual({
+      nextUnlockedCount: 1,
+      nextCatalogTotal: 10,
+    });
+    expect(store.isNewlyUnlockedMessage('msg_second_same_asset')).toBe(false);
 
     const listSpy = jest.spyOn(fakeBff, 'listGallery');
     store.onEnterGallery(true);
     await Promise.resolve();
-    expect(store.newlyUnlockedGalleryItem()).toBeNull();
     expect(listSpy).toHaveBeenCalledWith({ page: 1, limit: 12 });
   });
 
-  it('handles undefined unlock payload, dismiss, and full reset cleanly', () => {
-    store.applyUnlockedItem(createSyntheticGalleryItem({ assetId: 'bot_img_x' }));
-    expect(store.applyUnlockedItem(undefined)).toEqual({
-      nextUnlockedCount: 1,
-      nextCatalogTotal: 1,
-    });
+  it('handles dismiss and full reset cleanly', () => {
+    store.applyUnlockedItem(createSyntheticGalleryItem({ assetId: 'bot_img_x' }), 1, 'msg_reset_01');
     store.dismissUnlockedGalleryNotice();
     expect(store.newlyUnlockedGalleryItem()).toBeNull();
 
@@ -190,6 +290,6 @@ describe('LoungeGalleryStore', () => {
     expect(store.galleryTotalPages()).toBe(1);
     expect(store.galleryTotalItems()).toBe(0);
     expect(store.galleryUnlockedCount()).toBe(0);
-    expect(store.isNewlyUnlockedAsset('bot_img_x')).toBe(false);
+    expect(store.isNewlyUnlockedMessage('msg_reset_01')).toBe(false);
   });
 });

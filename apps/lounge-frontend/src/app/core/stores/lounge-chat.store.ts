@@ -334,6 +334,8 @@ export class LoungeChatStore {
 
       const { nextUnlockedCount, nextCatalogTotal } = this.galleryStore.applyUnlockedItem(
         res.unlockedGalleryItem,
+        res.galleryUnlockedCount,
+        res.assistantMessage.id,
       );
       this.accountStore.syncAfterChatTurn(
         nextUnlockedCount,
