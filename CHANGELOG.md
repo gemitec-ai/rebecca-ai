@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.62.2](https://github.com/gemitec-ai/rebecca-ai/compare/v1.62.1...v1.62.2) (2027-01-02)
+
+
+### Bug Fixes
+
+* **lounge:** enforce server SSOT for new gallery unlock badge and count ([#699](https://github.com/gemitec-ai/rebecca-ai/issues/699)) ([802833d](https://github.com/gemitec-ai/rebecca-ai/commit/802833d7cfa78cd4bdc2901ff4c873924020c876))
+* **lounge:** strip leaked internal metadata markers from Gemini replies ([#701](https://github.com/gemitec-ai/rebecca-ai/issues/701)) ([06e0666](https://github.com/gemitec-ai/rebecca-ai/commit/06e06668a68a861abb8b1d8508c7dc84dbaac025))
+
 ## [1.62.1](https://github.com/gemitec-ai/rebecca-ai/compare/v1.62.0...v1.62.1) (2027-01-01)
 
 
