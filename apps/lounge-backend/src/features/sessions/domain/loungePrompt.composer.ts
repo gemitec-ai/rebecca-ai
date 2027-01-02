@@ -19,6 +19,7 @@ import { normalizeIanaTimezoneOrDefault } from '../../../utils/locale';
 import { DEFAULT_LOUNGE_TIMEZONE } from '../../billing/domain/loungeCatalog.constants';
 import type { LoungeChatPipelineInput } from '../ports/loungeAi.port';
 import { buildLoungeLanguageLockGuidelines } from './loungeLanguagePolicy.constants';
+import { stripLeakedInternalReplyMetadata } from './loungeReplySanitizer.helpers';
 
 /**
  * Neutral prompt placeholder replacing deleted `USER` turns so alternating role history remains
@@ -372,7 +373,7 @@ export async function composeLoungeDialoguePrompt(params: {
         }
         return {
           role: 'model',
-          content: msg.content,
+          content: stripLeakedInternalReplyMetadata(msg.content).text,
           ...(!omitThought && msg.thought ? { thought: msg.thought } : {}),
           ...(displayedIllustrationCaption ? { displayedIllustrationCaption } : {}),
           timestamp: msg.createdAt,
