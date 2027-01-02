@@ -395,7 +395,13 @@ export interface LoungeSendMessageResponseDto {
   assistantMessage: LoungeMessage;
   remainingChatTurns: number;
   subscription?: LoungeSubscription;
+  /** Present only when this turn performed a server-confirmed first-time unlock. */
   unlockedGalleryItem?: LoungeGalleryItem;
+  /**
+   * Authoritative Firestore count of unlocked gallery items for the user.
+   * Present only alongside `unlockedGalleryItem` on a first-time unlock (omitted if the count read transiently fails).
+   */
+  galleryUnlockedCount?: number;
   /** Present only when the deterministic safety state machine requests inline crisis support display. */
   supportResource?: LoungeSupportResourceDirective;
 }

@@ -12,11 +12,13 @@ import { LoungeAuthService } from '../services/lounge-auth.service';
 import {
   InMemoryLoungeBffFake,
   createSyntheticAccountSummary,
+  createSyntheticGalleryItem,
   createSyntheticMessage,
   createSyntheticSession,
 } from '../../testing/lounge-test-fixtures.helpers';
 import { LoungeAccountOptionsStore } from './lounge-account-options.store';
 import { LoungeChatStore } from './lounge-chat.store';
+import { LoungeGalleryStore } from './lounge-gallery.store';
 import { LoungeShellStore } from './lounge-shell.store';
 
 describe('LoungeChatStore', () => {
@@ -24,6 +26,7 @@ describe('LoungeChatStore', () => {
   let store: LoungeChatStore;
   let shell: LoungeShellStore;
   let accountStore: LoungeAccountOptionsStore;
+  let galleryStore: LoungeGalleryStore;
 
   beforeEach(() => {
     fakeBff = new InMemoryLoungeBffFake();
@@ -41,6 +44,7 @@ describe('LoungeChatStore', () => {
     store = TestBed.inject(LoungeChatStore);
     shell = TestBed.inject(LoungeShellStore);
     accountStore = TestBed.inject(LoungeAccountOptionsStore);
+    galleryStore = TestBed.inject(LoungeGalleryStore);
     accountStore.applyHydratedSummary(createSyntheticAccountSummary(), 2);
     store.hydrateInitialChat(createSyntheticSession(), {
       data: [createSyntheticMessage({ id: 'msg_001' })],
@@ -524,5 +528,64 @@ describe('LoungeChatStore', () => {
     await store.sendMessage('crisis msg 3', jest.fn());
     store.reset();
     expect(store.supportResourcesByMessageId()).toEqual({});
+  });
+
+  it('forwards authoritative unlock payload and messageId into gallery and account stores only on first-time unlock', async () => {
+    galleryStore.hydrateInitialGallery(
+      {
+        data: [createSyntheticGalleryItem({ id: 'u1_img_1', assetId: 'img_1', unlocked: true })],
+        meta: { currentPage: 1, limit: 12, totalItems: 15, totalPages: 2, nextCursor: null, hasMore: true },
+        summary: { unlockedCount: 12, totalCount: 15 },
+      },
+      15,
+    );
+    accountStore.syncGalleryTotals(12, 15);
+    const applySpy = jest.spyOn(galleryStore, 'applyUnlockedItem');
+    const syncAccountSpy = jest.spyOn(accountStore, 'syncAfterChatTurn');
+
+    const unlockedItem = createSyntheticGalleryItem({
+      id: 'u1_img_14',
+      assetId: 'img_14',
+      unlocked: true,
+    });
+    jest.spyOn(fakeBff, 'sendMessage').mockResolvedValueOnce({
+      session: createSyntheticSession({ messageCount: 3 }),
+      userMessage: createSyntheticMessage({ id: 'u_unlock', role: 'USER', content: 'show me' }),
+      assistantMessage: createSyntheticMessage({
+        id: 'a_unlock',
+        role: 'ASSISTANT',
+        content: 'here!',
+        imageAssetId: 'img_14',
+      }),
+      remainingChatTurns: 39,
+      unlockedGalleryItem: unlockedItem,
+      galleryUnlockedCount: 14,
+    });
+
+    await store.sendMessage('show me', jest.fn());
+    expect(applySpy).toHaveBeenCalledWith(unlockedItem, 14, 'a_unlock');
+    expect(syncAccountSpy).toHaveBeenCalledWith(14, 15, 39, undefined);
+    expect(galleryStore.galleryUnlockedCount()).toBe(14);
+    expect(accountStore.accountSummary()?.unlockedGalleryCount).toBe(14);
+    expect(galleryStore.isNewlyUnlockedMessage('a_unlock')).toBe(true);
+
+    jest.spyOn(fakeBff, 'sendMessage').mockResolvedValueOnce({
+      session: createSyntheticSession({ messageCount: 5 }),
+      userMessage: createSyntheticMessage({ id: 'u_repeat', role: 'USER', content: 'again' }),
+      assistantMessage: createSyntheticMessage({
+        id: 'a_repeat',
+        role: 'ASSISTANT',
+        content: 'same pic!',
+        imageAssetId: 'img_14',
+      }),
+      remainingChatTurns: 38,
+    });
+
+    await store.sendMessage('again', jest.fn());
+    expect(applySpy).toHaveBeenCalledWith(undefined, undefined, 'a_repeat');
+    expect(syncAccountSpy).toHaveBeenCalledWith(14, 15, 38, undefined);
+    expect(galleryStore.galleryUnlockedCount()).toBe(14);
+    expect(accountStore.accountSummary()?.unlockedGalleryCount).toBe(14);
+    expect(galleryStore.isNewlyUnlockedMessage('a_repeat')).toBe(false);
   });
 });

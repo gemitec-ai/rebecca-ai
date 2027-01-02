@@ -373,12 +373,17 @@ export class InMemoryLoungeBffFake
       unlockedAt: '2026-11-22T12:10:00.000Z',
       sourceSessionId: this.session.id,
     });
-    const existsInGallery = this.galleryItems.some((item) => item.id === unlockedGalleryItem.id);
-    this.galleryItems = existsInGallery
-      ? this.galleryItems.map((item) =>
-          item.id === unlockedGalleryItem.id ? unlockedGalleryItem : item,
-        )
-      : [...this.galleryItems, unlockedGalleryItem];
+    const alreadyUnlocked = this.galleryItems.some(
+      (item) => item.id === unlockedGalleryItem.id && item.unlocked,
+    );
+    if (!alreadyUnlocked) {
+      this.galleryItems = this.galleryItems.some((item) => item.id === unlockedGalleryItem.id)
+        ? this.galleryItems.map((item) =>
+            item.id === unlockedGalleryItem.id ? unlockedGalleryItem : item,
+          )
+        : [...this.galleryItems, unlockedGalleryItem];
+    }
+    const unlockedCount = this.galleryItems.filter((item) => item.unlocked).length;
     const nextTurns = Math.max(0, this.subscription.remainingChatTurns - 1);
     this.subscription = {
       ...this.subscription,
@@ -410,7 +415,9 @@ export class InMemoryLoungeBffFake
         createdAt: '2026-11-22T12:10:01.000Z',
       }),
       remainingChatTurns: nextTurns,
-      unlockedGalleryItem,
+      ...(!alreadyUnlocked
+        ? { unlockedGalleryItem, galleryUnlockedCount: unlockedCount }
+        : {}),
     };
   }
 

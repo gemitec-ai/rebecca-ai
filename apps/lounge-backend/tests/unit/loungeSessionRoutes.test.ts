@@ -131,6 +131,7 @@ describe('Private Lounge Session Routes & 2-Layer Cognitive Memory', () => {
         decrementCallCount: 0,
         compensateCallCount: 0,
         publicXReadCount: 0,
+        galleryCountQueryCount: 0,
       });
     });
 
@@ -268,7 +269,21 @@ describe('Private Lounge Session Routes & 2-Layer Cognitive Memory', () => {
       expect(sendRes.body.remainingChatTurns).toBe(23);
       expect(sendRes.body.assistantMessage.imageAssetId).toBe('bot_img_8649');
       expect(sendRes.body.unlockedGalleryItem?.assetId).toBe('bot_img_8649');
+      expect(sendRes.body.galleryUnlockedCount).toBe(1);
       expect(sendRes.body.assistantMessage.tokenUsage.totalTokens).toBe(258);
+      expect(fake.getDownstreamCallCounts().galleryCountQueryCount).toBe(1);
+
+      // Re-displaying the same already-unlocked asset omits unlockedGalleryItem and galleryUnlockedCount
+      // and avoids an unnecessary Firestore count query.
+      const repeatRes = await request(app)
+        .post('/api/v1/lounge/session/messages')
+        .set('Authorization', 'Bearer valid-token')
+        .send({ content: 'Show that illustration again' });
+      expect(repeatRes.status).toBe(201);
+      expect(repeatRes.body.assistantMessage.imageAssetId).toBe('bot_img_8649');
+      expect(repeatRes.body.unlockedGalleryItem).toBeUndefined();
+      expect(repeatRes.body.galleryUnlockedCount).toBeUndefined();
+      expect(fake.getDownstreamCallCounts().galleryCountQueryCount).toBe(1);
 
       const pipelineInput = fake.getLastPipelineInput();
       expect(pipelineInput?.responseLanguage).toBe('zh-HK');
@@ -291,7 +306,7 @@ describe('Private Lounge Session Routes & 2-Layer Cognitive Memory', () => {
       expect(pipelineInput?.publicXMemory?.personaLayer3RecentPosts[0]).toContain(
         '今夜のゲームセンター最高だった！',
       );
-      expect(fake.getDownstreamCallCounts().publicXReadCount).toBe(1);
+      expect(fake.getDownstreamCallCounts().publicXReadCount).toBe(2);
     });
 
     it('reflects unlocked illustration in gallery listing after a matched send', async () => {

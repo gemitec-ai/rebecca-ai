@@ -340,6 +340,8 @@ describe('Private Lounge Firestore Repositories & Chunked Batch Deletion', () =>
         embedding: [],
       });
 
+      expect(await galleryRepo.countUnlockedGalleryItems('uid_gal_1')).toBe(0);
+
       const first = await galleryRepo.unlockGalleryItem(
         'uid_gal_1',
         'img_ready',
@@ -352,8 +354,11 @@ describe('Private Lounge Firestore Repositories & Chunked Batch Deletion', () =>
         'assets/ready.webp',
         'uid_gal_1',
       );
-      expect(first?.unlocked).toBe(true);
-      expect(second?.id).toBe(first?.id);
+      expect(first?.isNewlyUnlocked).toBe(true);
+      expect(first?.item.unlocked).toBe(true);
+      expect(second?.isNewlyUnlocked).toBe(false);
+      expect(second?.item.id).toBe(first?.item.id);
+      expect(await galleryRepo.countUnlockedGalleryItems('uid_gal_1')).toBe(1);
       expect((await galleryRepo.listGalleryByUid('uid_gal_1', { page: 1, limit: 10 })).summary).toEqual({
         unlockedCount: 1,
         totalCount: 1,
@@ -363,6 +368,7 @@ describe('Private Lounge Firestore Repositories & Chunked Batch Deletion', () =>
       ).rejects.toMatchObject({ statusCode: 400 });
 
       await galleryRepo.deleteAllUserGalleryItems('uid_gal_1');
+      expect(await galleryRepo.countUnlockedGalleryItems('uid_gal_1')).toBe(0);
       const afterDelete = await galleryRepo.listGalleryByUid('uid_gal_1');
       expect(afterDelete.summary).toEqual({ unlockedCount: 0, totalCount: 1 });
       expect((await cols.loungeGallery.where('uid', '==', 'uid_gal_1').get()).empty).toBe(true);

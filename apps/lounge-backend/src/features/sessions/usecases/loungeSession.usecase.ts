@@ -615,10 +615,32 @@ export class LoungeSessionUseCase implements ILoungeSessionUseCase {
       const turnSummary = `User: ${ragUserText.slice(0, 380)}\nAssistant: ${pipelineResult.replyText.slice(0, 300)}`;
       const turnTimestamp = persisted.assistantMessage.createdAt;
 
-      const [unlockedGalleryItem, refreshedSub] = await Promise.all([
+      const [galleryUnlockOutcome, refreshedSub] = await Promise.all([
         persistedImageAssetId && persistedImageUrl
           ? this.galleryRepository
               .unlockGalleryItem(uid, persistedImageAssetId, persistedImageUrl, session.id)
+              .then(async (result) => {
+                if (!result || !result.isNewlyUnlocked) {
+                  return undefined;
+                }
+                const unlockedCount = await this.galleryRepository
+                  .countUnlockedGalleryItems(uid)
+                  .catch((countErr) => {
+                    loungeLogger.warn(
+                      'Gallery unlocked count read failed cleanly after first-time unlock',
+                      {
+                        uid,
+                        assetId: persistedImageAssetId,
+                        reason: toSingleLineLog(
+                          countErr instanceof Error ? countErr.message : String(countErr),
+                        ),
+                      },
+                      traceHeader,
+                    );
+                    return undefined;
+                  });
+                return { item: result.item, unlockedCount };
+              })
               .catch((galleryErr) => {
                 loungeLogger.warn(
                   'Gallery unlock failed cleanly after reply commit',
@@ -631,9 +653,8 @@ export class LoungeSessionUseCase implements ILoungeSessionUseCase {
                   },
                   traceHeader,
                 );
-                return null;
+                return undefined;
               })
-              .then((item) => item ?? undefined)
           : Promise.resolve(undefined),
         pipelineResult.usedWebSearch
           ? this.accountRepository
@@ -697,9 +718,21 @@ export class LoungeSessionUseCase implements ILoungeSessionUseCase {
         ? applyResolvedMessageImageUrl(persisted.assistantMessage, resolvedReplyImageUrl)
         : persisted.assistantMessage;
       const responseUnlockedGalleryItem =
-        unlockedGalleryItem && resolvedReplyImageUrl
-          ? { ...unlockedGalleryItem, imageUrl: resolvedReplyImageUrl }
+        galleryUnlockOutcome && resolvedReplyImageUrl
+          ? { ...galleryUnlockOutcome.item, imageUrl: resolvedReplyImageUrl }
           : undefined;
+      if (galleryUnlockOutcome && !resolvedReplyImageUrl) {
+        loungeLogger.warn(
+          'First-time gallery unlock committed without a resolvable response image URL',
+          {
+            uid,
+            assetId: toSingleLineLog(galleryUnlockOutcome.item.assetId),
+          },
+          traceHeader,
+        );
+      }
+      const responseGalleryUnlockedCount =
+        responseUnlockedGalleryItem !== undefined ? galleryUnlockOutcome?.unlockedCount : undefined;
 
       return {
         session: persisted.session,
@@ -708,6 +741,9 @@ export class LoungeSessionUseCase implements ILoungeSessionUseCase {
         remainingChatTurns: latestSubscription.remainingChatTurns,
         subscription: latestSubscription,
         ...(responseUnlockedGalleryItem ? { unlockedGalleryItem: responseUnlockedGalleryItem } : {}),
+        ...(responseGalleryUnlockedCount !== undefined
+          ? { galleryUnlockedCount: responseGalleryUnlockedCount }
+          : {}),
         ...(supportResource ? { supportResource } : {}),
       };
     } catch (err) {
