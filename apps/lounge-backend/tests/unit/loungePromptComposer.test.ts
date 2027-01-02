@@ -434,6 +434,95 @@ describe('Private Lounge Prompt Composer & Language Policies', () => {
       expect(capParts[1]!.length).toBeLessThanOrEqual(260);
     });
 
+    it('strips previously leaked illustration markers from historical ASSISTANT content while keeping one canonical caption', async () => {
+      const composed = await composeLoungeDialoguePrompt({
+        input: {
+          uid: 'uid_prompt_sanit',
+          session: createSessionFixture({ uid: 'uid_prompt_sanit', messageCount: 4 }),
+          userPrompt: 'Show me again!',
+          queryEmbedding: [0.1, 0.2],
+          privateMemory: {
+            coreProfile: {},
+            recentRawMessages: [
+              {
+                id: 'm_ja_leak',
+                sessionId: 'singleton',
+                uid: 'uid_prompt_sanit',
+                role: 'ASSISTANT',
+                content: 'これ見て！\n【表示したイラスト】 古いリーク済みキャプション',
+                thought: '内部思考',
+                imageCaption: '正規のキャプション',
+                emotion: 'HAPPY',
+                createdAt: '2026-01-01T00:00:10.000Z',
+              },
+              {
+                id: 'm_en_leak',
+                sessionId: 'singleton',
+                uid: 'uid_prompt_sanit',
+                role: 'ASSISTANT',
+                content: 'Take a look!\n[Displayed Illustration] Old leaked caption',
+                imageCaption: 'Canonical EN caption',
+                emotion: 'HAPPY',
+                createdAt: '2026-01-01T00:00:20.000Z',
+              },
+            ],
+            vectorMemories: [],
+          },
+          publicXMemory: null,
+          responseLanguage: 'ja',
+          userTimezone: 'Asia/Tokyo',
+        },
+        activePersonaId: 'rebecca',
+        embedQuery: async () => [],
+      });
+
+      const jaTurn = composed.initialTurns[0]?.text ?? '';
+      expect(jaTurn).toContain('【発話】これ見て！\n【表示したイラスト】正規のキャプション');
+      expect(jaTurn).not.toContain('古いリーク済みキャプション');
+      expect(jaTurn.match(/【表示したイラスト】/g)).toHaveLength(1);
+
+      const enTurn = composed.initialTurns[1]?.text ?? '';
+      expect(enTurn).toContain('【発話】Take a look!\n【表示したイラスト】Canonical EN caption');
+      expect(enTurn).not.toContain('Old leaked caption');
+      expect(enTurn.match(/【表示したイラスト】/g)).toHaveLength(1);
+      expect(enTurn).not.toContain('[Displayed Illustration]');
+
+      const composedEn = await composeLoungeDialoguePrompt({
+        input: {
+          uid: 'uid_prompt_sanit_en',
+          session: createSessionFixture({ uid: 'uid_prompt_sanit_en', messageCount: 2 }),
+          userPrompt: 'Show me again!',
+          queryEmbedding: [0.1, 0.2],
+          privateMemory: {
+            coreProfile: {},
+            recentRawMessages: [
+              {
+                id: 'm_en_framed',
+                sessionId: 'singleton',
+                uid: 'uid_prompt_sanit_en',
+                role: 'ASSISTANT',
+                content:
+                  '[Inner Thought] leaked thought\n[Spoken Reply] Clean reply!\n[Displayed Illustration] Old EN leak',
+                emotion: 'HAPPY',
+                createdAt: '2026-01-01T00:00:10.000Z',
+              },
+            ],
+            vectorMemories: [],
+          },
+          publicXMemory: null,
+          responseLanguage: 'en',
+          userTimezone: 'UTC',
+        },
+        activePersonaId: 'rebecca',
+        embedQuery: async () => [],
+      });
+      const enHistoryTurn = composedEn.initialTurns[0]?.text ?? '';
+      expect(enHistoryTurn).toContain('Clean reply!');
+      expect(enHistoryTurn).not.toContain('leaked thought');
+      expect(enHistoryTurn).not.toContain('Old EN leak');
+      expect(enHistoryTurn).not.toContain('[Displayed Illustration]');
+    });
+
     it.each(['th', 'zh-HK', 'vi', 'ko'] as const)(
       'places trailing language lock after Japanese anchors for %s',
       async (lang) => {

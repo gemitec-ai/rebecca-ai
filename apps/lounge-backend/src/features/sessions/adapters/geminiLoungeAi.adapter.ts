@@ -64,6 +64,7 @@ import {
   rankLoungeHelpEntriesByVector,
 } from '../domain/loungeHelpCatalog';
 import { composeLoungeDialoguePrompt } from '../domain/loungePrompt.composer';
+import { stripLeakedInternalReplyMetadata } from '../domain/loungeReplySanitizer.helpers';
 import { LoungeUpstreamUnavailableError } from '../../../utils/errors';
 import type {
   ILoungeChatPipelinePort,
@@ -412,11 +413,22 @@ function parseStructuredReplyPayload(
   if (typeof rawReply !== 'string') {
     return undefined;
   }
-  const replyText = rawReply.trim();
-  if (replyText.length === 0) {
+  const trimmedReply = rawReply.trim();
+  if (trimmedReply.length === 0) {
     return undefined;
   }
-  if (/^\s*\{[\s\S]*?"thought"\s*:/.test(replyText)) {
+  if (/^\s*\{[\s\S]*?"thought"\s*:/.test(trimmedReply)) {
+    return undefined;
+  }
+  const sanitizedReply = stripLeakedInternalReplyMetadata(trimmedReply);
+  if (sanitizedReply.stripped) {
+    loungeLogger.warn('Stripped leaked internal metadata marker from Gemini Lounge reply', {
+      event: 'reply_metadata_stripped',
+      becameEmpty: sanitizedReply.text.length === 0,
+    });
+  }
+  const replyText = sanitizedReply.text;
+  if (replyText.length === 0) {
     return undefined;
   }
 
