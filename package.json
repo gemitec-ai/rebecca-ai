@@ -43,10 +43,10 @@
     "jest": "^30.5.2",
     "license-checker-rseidelsohn": "^5.0.1",
     "secretlint": "^13.0.7",
-    "ts-jest": "^29.4.15",
-    "turbo": "^2.11.17",
+    "ts-jest": "^29.4.16",
+    "turbo": "^2.11.18",
     "typescript": "~6.0.3",
-    "typescript-eslint": "^8.77.0"
+    "typescript-eslint": "^8.79.0"
   },
   "overrides": {
     "domutils": "^4.1.0",
