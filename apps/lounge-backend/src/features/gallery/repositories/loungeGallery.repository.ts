@@ -18,6 +18,15 @@ import { deleteQueryInBatches } from '../../../utils/firestoreBatch';
 export const DEFAULT_LOUNGE_GALLERY_LIMIT = 12;
 
 /**
+ * Outcome returned by {@link ILoungeGalleryRepository.unlockGalleryItem}, explicitly distinguishing
+ * a first-time unlock from an idempotent hit on an already-unlocked record.
+ */
+export interface LoungeGalleryUnlockResult {
+  readonly item: LoungeGalleryItem;
+  readonly isNewlyUnlocked: boolean;
+}
+
+/**
  * Persistence boundary for isolated `lounge_gallery` user illustration unlock records.
  */
 export interface ILoungeGalleryRepository {
@@ -32,14 +41,17 @@ export interface ILoungeGalleryRepository {
   ): Promise<LoungeGalleryListResponseDto>;
   /**
    * Idempotently unlocks a Bot illustration for `uid` when `lounge_users/{uid}` is `ACTIVE`;
-   * returns `null` without writing when the account is missing or no longer active.
+   * returns `null` without writing when the account is missing, non-active, or the catalog asset
+   * is not `AssetStatus.SUCCESS`. Sets `isNewlyUnlocked: true` strictly on first-time persistence.
    */
   unlockGalleryItem(
     uid: string,
     assetId: string,
     imageUrl: string,
     sessionId: string,
-  ): Promise<LoungeGalleryItem | null>;
+  ): Promise<LoungeGalleryUnlockResult | null>;
+  /** Returns the authoritative Firestore count of unlocked gallery records owned by `uid`. */
+  countUnlockedGalleryItems(uid: string): Promise<number>;
   /** Permanently deletes all gallery items owned by `uid` in chunked batches. */
   deleteAllUserGalleryItems(uid: string): Promise<void>;
   /**
@@ -242,14 +254,14 @@ export class LoungeGalleryRepository implements ILoungeGalleryRepository {
    * Persists a Bot illustration asset displayed during chat into the user's Gallery idempotently
    * while verifying inside the transaction that `lounge_users/{uid}` is `ACTIVE` and that
    * `images/{assetId}` still exists with `AssetStatus.SUCCESS` (preventing TOCTOU unlocks of
-   * concurrently deleted assets).
+   * concurrently deleted assets). Returns `isNewlyUnlocked: false` when already unlocked.
    */
   public async unlockGalleryItem(
     uid: string,
     assetId: string,
     imageUrl: string,
     sessionId: string,
-  ): Promise<LoungeGalleryItem | null> {
+  ): Promise<LoungeGalleryUnlockResult | null> {
     assertLoungeRecordOwnedByUid({ uid }, uid, COLLECTIONS.LOUNGE_GALLERY);
     const scoped = createUserScopedLoungeGalleryDb(this.collections, uid);
     const docRef = scoped.galleryDoc(assetId);
@@ -273,7 +285,10 @@ export class LoungeGalleryRepository implements ILoungeGalleryRepository {
 
       const existing = existingSnap.data();
       if (existingSnap.exists && existing && existing.unlocked) {
-        return scoped.assertOwned(existing, COLLECTIONS.LOUNGE_GALLERY);
+        return {
+          item: scoped.assertOwned(existing, COLLECTIONS.LOUNGE_GALLERY),
+          isNewlyUnlocked: false,
+        };
       }
 
       const item: LoungeGalleryItem = {
@@ -286,8 +301,19 @@ export class LoungeGalleryRepository implements ILoungeGalleryRepository {
         sourceSessionId: sessionId,
       };
       tx.set(docRef, item);
-      return item;
+      return {
+        item,
+        isNewlyUnlocked: true,
+      };
     });
+  }
+
+  /** @inheritdoc */
+  public async countUnlockedGalleryItems(uid: string): Promise<number> {
+    assertLoungeRecordOwnedByUid({ uid }, uid, COLLECTIONS.LOUNGE_GALLERY);
+    const scoped = createUserScopedLoungeGalleryDb(this.collections, uid);
+    const snap = await scoped.galleryQuery().where('unlocked', '==', true).count().get();
+    return snap.data().count;
   }
 
   /** Permanently deletes all gallery items owned by `uid` in chunks (`<= 450`). */

@@ -93,7 +93,7 @@
                       type="button"
                       class="chat-inline-image-btn"
                       [class.is-loading]="inlineImg.status === 'loading'"
-                      [class.is-newly-unlocked]="facade.isNewlyUnlockedAsset(msg.imageAssetId)"
+                      [class.is-newly-unlocked]="facade.isNewlyUnlockedMessage(msg.id)"
                       [attr.aria-busy]="inlineImg.status === 'loading' ? 'true' : null"
                       [attr.aria-label]="
                         inlineImg.status === 'loading'
@@ -118,7 +118,7 @@
                           <progress class="lounge-image-spinner" aria-hidden="true"></progress>
                         </span>
                       }
-                      @if (facade.isNewlyUnlockedAsset(msg.imageAssetId)) {
+                      @if (facade.isNewlyUnlockedMessage(msg.id)) {
                         <span class="inline-new-gallery-badge">
                           <span class="material-icons inline-new-gallery-badge-icon" aria-hidden="true"
                             >auto_awesome</span

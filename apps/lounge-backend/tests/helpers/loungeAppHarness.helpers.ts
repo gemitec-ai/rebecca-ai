@@ -84,6 +84,7 @@ export interface FakeLoungeAppDepsOverrides {
   failImageSearchUpstream?: boolean;
   failAppendMessage?: boolean;
   failUnlockGallery?: boolean;
+  failCountUnlockedGallery?: boolean;
   failIncrementSearch?: boolean;
   usedWebSearch?: boolean;
   globalDailySignupCap?: number;
@@ -187,6 +188,7 @@ export function buildFakeLoungeAppDeps(overrides: FakeLoungeAppDepsOverrides = {
   let decrementCallCount = 0;
   let compensateCallCount = 0;
   let publicXReadCount = 0;
+  let galleryCountQueryCount = 0;
 
   const activePersona = getActivePersona('rebecca');
   const personaBranding: LoungePersonaBranding = {
@@ -416,6 +418,12 @@ export function buildFakeLoungeAppDeps(overrides: FakeLoungeAppDepsOverrides = {
       if (overrides.failUnlockGallery) {
         throw new Error('Gallery unlock transient error');
       }
+      const existing = galleryItems.find(
+        (item) => item.uid === uid && item.assetId === assetId && item.unlocked,
+      );
+      if (existing) {
+        return { item: existing, isNewlyUnlocked: false };
+      }
       const updatedItem: LoungeGalleryItem = {
         id: `${uid}_${assetId}`,
         uid,
@@ -425,8 +433,15 @@ export function buildFakeLoungeAppDeps(overrides: FakeLoungeAppDepsOverrides = {
         unlockedAt: '2026-11-22T12:15:00.000Z',
         sourceSessionId: sessionId,
       };
-      galleryItems = [updatedItem];
-      return updatedItem;
+      galleryItems = [...galleryItems.filter((item) => item.unlocked), updatedItem];
+      return { item: updatedItem, isNewlyUnlocked: true };
+    },
+    async countUnlockedGalleryItems(uid: string) {
+      galleryCountQueryCount += 1;
+      if (overrides.failCountUnlockedGallery) {
+        throw new Error('Gallery count transient error');
+      }
+      return galleryItems.filter((item) => item.uid === uid && item.unlocked).length;
     },
     async deleteAllUserGalleryItems() {
       galleryItems = [];
@@ -747,6 +762,7 @@ export function buildFakeLoungeAppDeps(overrides: FakeLoungeAppDepsOverrides = {
       decrementCallCount,
       compensateCallCount,
       publicXReadCount,
+      galleryCountQueryCount,
     }),
   };
 }

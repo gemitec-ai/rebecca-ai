@@ -540,4 +540,45 @@ describe('ChatViewComponent', () => {
     expect((fixture.nativeElement as HTMLElement).querySelector('[data-support-card-for="msg_init_a"]')).toBeNull();
     expect(document.activeElement?.id).toBe('chat-message-stream');
   });
+
+  it('renders New Gallery badge strictly on the unlocking messageId when a later turn repeats the same imageAssetId', async () => {
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    URL.createObjectURL = jest.fn(() => 'blob:lounge-repeat-asset');
+    URL.revokeObjectURL = jest.fn();
+    try {
+      jest.spyOn(fakeBff, 'fetchGalleryImageBlob').mockResolvedValue(new Blob(['webp'], { type: 'image/webp' }));
+      facade.messages.set([
+        createSyntheticMessage({
+          id: 'msg_unlock_turn',
+          role: 'ASSISTANT',
+          content: 'First time showing this!',
+          imageAssetId: 'asset_shared_01',
+          imageUrl: '/api/v1/lounge/gallery/asset_shared_01/image',
+        }),
+        createSyntheticMessage({
+          id: 'msg_repeat_turn',
+          role: 'ASSISTANT',
+          content: 'Showing it again later!',
+          imageAssetId: 'asset_shared_01',
+          imageUrl: '/api/v1/lounge/gallery/asset_shared_01/image',
+        }),
+      ]);
+      facade.newlyUnlockedMessageIds.set(['msg_unlock_turn']);
+      await fixture.whenStable();
+      await flushMicrotasks();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      const badges = (fixture.nativeElement as HTMLElement).querySelectorAll('.inline-new-gallery-badge');
+      expect(badges).toHaveLength(1);
+      const imageButtons = (fixture.nativeElement as HTMLElement).querySelectorAll('.chat-inline-image-btn');
+      expect(imageButtons).toHaveLength(2);
+      expect(imageButtons[0].classList.contains('is-newly-unlocked')).toBe(true);
+      expect(imageButtons[1].classList.contains('is-newly-unlocked')).toBe(false);
+    } finally {
+      URL.createObjectURL = origCreate;
+      URL.revokeObjectURL = origRevoke;
+    }
+  });
 });

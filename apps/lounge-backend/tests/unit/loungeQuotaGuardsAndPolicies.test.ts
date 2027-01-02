@@ -523,6 +523,39 @@ describe('Private Lounge Quota Guards, Boundary Helpers & Access Policies', () =
       expect(fake.getDownstreamCallCounts().compensateCallCount).toBe(0);
     });
 
+    it('fault-isolates post-commit countUnlockedGalleryItems failure while still returning unlockedGalleryItem without count', async () => {
+      const warnSpy = jest.spyOn(loungeLogger, 'warn').mockImplementation(() => undefined);
+      const errorSpy = jest.spyOn(loungeLogger, 'error').mockImplementation(() => undefined);
+      try {
+        const fake = buildFakeLoungeAppDeps({
+          matchedImage: {
+            assetId: 'bot_img_count_fail',
+            imageUrl: 'assets/bot_count_fail.webp',
+            caption: 'Count fail portrait',
+          },
+          failCountUnlockedGallery: true,
+        });
+        const res = await request(createLoungeApp(fake.deps))
+          .post('/api/v1/lounge/session/messages')
+          .set('Authorization', 'Bearer valid-token')
+          .send({ content: 'show portrait' });
+
+        expect(res.status).toBe(201);
+        expect(res.body.unlockedGalleryItem?.assetId).toBe('bot_img_count_fail');
+        expect(res.body.galleryUnlockedCount).toBeUndefined();
+        expect(fake.getDownstreamCallCounts().compensateCallCount).toBe(0);
+        expect(warnSpy).toHaveBeenCalledWith(
+          expect.stringContaining('count'),
+          expect.objectContaining({ uid: 'uid_test_001' }),
+          undefined,
+        );
+        expect(errorSpy).not.toHaveBeenCalled();
+      } finally {
+        warnSpy.mockRestore();
+        errorSpy.mockRestore();
+      }
+    });
+
     it('enforces daily signup cap rollbacks on failed auth and compensates failed sendMessage turns', async () => {
       const capApp = createLoungeApp(
         buildFakeLoungeAppDeps({ user: null, globalDailySignupCap: 1 }).deps,

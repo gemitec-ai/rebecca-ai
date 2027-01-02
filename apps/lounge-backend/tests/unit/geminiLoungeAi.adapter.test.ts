@@ -321,6 +321,137 @@ describe('GeminiLoungeAiAdapter ReAct Loops & Client Config', () => {
       expect(forgedKey.matchedIllustration).toBeUndefined();
     });
 
+    it('strips leaked internal metadata markers from reply output and logs anonymously at WARN', async () => {
+      const warnSpy = jest.spyOn(loungeLogger, 'warn').mockImplementation(() => undefined);
+      const errorSpy = jest.spyOn(loungeLogger, 'error').mockImplementation(() => undefined);
+      try {
+        const generateContent = jest
+          .fn()
+          .mockResolvedValueOnce({
+            text: '{"thought":"warm","reply":"似合うかな？\\n【表示したイラスト】秘密のキャプションテキスト","emotion":"HAPPY","safetySignal":"NONE"}',
+            usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5, totalTokenCount: 15 },
+          })
+          .mockResolvedValueOnce({
+            text: '{"thought":"warm","reply":"Take a look!\\n[Displayed Illustration] Secret EN caption","emotion":"HAPPY","safetySignal":"NONE"}',
+            usageMetadata: { promptTokenCount: 12, candidatesTokenCount: 6, totalTokenCount: 18 },
+          })
+          .mockResolvedValueOnce({
+            text: '{"thought":"warm","reply":"【思考・本音】t\\n【発話】おかえり！\\n【思考・本音】漏れ","emotion":"SHY","safetySignal":"NONE"}',
+          })
+          .mockResolvedValueOnce({
+            text: '{"thought":"warm","reply":"【表示したイラスト】キャプションだけ","emotion":"HAPPY","safetySignal":"NONE"}',
+          })
+          .mockResolvedValueOnce({
+            text: '{"thought":"warm","reply":"【思考・本音】内部モノローグのみ","emotion":"HAPPY","safetySignal":"NONE"}',
+          });
+        const adapter = createAdapter(generateContent);
+
+        const jaReply = await adapter.generateReply({
+          uid: 'uid_secret_leak_check',
+          session: mockSession,
+          userPrompt: 'ユーザー発言シークレット',
+          responseLanguage: 'ja',
+          userTimezone: 'Asia/Tokyo',
+          allowWebSearch: false,
+          privateMemory: { coreProfile: {}, recentRawMessages: [], vectorMemories: [] },
+          publicXMemory: null,
+        });
+        expect(jaReply.replyText).toBe('似合うかな？');
+        expect(jaReply.emotion).toBe('HAPPY');
+        expect(jaReply.tokenUsage.totalTokens).toBe(15);
+
+        const enReply = await adapter.generateReply({
+          uid: 'uid_secret_leak_check',
+          session: mockSession,
+          userPrompt: 'Secret user prompt',
+          responseLanguage: 'en',
+          userTimezone: 'UTC',
+          allowWebSearch: false,
+          privateMemory: { coreProfile: {}, recentRawMessages: [], vectorMemories: [] },
+          publicXMemory: null,
+        });
+        expect(enReply.replyText).toBe('Take a look!');
+        expect(enReply.emotion).toBe('HAPPY');
+        expect(enReply.tokenUsage.totalTokens).toBe(18);
+
+        const framedReply = await adapter.generateReply({
+          uid: 'uid_secret_leak_check',
+          session: mockSession,
+          userPrompt: 'Thought plus spoken plus trailing thought',
+          responseLanguage: 'ja',
+          userTimezone: 'Asia/Tokyo',
+          allowWebSearch: false,
+          privateMemory: { coreProfile: {}, recentRawMessages: [], vectorMemories: [] },
+          publicXMemory: null,
+        });
+        expect(framedReply.replyText).toBe('おかえり！');
+        expect(framedReply.emotion).toBe('SHY');
+
+        await expect(
+          adapter.generateReply({
+            uid: 'uid_secret_leak_check',
+            session: mockSession,
+            userPrompt: 'Only illustration marker',
+            responseLanguage: 'ja',
+            userTimezone: 'Asia/Tokyo',
+            allowWebSearch: false,
+            privateMemory: { coreProfile: {}, recentRawMessages: [], vectorMemories: [] },
+            publicXMemory: null,
+          }),
+        ).rejects.toThrow('Gemini Lounge returned empty or malformed structured reply');
+
+        await expect(
+          adapter.generateReply({
+            uid: 'uid_secret_leak_check',
+            session: mockSession,
+            userPrompt: 'Only thought marker',
+            responseLanguage: 'ja',
+            userTimezone: 'Asia/Tokyo',
+            allowWebSearch: false,
+            privateMemory: { coreProfile: {}, recentRawMessages: [], vectorMemories: [] },
+            publicXMemory: null,
+          }),
+        ).rejects.toThrow('Gemini Lounge returned empty or malformed structured reply');
+
+        expect(warnSpy).toHaveBeenCalledTimes(5);
+        expect(warnSpy).toHaveBeenNthCalledWith(
+          1,
+          'Stripped leaked internal metadata marker from Gemini Lounge reply',
+          { event: 'reply_metadata_stripped', becameEmpty: false },
+        );
+        expect(warnSpy).toHaveBeenNthCalledWith(
+          2,
+          'Stripped leaked internal metadata marker from Gemini Lounge reply',
+          { event: 'reply_metadata_stripped', becameEmpty: false },
+        );
+        expect(warnSpy).toHaveBeenNthCalledWith(
+          3,
+          'Stripped leaked internal metadata marker from Gemini Lounge reply',
+          { event: 'reply_metadata_stripped', becameEmpty: false },
+        );
+        expect(warnSpy).toHaveBeenNthCalledWith(
+          4,
+          'Stripped leaked internal metadata marker from Gemini Lounge reply',
+          { event: 'reply_metadata_stripped', becameEmpty: true },
+        );
+        expect(warnSpy).toHaveBeenNthCalledWith(
+          5,
+          'Stripped leaked internal metadata marker from Gemini Lounge reply',
+          { event: 'reply_metadata_stripped', becameEmpty: true },
+        );
+        const serializedWarnings = JSON.stringify(warnSpy.mock.calls);
+        expect(serializedWarnings).not.toContain('uid_secret_leak_check');
+        expect(serializedWarnings).not.toContain('秘密のキャプションテキスト');
+        expect(serializedWarnings).not.toContain('ユーザー発言シークレット');
+        expect(serializedWarnings).not.toContain('Secret EN caption');
+        expect(serializedWarnings).not.toContain('内部モノローグのみ');
+        expect(errorSpy).not.toHaveBeenCalled();
+      } finally {
+        warnSpy.mockRestore();
+        errorSpy.mockRestore();
+      }
+    });
+
     it('fails fast on MAX_TOKENS in generateReply (direct and post-tool) and generateDreaming', async () => {
       const generateContent = jest
         .fn()
